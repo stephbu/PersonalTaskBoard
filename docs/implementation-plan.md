@@ -67,6 +67,7 @@ Basic health/logging and mount awareness begin in phase 0, not at the end; phase
 - Select the smallest required package set: first-party ASP.NET/SQLite facilities, official C# MCP SDK, React/Vite, and necessary OTel/test tooling. Record purpose and resolved version. No identity server, proxy, generic framework stack or unapproved OAuth library.
 - Write the first domain schema and state diagrams for sessions, claims and token grants. Specify content/state, metadata, lease, column-order and administrative-resource revisions separately.
 - Finalize HTTP subresource/ETag conventions and named MCP revision arguments; distinguish missing/stale preconditions, permission denial, no-work, already-processing and retryable contention. Define typed results before adapter code.
+- Define the MCP application contract-version advertisement and parallel-version/migration mechanism, separately from MCP protocol, OAuth, snapshot and database versions. Establish versioned OpenAPI/MCP contract baselines and a compatibility check for required fields, result/error semantics, ownership and operation behavior; additive changes may stay within a version, incompatible changes require an explicit new version and client migration path.
 - Resolve finite operation-window encoding. Recommended implementation direction: authenticated server-issued expiry context/envelopes, scoped to principal/worker or human session, with independent random operation nonces. The accepted lifetime must be verifiable after result deletion and never outlast guaranteed result retention. Keep envelope signing material out of snapshots; bind restore generation. Document bootstrap issuance for session start and avoid requiring custom fields on OAuth endpoints.
 - Treat supplied operation IDs/handles as opaque transport fields. Choose routine bounds, Unicode handling and canonical input representation centrally. Specify any HTTP-only transfer operations separately from MCP commands.
 
@@ -138,6 +139,7 @@ Actual localhost Google sign-in and owner setup; a second identity cannot access
 **Work**
 
 - Implement resource/authorization metadata, fixed Admin registrations, authorization-code/S256 PKCE and safe consent continuation. Keep Google callback state separate from downstream client state. Use the configured canonical resource and exact registered callbacks.
+- Before the CLI proof, provide a minimal Google-authenticated human-Admin API and documented setup workflow to register exact client callbacks, provision registered identities/credentials and assign board/column grants. Use the same application services and mutation preconditions as the later administration UI; do not depend on phase 5, direct database edits or a bootstrap authentication bypass. Keep global security configuration deployment-controlled.
 - Implement hashed opaque tokens, 60-minute default access lifetime, current grant/credential/principal checks and immediate revocation. Implement confidential client credentials, one-time secret display, overlap/lineage-aware revocation and disabled-identity handling.
 - Implement board-scoped delegated consent with Reader/Contributor ceilings, explicit expansion re-consent and immediate narrowing. A direct human Admin's global access never implicitly grants a bot all boards.
 - Implement refresh rotation, 30-day idle expiry, per-connection family state, atomic consumption and no absolute expiry. OAuth request errors/replays follow protocol rules, not application operation IDs.
@@ -149,6 +151,8 @@ Actual localhost Google sign-in and owner setup; a second identity cannot access
 
 A real Codex CLI connects over localhost HTTPS, authorizes, starts `Quality-1`, creates/reads permitted work, claims by preference/priority, renews, finishes with optional summary/links, and demonstrates a conflict/retry without duplicate effects. Repeat with two worker names sharing credentials. Verify changed/expired/revoked tokens and missing board access deny. Show human-only tools are absent, not merely hidden by instructions.
 
+Start from a clean installation and provision the CLI registration, identity and grants through the documented human-Admin workflow. Verify non-Admin humans and bot credentials cannot invoke that provisioning path. Record Codex CLI refresh evidence using the per-client gate below before declaring refresh support.
+
 Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, unsafe redirects, issuer/resource/client/scope mismatch, refresh replay/rotation, family isolation and token lineage. No JWT/JWKS dependency for Kanban access tokens; upstream Google validation remains required. Record the exact SDK/protocol/client versions proved.
 
 ## Phase 5 — Complete board API and touch UI
@@ -158,14 +162,19 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 - Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
 - Build board picker, name/URL/QR navigation, compact landscape columns, details/edit forms, create/move, tags and actual owner display. Render the agreed plain text and safe links.
 - Implement anchor-based touch controls and drag using the same command, never numeric partial-list positions. Initially load 50 cards per column and Load more; the server still searches the complete eligible queue for claims.
+- Define cursor/order reconciliation when cards are reranked, moved or deleted between pages. Detect stale traversal and reconcile explicitly without silently dropping or duplicating cards; apply the same query contract to API/MCP and browser loading.
 - Add simple case-insensitive board search, tag/column filters, hidden Done controls/counts and the configurable 24-hour inactivity filter.
+- Enforce Done as nonclaimable and support authorized human reopening; agents cannot move an unclaimed Done card to bypass their own-claim rule. Implement the R2.5 inactivity calculation and verify that reads, polling and operational logging never reset it or turn time-based hiding into a mutation.
 - Add 5-second polling/manual refresh preserving scroll, selection and unsaved edits. Conflicts keep drafts and require deliberate reread/reconciliation. Offline state never queues a write.
 - Complete human administration: board membership/invitations, user/registered-identity status, explicit client/credential management, human-only recovery/override, intermediate columns, global defaults/board overrides, soft delete/restore and immutable history pages of 50.
+- Implement intermediate-column removal as one transaction: reject active claims, require a same-board destination, migrate cards/order, clean obsolete grants, remove the column, revise and audit without broadening selected allowlists. Preserve deleted-card references and require a valid destination on later restore. Restrict deleted-card history to Admins independently of ordinary board-history access.
 - Keep global security/bootstrap deployment-controlled. Admin-only snapshot screens are delivered with phase 6. Do not build a squad manager or whole-board deletion/archive.
 
 **Exit evidence**
 
 Chrome/Edge verification at 1920 × 720, touch without drag, keyboard/focus and on-screen keyboard. Exercise adding cards, moving/reprioritizing, conflicts, filters and editing while polling. Verify Reader/Contributor/Admin behavior, invitations bound to verified identity, claimed-field protection, column removal/grant cleanup, deleted-card restoration and immutable history. All human-only APIs deny bot credentials independently of UI controls.
+
+Explicitly verify Done claim rejection and human reopening; inactivity at the hide boundary, disabled hiding, include-hidden counts/direct reads and visibility after edits; pagination across concurrent rerank/move/delete with explicit reconciliation; column removal racing claim acquisition with all-or-nothing migration and no grant expansion; and denied Reader/Contributor access to deleted-card history through API/MCP as applicable. Use controlled time and real storage for these policy/race checks.
 
 ## Phase 6 — Snapshots, restore and upgrade safety
 
@@ -175,12 +184,16 @@ Chrome/Edge verification at 1920 × 720, touch without drag, keyboard/focus and 
 - Standardize stream metadata and naming by installation/generation/last-change/time/unique snapshot ID. Add bounded staging, validation, checksums and publish-only-on-completion. Multiple exports of the same state do not collide.
 - Add HTTP client-file upload/download and snapshot destination adapters for local storage and Azure Blob; credentials stay deployment-controlled. Optional list/delete capabilities support managed retention. No arbitrary filesystem paths/URLs and no large binary MCP results.
 - Implement human-Admin-only replace import: validate/migrate supported older formats in staging, reject newer/unsupported formats, confirm target, enter maintenance, activate completely or keep a recoverable prior dataset. Preserve history and target owner/config secrets; start a new generation, clear claims/sessions/tokens and invalidate stale revisions/operation windows. Require workers to reauthenticate/re-provision and claim again.
+- Preserve original history provenance and append an attributed restore/recovery event for each claim cleared during activation, linked to the restore operation and original claim. Activate those events with the restored dataset so a crash cannot publish cleared claims without their audit evidence.
 - Add daily schedule, configurable 28-day trim with newest-complete safeguard, nonoverlapping retry/backoff and persistent failure status. No failed snapshot triggers trimming, and ordinary backup failures do not stop the working board. Only narrowly authorized internal jobs automate snapshots; bots cannot invoke human-only operations.
 - Wire verified pre-migration snapshots into startup upgrades. A failed required backup/migration blocks readiness. Document recovery of excluded keys and credentials; an old image alone is not a database rollback.
+- Hold an exclusive upgrade/maintenance boundary across pre-migration snapshot verification and migration, excluding application writes and competing startup processes. Define durable activation/recovery state for restore and migration interruptions; restart must identify a complete dataset or remain unready with explicit recovery guidance. Never automatically import a sanitized snapshot or run an incompatible old binary against the upgraded schema.
 
 **Exit evidence**
 
 Export while claim/finish traffic runs and prove data/watermark consistency. Seed identifiable secrets and verify absence from archives, metadata and temporary/export paths. Restore into a fresh instance and an existing target; verify history, settings, access data, generation isolation and no revived claims/credentials. Corrupt/truncated/oversized/newer snapshots leave live data untouched. Exercise provider partial failures, restart, missed schedule and retention newest-only behavior with a controlled clock.
+
+Verify every cleared claim has an attributed restore/recovery event and prior history remains unchanged. Race two startup processes and a mutation against the upgrade boundary. Inject process termination during migration and restore activation, including dataset publication; restart must expose only a complete valid dataset or stay unready with the prior dataset recoverable. Verify failed snapshot verification prevents migrations and recovery never silently revives credentials or repeats destructive activation.
 
 ## Phase 7 — Local release, WSL2 and operations
 
@@ -190,6 +203,8 @@ Export while claim/finish traffic runs and prove data/watermark consistency. See
 - Add full readiness/liveness, OTel traces/metrics/logs via optional configurable OTLP, runtime/build metadata and Admin operational status. Begin instrumentation in earlier phases and finalize coverage/redaction here. No mandatory collector or product vendor.
 - Verify configured latest-LTS build resolution, asset generation, migrations and pre-upgrade backup on container recreation. Preserve the actual resolved artifact/digests for rollback, without silently changing a running deployment.
 - Add real Codex desktop and GitHub Copilot VS Code/CLI setup and end-to-end tests. Do not assume desktop environment variables, callback formats or credential sharing match CLI. Distinguish per-connection OAuth state from named worker sessions.
+- Apply the per-client refresh gate independently to Codex desktop, GitHub Copilot in VS Code and GitHub Copilot CLI; Codex CLI evidence alone does not certify their credential stores or recovery behavior.
+- Run the versioned OpenAPI/MCP compatibility checks before local release, including semantic contract cases beyond schema comparison. Establish the first release baseline and require an explicit version/migration change for incompatible contracts.
 - Document minimal required values, advanced overrides, backup/restore, secret rotation, known client limits and failure recovery.
 
 **Exit evidence**
@@ -204,6 +219,7 @@ Clean first setup and subsequent one-command Compose startup, host and WSL2; rea
 - Configure public domain and canonical base URL, OAuth callbacks/resource/issuer, credential separation and intentional migration from localhost. Do not silently accept old audience/callback assumptions.
 - Choose one workable ACME helper/challenge path or optional platform-managed TLS. Direct Kestrel is supported; no required reverse proxy. Keep helper state/certificates outside snapshots and test renewal/activation/reload or controlled restart.
 - Package and test Microsoft 365 Copilot's actual supported OAuth/MCP integration in the target tenant. Validate permissions, refresh, named-session tool use, public reachability and the human/bot split.
+- Apply the per-client refresh gate to the selected M365 host/tenant integration and rerun contract compatibility checks before public release. Record unsupported combinations explicitly.
 
 **Exit evidence**
 
@@ -211,12 +227,35 @@ Verified public TLS renewal and restart behavior; durable Azure state; health/te
 
 ## Verification policy
 
+- **Per-client refresh gate:** for each selected client/version and credential-store configuration, record successful rotation, lost-response retry, simultaneous refresh attempts, shared-store/multiple-process behavior, affected-family isolation and forced reauthorization/recovery. Validate the selected G4 policy without weakening replay defense. Do not declare that client's refresh support complete until its evidence passes; mark unsupported or non-refresh combinations explicitly and keep refresh verification separate from short-lived access-token proofs.
 - Prioritize transaction/concurrency, protocol security, permissions, data portability and touch workflows. Avoid tests that merely mirror getters, wrappers or configuration declarations.
 - Test storage concurrency against real SQLite with separate connections; apply the same conformance suite to every future adapter. Control time for leases/retention instead of long sleeps.
 - Test mutation outcomes through the application interface and adapter contract checks; browser tests cover user interactions and conflict preservation.
 - Keep production authentication enabled. Test-only actor/clock/failure fixtures must not ship as reachable bypasses.
 - Establish concrete representative load fixtures for tens of workers/thousands of cards and record measured latency/contention. No unmeasured throughput promise; investigate failures before broadening scope.
 - A phase passes once its relevant checks pass. Repeat/broaden only for changed behavior, failures or unresolved concerns.
+
+## Requirement-to-evidence map
+
+This is a grouped coverage index, not a substitute for the source requirements or phase gates. During implementation, link each row to the actual test results or dated manual evidence; planned checks are not passing evidence.
+
+| Requirements / source | Delivery phases | Required acceptance evidence |
+| --- | --- | --- |
+| R1.1–R1.7, R6.1, R6.5: shared services, boards, addressing, workspace and scope boundaries | 0–5 | Shared API/MCP policy; idempotent empty-board setup; private additional boards; stable URLs/QRs after rename; no squad authority |
+| R2.1–R2.4, R2.6–R2.7: cards, columns, ordering, rework and claimed edits | 1–2, 5 | Real-storage revision/anchor races; ranked arrivals; protected edits; Done claim rejection and authorized reopening |
+| R2.5, R5.4–R5.5: hiding, counts, search and pagination | 1, 5 | Controlled-time inactivity checks; complete filtered queries; concurrent order/cursor reconciliation; include-hidden/direct-read behavior |
+| R2.8–R2.10: deletion, column removal and history | 1, 5 | Atomic migration/grant cleanup; no permission expansion; restore destination handling; immutable ordered history and deleted-history access checks |
+| R3.1–R3.9, R6.2, R6.12, G1: worker processing, revisions, retry and storage | 0–2, 4, 6 | Provider race/rollback suite; preference/capacity/lease/session checks; finite-window replay expiry; restart and restore-generation isolation |
+| R4.1–R4.10, G2–G3: human identity, membership and actor boundaries | 3–5 | Real Google sign-in; default-deny boards; invitation redemption; current grants and column restrictions; human-only denial for bots |
+| R4.11, OAuth contract F1–F5, G4 | 3–4, 7–8 | Clean-install Admin provisioning; protocol/code/token/lineage tests; consent intersection; per-client refresh/recovery evidence |
+| R5.1–R5.3, R5.6: touch, freshness and disconnects | 5, 7 | Chrome/Edge target-display and keyboard checks; polling preserves drafts/scroll; deliberate conflict reconciliation; no queued offline writes |
+| R6.4: configuration | 0, 5, 7 | Validated bounds/precedence; effective value/source; reset-to-inherit and explicit disabled values; human-only global defaults |
+| R6.7, R6.14: snapshots and upgrades; operations snapshot/upgrade sections | 6–7 | Sanitized consistent round trip; attributed claim clearing; retention/failure tests; exclusive upgrades and process-crash recovery |
+| R6.3, R6.6, R6.8–R6.10: deployment; container disk layout | 0, 7–8 | Host/WSL2 recreation and mount persistence; certificate trust; SQLite filesystem checks; public TLS renewal/activation and Azure durability |
+| R6.11, R6.13: capacity and builds | 0, 7 | Measured representative worker/card fixtures; coherent resolved LTS build/test artifacts and recorded versions/digests |
+| R6.15: published contracts | 0, 4–5, 7–8 | Version advertisement; OpenAPI/MCP baselines and compatibility checks; semantic cases; explicit migration for breaking changes |
+| R6.16: health and telemetry | 0, 7 | Maintenance/migration readiness; redaction/correlation; bounded exporter failure isolation; backup warnings without ordinary downtime |
+| R1.8: named client rollout | 4, 7–8 | Exact-version sign-in/session/claim/finish proofs for each client; separate refresh evidence; recorded connectivity/unsupported limits |
 
 ## Completion definition
 
