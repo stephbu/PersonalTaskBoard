@@ -1,0 +1,35 @@
+# Temporary work and generated deliverables
+/work/
+/outputs/
+.DS_Store
+
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Persistent application and certificate state
+/data/
+/certs/
+/acme/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Build, dependency, and test artifacts
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/coverage/
+**/TestResults/
+.vs/
+.idea/

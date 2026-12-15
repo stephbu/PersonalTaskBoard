@@ -1,0 +1,225 @@
+# Implementation plan
+
+Prepared 2026-12-15. Plan only; no application code, package installation or deployment has been performed. Implement the agreed [requirements](spec.md), [OAuth contract](oauth-contract.md), [operations](operations.md) and [container disk layout](container-disk-layout.md). This plan does not add product scope or select an embedded OAuth-server library.
+
+## Delivery strategy
+
+Build a single locally deployable application in independently reviewable increments. Establish transactional correctness before interface convenience, then prove authenticated MCP work through Codex CLI. Add the rich touch UI and the remaining operational features on top of the same application modules. Public hosting and Microsoft 365 integration follow the local release.
+
+Each phase ends with working artifacts and explicit evidence. Do not claim a client works until its complete sign-in/session/claim/finish path has been exercised. Preserve the current specification documents as the source of agreed policy; record engineering decisions alongside them instead of reopening routine tuning questions.
+
+## Proposed workspace
+
+All application and supporting source lives under `src/`; documentation remains under `docs/`. Create only absent files and inspect existing changes before editing.
+
+```text
+src/
+  Kanban.Application/       Domain types, commands, policies, transaction interfaces
+  Kanban.Storage.Sqlite/    SQLite adapter, schema/migrations, consistent export
+  Kanban.Server/            ASP.NET host, HTTP/MCP adapters, authentication, jobs
+  Kanban.Web/               React + TypeScript + Vite
+  Tests/
+    Kanban.Tests/           Contract, provider, concurrency and host integration tests
+    Kanban.Web.Tests/       Browser interaction and accessibility checks
+  Deploy/                  Dockerfile, Compose, WSL2 overrides, minimal examples
+  Build/                   LTS resolver and build/verification entry points
+```
+
+These are proposed project/folder names, not a requirement to create an assembly for every feature. Keep the backend small: one host, one application project, one initial storage adapter. Prefer feature modules inside these projects over layers of pass-through wrappers. Build frontend assets into the ASP.NET image; no separate production frontend server or mandatory collector.
+
+## Modules and interfaces
+
+| Module | Small caller-facing interface | Complexity kept inside |
+| --- | --- | --- |
+| Board/card application | Queries and commands with trusted actor context, expected revisions and operation envelope | Permissions, protected fields, ordering, history, transaction/retry results |
+| Worker processing | Start/resume/end, claim-next, renew, release, finish | Name normalization, session binding, per-worker capacity, lease state and atomic handoff |
+| Storage | Transaction-scoped reads and conditional mutations; consistent portable export | SQL, isolation/locking, constraints, rank representation, migrations and contention mapping |
+| Authentication/authorization | Google human session, OAuth grants/token authentication, trusted actor context | Pending authorization, consent, hashes, code consumption, token lineage, rotation/revocation |
+| Snapshot | Produce/validate/activate a versioned stream and manifest | Sanitization, watermark, restore generation, staging, maintenance and compatibility |
+| Snapshot destinations | Write/open; optional list/delete capabilities | Local/blob naming mapping, transport, publication completion and cleanup |
+
+HTTP and MCP are adapters to these interfaces. They do not duplicate policy or inspect SQLite tables. MCP is bot-only; human-only operations are absent from tool registration. Human UX calls the API using its authenticated browser session. Shared-credential workers remain distinguishable through original named sessions; labels never become authority.
+
+Storage and snapshot-destination interfaces are separate seams. The storage interface must let application policy read current grants and write conditional state inside one transaction; it must not split authorization/version reads from the commit. No generic CRUD abstraction that makes atomic claim/finish impossible. No speculative second database adapter; prove portability with an explicit contract and SQLite conformance suite.
+
+## Phase overview
+
+| Phase | Deliverable | Depends on | Exit gate |
+| --- | --- | --- | --- |
+| 0 | Build skeleton and concrete contracts | Existing requirements | Builds coherently; no hidden dependency/contract changes |
+| 1 | SQLite provider and transactional mutation foundation | 0 | ETag/replay/journal races pass against real storage |
+| 2 | Worker sessions and processing engine | 1 | Exclusive claim, renewal, release, finish and recovery invariants pass |
+| 3 | Google owner setup and local human API access | 1; may overlap 2 | Real local sign-in, private board and human/bot policy checks |
+| 4 | In-process OAuth + MCP, Codex CLI proof | 2–3 | Authenticated session/claim/finish demonstration; refresh gate closed before enabling refresh |
+| 5 | Complete human API and touch UI | 3–4 foundation | Browser workflows at target display; no bypass of ETags or claims |
+| 6 | Snapshots, restore, schedules and upgrades | 1–3; UI controls from 5 | Consistent sanitized round trip and failure/recovery tests |
+| 7 | Local release: containers, WSL2, OTel and client matrix | 4–6 | Reproducible setup, persistence and supported local client evidence |
+| 8 | Internet/Azure/ACME/M365 | Local release | Durable hosted deployment and hosted-client proof |
+
+Basic health/logging and mount awareness begin in phase 0, not at the end; phase 7 completes packaging and operational verification. A temporary local proof is not the complete first release until the agreed UI, backup and administration capabilities also pass. Use disposable proof data in early phases; do not upgrade an existing real installation before phase-6 snapshot/migration safeguards are in place.
+
+## Phase 0 — Workspace, build and contract design
+
+**Work**
+
+- Inspect the workspace/instructions and preserve unrelated files. Add the proposed minimal solution layout, frontend build and local verification entry points.
+- Resolve the latest supported .NET LTS once per build from an official release source. Generate/select a coherent target framework, SDK and ASP.NET runtime image; record exact versions/digests. Do not hardcode the currently installed SDK or independently float incompatible tags. Keep frontend/tool dependencies under their own resolution policy.
+- Select the smallest required package set: first-party ASP.NET/SQLite facilities, official C# MCP SDK, React/Vite, and necessary OTel/test tooling. Record purpose and resolved version. No identity server, proxy, generic framework stack or unapproved OAuth library.
+- Write the first domain schema and state diagrams for sessions, claims and token grants. Specify content/state, metadata, lease, column-order and administrative-resource revisions separately.
+- Finalize HTTP subresource/ETag conventions and named MCP revision arguments; distinguish missing/stale preconditions, permission denial, no-work, already-processing and retryable contention. Define typed results before adapter code.
+- Resolve finite operation-window encoding. Recommended implementation direction: authenticated server-issued expiry context/envelopes, scoped to principal/worker or human session, with independent random operation nonces. The accepted lifetime must be verifiable after result deletion and never outlast guaranteed result retention. Keep envelope signing material out of snapshots; bind restore generation. Document bootstrap issuance for session start and avoid requiring custom fields on OAuth endpoints.
+- Treat supplied operation IDs/handles as opaque transport fields. Choose routine bounds, Unicode handling and canonical input representation centrally. Specify any HTTP-only transfer operations separately from MCP commands.
+
+**Outputs**
+
+- Buildable empty projects, documented minimal setup, a domain/contract design note, initial OpenAPI/MCP schema drafts and provider transaction contract.
+- Build metadata that identifies the resolved LTS stack; frontend production assets can be included in the host image.
+
+**Exit evidence**
+
+Clean build with the same target/runtime combination; schema review against R3.4/R3.5; operation-window proof covers purged results, retention-setting changes, restart and restore-generation invalidation. No authentication bypass added for convenience.
+
+## Phase 1 — Persistence, ETags and atomic results
+
+**Work**
+
+- Add SQLite migrations for installation/generation/change sequence; boards/columns/cards/tags; revision domains; identities/board and column grants; sessions/claims; operation results; immutable history/audit. Add authentication tables before phase 4 requires them. Keep durable secret/key material logically separate from exportable records.
+- Use real transaction-scoped storage with conditional updates and constraints. Inject first-party time/crypto abstractions where needed for deterministic expiry and secure values; do not let a test fake become the production concurrency mechanism.
+- Implement core board/card create/query and protected edit, tag and anchor-rank commands with atomic authorization/version checks. Return updated relevant revision tokens only after commit.
+- Append history/audit and one installation-wide change sequence per state-changing transaction, with event indexes for multiple entries. Reads/replays/no-ops do not increment that sequence. Keep journal labels distinct from resource revisions.
+- Persist successful mutation results and no-work atomically with their effects. Scope IDs correctly, reject changed inputs, retain the original configurable deadline, and authorize before replay. Do not cache failed/rolled-back commands as successes.
+- Implement stable order representation, index access/availability/priority, and bounded query/cursor contracts. Rank compaction must preserve observable order and affected revision semantics.
+
+**Exit evidence — mandatory first acceptance gate**
+
+Use independent connections to a real temporary SQLite database, deterministic synchronization barriers and a controlled clock:
+
+1. Two state-changing commands with the same expected revision: exactly one succeeds, one conflicts, no lost update.
+2. Missing/wrong-domain/stale-generation revisions fail without partial effects, including Admin/override paths.
+3. Forced failure between state and history/result writes rolls back the entire transaction.
+4. Identical concurrent operation IDs commit once and replay; changed inputs conflict; expired IDs reject after result purge.
+5. Revision-domain independence and journal numbering persist across restart.
+
+Exercise the application/storage interface used by production callers; do not replace these tests with mocked repository calls.
+
+## Phase 2 — Named worker sessions and atomic processing
+
+**Work**
+
+- Implement normalized unique worker names, principal-bound session handles, start/result replay, resume, end-and-release and 24-hour idle cleanup. Store actual session-instance identity on claims so reused names cannot inherit work.
+- Implement claim-next with permission eligibility, any-matching preferred tier then priority, nonmatching fallback, and one live claim per worker across all boards. Compute effective preferences once for the original operation. Empty result includes the 30-second default retry suggestion.
+- Implement 30-minute live leases and 5-minute renewal guidance; configurable validation and server-time expiry. Heartbeats affect lease revision only.
+- Implement finish as one transaction: content revision/current owner/live claim/destination checks; move to lowest priority; release; preserve latest tags; append optional summary/links, history, journal and operation result.
+- Implement voluntary release and end-session release in place; human Admin recovery/override with reason. No direct claim-by-ID or agent recovery tool.
+- Make expired/reassigned/ended ownership unambiguously reject, even when tokens, credentials or names are reused. Disconnection does not release automatically.
+
+**Exit evidence**
+
+Race two workers for one card; multiple workers for a full ordered column; the same worker across two boards; tag/rank changes against claim; renew against finish; recovery against finish; end against reassignment. Verify exactly-one ownership, correct preference/fallback, no false no-work on contention, no claim resurrection and all-or-nothing history. Confirm metadata/heartbeats do not invalidate a valid finish, while changed content or lost ownership does.
+
+## Phase 3 — Real local human sign-in and setup
+
+**Work**
+
+- Add Google OIDC plus secure cookie/CSRF handling using first-party ASP.NET facilities. Validate issuer/subject and safe return URLs; preserve the canonical localhost base URL.
+- Provide a setup-only identity-discovery helper so an operator can obtain their verified Google principal before configuring owner access. It grants no board access. Validate minimal owner/client/certificate configuration; no first-user bootstrap or alternate development login.
+- Implement trusted actor contexts: human browser session, delegated bot and workload identity are different contexts. Only the direct human path can satisfy human-only operations; there is no caller-supplied human flag.
+- Add idempotent owner setup for one named empty Ready/Doing/Done board; keep additional boards private until explicit grants.
+- Expose the minimal local API for the next vertical slice. Tests may inject trusted actors inside the test host only; production endpoints must retain actual authentication and checks.
+
+**Exit evidence**
+
+Actual localhost Google sign-in and owner setup; a second identity cannot access private boards; wrong issuer/subject/missing owner binding deny safely; cookie/CSRF/return-url tests pass. Human Contributors can edit/move unclaimed cards without a claim; agents cannot use that human permission.
+
+**Operator inputs, not planning blockers:** Google OAuth registration/secret, verified owner issuer/subject/label, trusted localhost certificate and initial board name. WSL2 trust/runtime configuration is verified in phase 7. No need to configure a public domain, Azure or ACME to run this phase.
+
+## Phase 4 — Application-owned OAuth and Codex CLI MCP proof
+
+**Work**
+
+- Implement resource/authorization metadata, fixed Admin registrations, authorization-code/S256 PKCE and safe consent continuation. Keep Google callback state separate from downstream client state. Use the configured canonical resource and exact registered callbacks.
+- Implement hashed opaque tokens, 60-minute default access lifetime, current grant/credential/principal checks and immediate revocation. Implement confidential client credentials, one-time secret display, overlap/lineage-aware revocation and disabled-identity handling.
+- Implement board-scoped delegated consent with Reader/Contributor ceilings, explicit expansion re-consent and immediate narrowing. A direct human Admin's global access never implicitly grants a bot all boards.
+- Implement refresh rotation, 30-day idle expiry, per-connection family state, atomic consumption and no absolute expiry. OAuth request errors/replays follow protocol rules, not application operation IDs.
+- **Close G4 before enabling refresh:** test actual client refresh/credential-store behavior, including lost responses and simultaneous processes, and propose standards-compatible affected-family recovery. Do not decide an unsupported grace window, disable the replay defense, or adopt a new library silently. Other phases and short-lived non-refresh proofs can proceed while this gate is isolated.
+- Wire the official MCP SDK's Streamable HTTP adapter to the application commands. Register bot-allowed tools only. Tools carry session handles, operation envelopes and named revisions explicitly; no required custom headers/cookies/transport sessions.
+- Publish authentication/session instructions and secure local Codex CLI registration examples. Config examples contain placeholders/environment references, not real secrets.
+
+**Exit evidence**
+
+A real Codex CLI connects over localhost HTTPS, authorizes, starts `Quality-1`, creates/reads permitted work, claims by preference/priority, renews, finishes with optional summary/links, and demonstrates a conflict/retry without duplicate effects. Repeat with two worker names sharing credentials. Verify changed/expired/revoked tokens and missing board access deny. Show human-only tools are absent, not merely hidden by instructions.
+
+Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, unsafe redirects, issuer/resource/client/scope mismatch, refresh replay/rotation, family isolation and token lineage. No JWT/JWKS dependency for Kanban access tokens; upstream Google validation remains required. Record the exact SDK/protocol/client versions proved.
+
+## Phase 5 — Complete board API and touch UI
+
+**Work**
+
+- Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
+- Build board picker, name/URL/QR navigation, compact landscape columns, details/edit forms, create/move, tags and actual owner display. Render the agreed plain text and safe links.
+- Implement anchor-based touch controls and drag using the same command, never numeric partial-list positions. Initially load 50 cards per column and Load more; the server still searches the complete eligible queue for claims.
+- Add simple case-insensitive board search, tag/column filters, hidden Done controls/counts and the configurable 24-hour inactivity filter.
+- Add 5-second polling/manual refresh preserving scroll, selection and unsaved edits. Conflicts keep drafts and require deliberate reread/reconciliation. Offline state never queues a write.
+- Complete human administration: board membership/invitations, user/registered-identity status, explicit client/credential management, human-only recovery/override, intermediate columns, global defaults/board overrides, soft delete/restore and immutable history pages of 50.
+- Keep global security/bootstrap deployment-controlled. Admin-only snapshot screens are delivered with phase 6. Do not build a squad manager or whole-board deletion/archive.
+
+**Exit evidence**
+
+Chrome/Edge verification at 1920 × 720, touch without drag, keyboard/focus and on-screen keyboard. Exercise adding cards, moving/reprioritizing, conflicts, filters and editing while polling. Verify Reader/Contributor/Admin behavior, invitations bound to verified identity, claimed-field protection, column removal/grant cleanup, deleted-card restoration and immutable history. All human-only APIs deny bot credentials independently of UI controls.
+
+## Phase 6 — Snapshots, restore and upgrade safety
+
+**Work**
+
+- Define a versioned portable sanitized format/manifest. Create consistent exports through the storage interface during normal writes; include full data/history and one correct generation/change watermark. Never recursively copy the volume or accidentally export token/credential/handle/replay secrets.
+- Standardize stream metadata and naming by installation/generation/last-change/time/unique snapshot ID. Add bounded staging, validation, checksums and publish-only-on-completion. Multiple exports of the same state do not collide.
+- Add HTTP client-file upload/download and snapshot destination adapters for local storage and Azure Blob; credentials stay deployment-controlled. Optional list/delete capabilities support managed retention. No arbitrary filesystem paths/URLs and no large binary MCP results.
+- Implement human-Admin-only replace import: validate/migrate supported older formats in staging, reject newer/unsupported formats, confirm target, enter maintenance, activate completely or keep a recoverable prior dataset. Preserve history and target owner/config secrets; start a new generation, clear claims/sessions/tokens and invalidate stale revisions/operation windows. Require workers to reauthenticate/re-provision and claim again.
+- Add daily schedule, configurable 28-day trim with newest-complete safeguard, nonoverlapping retry/backoff and persistent failure status. No failed snapshot triggers trimming, and ordinary backup failures do not stop the working board. Only narrowly authorized internal jobs automate snapshots; bots cannot invoke human-only operations.
+- Wire verified pre-migration snapshots into startup upgrades. A failed required backup/migration blocks readiness. Document recovery of excluded keys and credentials; an old image alone is not a database rollback.
+
+**Exit evidence**
+
+Export while claim/finish traffic runs and prove data/watermark consistency. Seed identifiable secrets and verify absence from archives, metadata and temporary/export paths. Restore into a fresh instance and an existing target; verify history, settings, access data, generation isolation and no revived claims/credentials. Corrupt/truncated/oversized/newer snapshots leave live data untouched. Exercise provider partial failures, restart, missed schedule and retention newest-only behavior with a controlled clock.
+
+## Phase 7 — Local release, WSL2 and operations
+
+**Work**
+
+- Package one ASP.NET + built-React image, non-root where practical, with documented `/data`, certificate/key/secret and staging mounts from the disk-layout contract. Provide minimal Compose startup and WSL2 equivalents; keep development cert generation/trust outside the image.
+- Add full readiness/liveness, OTel traces/metrics/logs via optional configurable OTLP, runtime/build metadata and Admin operational status. Begin instrumentation in earlier phases and finalize coverage/redaction here. No mandatory collector or product vendor.
+- Verify configured latest-LTS build resolution, asset generation, migrations and pre-upgrade backup on container recreation. Preserve the actual resolved artifact/digests for rollback, without silently changing a running deployment.
+- Add real Codex desktop and GitHub Copilot VS Code/CLI setup and end-to-end tests. Do not assume desktop environment variables, callback formats or credential sharing match CLI. Distinguish per-connection OAuth state from named worker sessions.
+- Document minimal required values, advanced overrides, backup/restore, secret rotation, known client limits and failure recovery.
+
+**Exit evidence**
+
+Clean first setup and subsequent one-command Compose startup, host and WSL2; real Google sign-in; durable data/key state across recreation; no secret/handle/card contents in telemetry; absent/broken collector does not break the app; backup warning does not fail ordinary readiness; migration failure does. Verify the common provider race suite and browser flows in CI, plus live client proofs with operator test accounts. Keep credentialed manual checks distinct from deterministic CI tests.
+
+## Phase 8 — Internet deployment and hosted clients
+
+**Work**
+
+- Select Azure hosting with SQLite-compatible durable local storage; one instance only. Verify mounted filesystem locking/durability and data preservation under replacement, not just nominal volume availability.
+- Configure public domain and canonical base URL, OAuth callbacks/resource/issuer, credential separation and intentional migration from localhost. Do not silently accept old audience/callback assumptions.
+- Choose one workable ACME helper/challenge path or optional platform-managed TLS. Direct Kestrel is supported; no required reverse proxy. Keep helper state/certificates outside snapshots and test renewal/activation/reload or controlled restart.
+- Package and test Microsoft 365 Copilot's actual supported OAuth/MCP integration in the target tenant. Validate permissions, refresh, named-session tool use, public reachability and the human/bot split.
+
+**Exit evidence**
+
+Verified public TLS renewal and restart behavior; durable Azure state; health/telemetry and backup status; real hosted M365 task processing. Record restrictions explicitly. Cloud credentials/domain/tenant details are prerequisites for this phase, not the local release.
+
+## Verification policy
+
+- Prioritize transaction/concurrency, protocol security, permissions, data portability and touch workflows. Avoid tests that merely mirror getters, wrappers or configuration declarations.
+- Test storage concurrency against real SQLite with separate connections; apply the same conformance suite to every future adapter. Control time for leases/retention instead of long sleeps.
+- Test mutation outcomes through the application interface and adapter contract checks; browser tests cover user interactions and conflict preservation.
+- Keep production authentication enabled. Test-only actor/clock/failure fixtures must not ship as reachable bypasses.
+- Establish concrete representative load fixtures for tens of workers/thousands of cards and record measured latency/contention. No unmeasured throughput promise; investigate failures before broadening scope.
+- A phase passes once its relevant checks pass. Repeat/broaden only for changed behavior, failures or unresolved concerns.
+
+## Completion definition
+
+The local first release is complete after phases 0–7 pass their gates, including the full agreed board/identity/worker experience, backups/restore, Docker/WSL2, operations and supported local-client evidence. Phase 8 completes the selected public/Azure/M365 rollout. No phase silently includes deferred squad management, extra database implementations, replicas, stdio, offline writes, full workflow engines or board deletion/archive.
+
+Start with phase 0 and the phase-1 optimistic-concurrency acceptance proof. Refresh recovery is the only remaining user-facing security gate; close it with client evidence before enabling that flow. Routine engineering choices should be documented and implemented without another long questionnaire.
