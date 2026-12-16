@@ -70,3 +70,7 @@ Next: Phase 2 named sessions and atomic claim/renew/release/finish/recovery race
 ## Pre-commit review
 
 The [two-axis review](phase-1-review.md) fixed transaction-time expiry validation, explicit canonical operation identity, and historical replay visibility after a location change. The proof now has 65 SQLite assertions. See the review and Git history for the final committed boundary.
+
+## Phase 2 follow-up
+
+Phase 1 was reviewed and committed as d962db4. This file preserves that milestone; current schema, worker behavior and additional proofs are documented in [phase-2-workers.md](phase-2-workers.md).

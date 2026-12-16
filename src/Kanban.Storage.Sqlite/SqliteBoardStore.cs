@@ -35,14 +35,14 @@ public sealed class SqliteBoardStore {
         if (version == 0) {
             command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
             if (Convert.ToInt32(command.ExecuteScalar()) != 0) throw new InvalidOperationException("Refusing to initialize an unknown existing database");
-            command.CommandText = Schema.Initial; command.ExecuteNonQuery();
+            command.CommandText = Schema.Initial + Schema.WorkerProcessing; command.ExecuteNonQuery();
             command.CommandText = "INSERT INTO Installation(Id,Generation,ClockFloor) VALUES(1,$generation,$now)";
             command.Parameters.AddWithValue("$generation", Guid.NewGuid().ToString()); command.Parameters.AddWithValue("$now", clock.GetUtcNow().ToUnixTimeMilliseconds()); command.ExecuteNonQuery();
             if (administrator is not null) {
                 command.Parameters.Clear(); command.CommandText = "INSERT INTO Identities(Id,Enabled) VALUES($id,1)";
                 command.Parameters.AddWithValue("$id", administrator); command.ExecuteNonQuery();
             }
-        } else if (version != 1) throw new InvalidOperationException("Unsupported schema; upgrade snapshot/maintenance gate required");
+        } else if (version != 2) throw new InvalidOperationException("Unsupported schema; upgrade snapshot/maintenance gate required");
         transaction.Commit();
     }
     sealed class Runner(SqliteBoardStore owner) : IBoardStore {
@@ -57,6 +57,10 @@ public sealed class SqliteBoardStore {
                         using var connection = new SqliteConnection(owner.connectionString); connection.Open();
                         using (var settings = connection.CreateCommand()) { settings.CommandText = "PRAGMA synchronous=FULL;"; settings.ExecuteNonQuery(); }
                         using var transaction = connection.BeginTransaction(deferred: false);
+                        using (var schema = connection.CreateCommand()) {
+                            schema.Transaction=transaction;schema.CommandText="PRAGMA user_version";
+                            if(Convert.ToInt32(schema.ExecuteScalar())!=2) throw new InvalidOperationException("Unsupported schema; initialize only an empty database or use the gated upgrade path");
+                        }
                         var tx = new SqliteBoardTransaction(connection, transaction, owner.administrator, owner.clock.GetUtcNow());
                         cancellationToken.ThrowIfCancellationRequested();
                         var result = action(tx);

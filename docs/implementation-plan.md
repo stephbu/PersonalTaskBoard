@@ -109,6 +109,8 @@ Exercise the application/storage interface used by production callers; do not re
 
 ## Phase 2 — Named worker sessions and atomic processing
 
+Implementation status (2026-12-16): Phase 2 engine and required real-SQLite races passed on macOS and Linux ARM64; see [worker design/evidence](phase-2-workers.md) and [review](phase-2-review.md). Phase 3 real human sign-in/setup remains next. No production authentication or client integration is implied by the library proof.
+
 **Work**
 
 - Implement normalized unique worker names, principal-bound session handles, start/result replay, resume, end-and-release and 24-hour idle cleanup. Store actual session-instance identity on claims so reused names cannot inherit work.

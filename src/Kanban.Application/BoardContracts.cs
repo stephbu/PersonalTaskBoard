@@ -2,19 +2,21 @@ using System.Text;
 using System.Text.Json;
 namespace Kanban.Application;
 
+public enum ColumnCapability { General, ClaimSource, MoveDestination }
 public enum BoardRole { Reader = 1, Contributor = 2, Admin = 3 }
 public sealed record BoardInfo(string Id, string Name, Revision Administration);
 public sealed record ColumnInfo(string Id, string BoardId, string Name, string Kind, Revision Administration, Revision Order);
 public sealed record CardInfo(Card Card, long Rank);
-public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration);
+public sealed record ColumnSelection(bool All, string[] Columns);
+public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
-public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null);
+public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null);
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
-    string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null);
+    string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
 public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor);
 public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision);
-public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason);
+public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName = null, Guid? SessionInstanceId = null);
 public sealed class StorageContentionException : Exception;
 public sealed class ServerClockException : Exception;
 
@@ -23,12 +25,12 @@ public sealed class ServerClockException : Exception;
 public interface IBoardStore {
     Task<T> TransactAsync<T>(Func<IBoardTransaction, T> action, CancellationToken cancellationToken = default);
 }
-public interface IBoardTransaction {
+public interface IBoardTransaction : IWorkerTransaction {
     Guid Generation { get; }
     DateTimeOffset Now { get; }
     bool IsEnabled(string principalId);
     bool IsHumanAdministrator(IAuthenticatedActor actor);
-    bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum);
+    bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability = ColumnCapability.General);
     bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource);
     BoardInfo? ReadBoard(string id);
     ColumnInfo? ReadColumn(string id);
@@ -45,10 +47,11 @@ public interface IBoardTransaction {
     bool WriteTags(Card current, string[] tags, Revision expected);
     bool Rerank(Card current, string anchorId, bool before, Revision metadata, Revision order);
     void ClearClaim(Claim claim);
-    GrantInfo WriteGrant(string principalId, string boardId, BoardRole role, string[]? columns, GrantInfo? previous);
+    GrantInfo WriteGrant(string principalId, string boardId, BoardRole role, string[]? columns, string[]? claimSources, string[]? destinations, GrantInfo? previous);
+    MutationEffect ApplyAtomically(Func<MutationEffect> action);
     StoredResult? FindResult(OperationKey key);
     void StoreResult(OperationKey key, string inputHash, CommandResult result, ResourceAccess[] access);
-    void AppendEvents(string actorId, ResourceAccess[] resources, string[] events, string? reason);
+    void AppendEvents(string actorId, ResourceAccess[] resources, string[] events, string? reason, WorkerBinding? worker = null);
     void ObserveIssuedWindow(string keyId, DateTimeOffset deadline);
     int PurgeExpiredResults();
     IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor, string boardId, long beforeOrdinal, int take);
@@ -65,7 +68,7 @@ public sealed record TagCardMutation(string OperationContext, string OperationNo
 public sealed record RankCardMutation(string OperationContext, string OperationNonce, string CardId, string AnchorId,
     bool Before, Revision? ExpectedMetadata, Revision? ExpectedOrder) : BoardMutation(OperationContext, OperationNonce);
 public sealed record GrantBoardMutation(string OperationContext, string OperationNonce, string PrincipalId, string BoardId,
-    BoardRole Role, string[]? Columns, Revision? ExpectedAdministration = null) : BoardMutation(OperationContext, OperationNonce);
+    BoardRole Role, string[]? Columns, Revision? ExpectedAdministration = null, ColumnSelection? ClaimSources = null, ColumnSelection? MoveDestinations = null) : BoardMutation(OperationContext, OperationNonce);
 
 public static class RevisionCodec {
     public static string Encode(Revision revision) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new WireRevision(1, revision)))

@@ -1,6 +1,7 @@
 using Kanban.Application;
 using System.Security.Cryptography;
 if (args is ["--sqlite-restart-proof", ..]) { PhaseOneProof.CheckRestartProcess(args); return; }
+if (args is ["--worker-replay-proof", ..]) { PhaseTwoProof.CheckRestartProcess(args); return; }
 var clock = new Clock();
 var keys = new Dictionary<string,byte[]> { ["one"]=RandomNumberGenerator.GetBytes(32) };
 var envelopes = new OperationEnvelope(keys,"one",clock);
@@ -22,4 +23,5 @@ Check(restarted.Validate(token,nonce,generation,scope).Outcome==Outcome.Operatio
 _ = envelopes.Issue(generation,scope,TimeSpan.FromDays(7));
 Check(envelopes.Validate(token,nonce,generation,scope).Outcome==Outcome.OperationExpired,"retention increase cannot revive envelope");
 await PhaseOneProof.RunAsync();
+await PhaseTwoProof.RunAsync();
 sealed class Clock : TimeProvider { public DateTimeOffset Utc=DateTimeOffset.Parse("2026-12-15T12:00:00Z"); public override DateTimeOffset GetUtcNow()=>Utc; }

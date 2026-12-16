@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 using System.Text.Json;
 namespace Kanban.Storage.Sqlite;
 
-internal sealed class SqliteBoardTransaction : IBoardTransaction {
+internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
     readonly SqliteConnection connection;
     readonly SqliteTransaction transaction;
     readonly string? administrator;
@@ -34,7 +34,7 @@ internal sealed class SqliteBoardTransaction : IBoardTransaction {
     static string NewId() => Guid.NewGuid().ToString("N");
     public bool IsEnabled(string id) => Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Identities WHERE Id=$id AND Enabled=1",("id",id))) == 1;
     public bool IsHumanAdministrator(IAuthenticatedActor actor) => actor.IsDirectHuman && actor.PrincipalId == administrator && IsEnabled(actor.PrincipalId);
-    public bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum) {
+    public bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability=ColumnCapability.General) {
         if (!IsEnabled(actor.PrincipalId) || ReadBoard(resource.BoardId) is null) return false;
         var admin = IsHumanAdministrator(actor);
         if (resource.CardId is not null) {
@@ -44,7 +44,10 @@ internal sealed class SqliteBoardTransaction : IBoardTransaction {
         if (resource.ColumnId is not null && ReadColumn(resource.ColumnId)?.BoardId != resource.BoardId) return false;
         if (admin) return true;
         var grant = ReadGrant(actor.PrincipalId,resource.BoardId);
-        return grant is not null && grant.Role >= minimum && (resource.ColumnId is null || grant.Columns is null || grant.Columns.Contains(resource.ColumnId,StringComparer.Ordinal));
+        if(grant is null || grant.Role<minimum || (resource.ColumnId is not null && grant.Columns is not null && !grant.Columns.Contains(resource.ColumnId,StringComparer.Ordinal))) return false;
+        if(actor.IsDirectHuman || resource.ColumnId is null || capability==ColumnCapability.General) return true;
+        var allowed=capability==ColumnCapability.ClaimSource?grant.ClaimSources:grant.MoveDestinations;
+        return allowed is null || allowed.Contains(resource.ColumnId,StringComparer.Ordinal);
     }
     public bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource) {
         if (resource.CardId is null) return CanAccess(actor, resource, BoardRole.Reader);
@@ -67,8 +70,11 @@ internal sealed class SqliteBoardTransaction : IBoardTransaction {
         return new(new(id,(string)r[0],(string)r[1],(string)r[2],r[3] is DBNull ? null : (string)r[3],tags,(long)r[4]!=0,Version(id,RevisionDomain.ContentState,(long)r[5]),Version(id,RevisionDomain.Metadata,(long)r[6])),(long)r[7]);
     }
     public GrantInfo? ReadGrant(string principal, string board) {
-        var r = Rows("SELECT Role,AllColumns,Revision FROM BoardGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board)).SingleOrDefault();
-        return r is null ? null : new(principal,board,(BoardRole)(long)r[0],(long)r[1]==1 ? null : Rows("SELECT ColumnId FROM ColumnGrants WHERE PrincipalId=$p AND BoardId=$b ORDER BY ColumnId",("p",principal),("b",board)).Select(row=>(string)row[0]).ToArray(),Version("grant:"+principal+":"+board,RevisionDomain.Administration,(long)r[2]));
+        var r=Rows("SELECT Role,AllColumns,Revision,ClaimAllColumns,DestinationAllColumns FROM BoardGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board)).SingleOrDefault();
+        if(r is null) return null;
+        string[] ReadColumns(string table)=>Rows("SELECT ColumnId FROM "+table+" WHERE PrincipalId=$p AND BoardId=$b ORDER BY ColumnId",("p",principal),("b",board)).Select(row=>(string)row[0]).ToArray();
+        return new(principal,board,(BoardRole)(long)r[0],(long)r[1]==1?null:ReadColumns("ColumnGrants"),Version("grant:"+principal+":"+board,RevisionDomain.Administration,(long)r[2]),
+            (long)r[3]==1?null:ReadColumns("ClaimSourceGrants"),(long)r[4]==1?null:ReadColumns("MoveDestinationGrants"));
     }
     public IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor,string afterId,int take) => IsEnabled(actor.PrincipalId)
         ? Rows("SELECT Id FROM Boards WHERE Id>$after AND ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.BoardId=Boards.Id AND g.PrincipalId=$p)) ORDER BY Id LIMIT $take",("after",afterId),("admin",IsHumanAdministrator(actor)?1:0),("p",actor.PrincipalId),("take",take)).Select(r=>ReadBoard((string)r[0])!).ToArray() : [];
@@ -79,7 +85,10 @@ SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND (Rank>$rank OR (Ra
         var r=Rows("SELECT Id,SessionInstanceId,PrincipalId,NormalizedName,ExpiresAt,LeaseRevision FROM Claims WHERE CardId=$id AND Status='Live' AND ExpiresAt>$now",("id",id),("now",Now.ToUnixTimeMilliseconds())).SingleOrDefault();
         return r is null ? null : new(Guid.Parse((string)r[0]),id,new((string)r[2],(string)r[3],Guid.Parse((string)r[1])),DateTimeOffset.FromUnixTimeMilliseconds((long)r[4]),Version((string)r[0],RevisionDomain.Lease,(long)r[5]));
     }
-    public bool IsOriginalSessionActive(WorkerBinding worker) => Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Sessions WHERE InstanceId=$id AND PrincipalId=$p AND NormalizedName=$n AND Status='Active'",("id",worker.SessionInstance.ToString()),("p",worker.PrincipalId),("n",worker.NormalizedName)))==1;
+    public bool IsOriginalSessionActive(WorkerBinding worker) => Convert.ToInt64(Scalar("""
+SELECT COUNT(*) FROM Sessions s WHERE InstanceId=$id AND PrincipalId=$p AND NormalizedName=$n AND Status='Active'
+AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE cl.SessionInstanceId=s.InstanceId AND cl.Status='Live' AND cl.ExpiresAt>$now))
+""",("id",worker.SessionInstance.ToString()),("p",worker.PrincipalId),("n",worker.NormalizedName),("now",Now.ToUnixTimeMilliseconds())))==1;
     public BoardInfo CreateBoard(string name) {
         var id=NewId(); Execute("INSERT INTO Boards(Id,Name) VALUES($id,$name)",("id",id),("name",name)); return ReadBoard(id)!;
     }
@@ -130,11 +139,15 @@ SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND (Rank>$rank OR (Ra
     public void ClearClaim(Claim claim) {
         if(Execute("UPDATE Claims SET Status='Recovered',LeaseRevision=LeaseRevision+1 WHERE Id=$id AND SessionInstanceId=$session AND Status='Live' AND LeaseRevision=$lease AND ExpiresAt>$now",("id",claim.Id.ToString()),("session",claim.Owner.SessionInstance.ToString()),("lease",claim.Lease.Counter),("now",Now.ToUnixTimeMilliseconds()))!=1) throw new InvalidOperationException("Lost claim predicate");
     }
-    public GrantInfo WriteGrant(string principal,string board,BoardRole role,string[]? columns,GrantInfo? previous) {
-        if(previous is null) Execute("INSERT INTO BoardGrants(PrincipalId,BoardId,Role,AllColumns) VALUES($p,$b,$role,$all)",("p",principal),("b",board),("role",(int)role),("all",columns is null ? 1 : 0));
-        else if(Execute("UPDATE BoardGrants SET Role=$role,AllColumns=$all,Revision=Revision+1 WHERE PrincipalId=$p AND BoardId=$b AND Revision=$v",("role",(int)role),("all",columns is null?1:0),("p",principal),("b",board),("v",previous.Administration.Counter))!=1) throw new InvalidOperationException("Lost grant predicate");
-        Execute("DELETE FROM ColumnGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board));
-        foreach(var column in columns ?? []) Execute("INSERT INTO ColumnGrants(PrincipalId,BoardId,ColumnId) VALUES($p,$b,$c)",("p",principal),("b",board),("c",column));
+    public GrantInfo WriteGrant(string principal,string board,BoardRole role,string[]? columns,string[]? claimSources,string[]? destinations,GrantInfo? previous) {
+        var args=new (string,object?)[] { ("p",principal),("b",board),("role",(int)role),("all",columns is null?1:0),("claims",claimSources is null?1:0),("destinations",destinations is null?1:0),("v",previous?.Administration.Counter) };
+        if(previous is null) Execute("INSERT INTO BoardGrants(PrincipalId,BoardId,Role,AllColumns,ClaimAllColumns,DestinationAllColumns) VALUES($p,$b,$role,$all,$claims,$destinations)",args);
+        else if(Execute("UPDATE BoardGrants SET Role=$role,AllColumns=$all,ClaimAllColumns=$claims,DestinationAllColumns=$destinations,Revision=Revision+1 WHERE PrincipalId=$p AND BoardId=$b AND Revision=$v",args)!=1) throw new InvalidOperationException("Lost grant predicate");
+        void ReplaceColumns(string table,string[]? values) {
+            Execute("DELETE FROM "+table+" WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board));
+            foreach(var column in values??[]) Execute("INSERT INTO "+table+"(PrincipalId,BoardId,ColumnId) VALUES($p,$b,$c)",("p",principal),("b",board),("c",column));
+        }
+        ReplaceColumns("ColumnGrants",columns);ReplaceColumns("ClaimSourceGrants",claimSources);ReplaceColumns("MoveDestinationGrants",destinations);
         return ReadGrant(principal,board)!;
     }
     public StoredResult? FindResult(OperationKey key) {
@@ -142,19 +155,35 @@ SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND (Rank>$rank OR (Ra
         return r is null?null:new((string)r[0],JsonSerializer.Deserialize<CommandResult>((string)r[1])!,JsonSerializer.Deserialize<ResourceAccess[]>((string)r[2])!);
     }
     public void StoreResult(OperationKey key,string hash,CommandResult result,ResourceAccess[] access) => Execute("INSERT INTO OperationResults(Scope,Nonce,InputHash,Result,Access,RetainUntil) VALUES($scope,$nonce,$hash,$result,$access,$until)",("scope",key.Scope),("nonce",key.Nonce),("hash",hash),("result",JsonSerializer.Serialize(result)),("access",JsonSerializer.Serialize(access)),("until",result.RetainUntil!.Value.ToUnixTimeMilliseconds()));
-    public void AppendEvents(string actor,ResourceAccess[] resources,string[] events,string? reason) {
-        if(resources.Length==0 || events.Length==0) throw new InvalidOperationException("Changed transaction requires attributed history");
+    public MutationEffect ApplyAtomically(Func<MutationEffect> action) {
+        var previousChange=change; var previousIndex=eventIndex;
+        transaction.Save("application_mutation");
+        var effect=action();
+        if(effect.Outcome is not (Outcome.Success or Outcome.NoWork)) {
+            transaction.Rollback("application_mutation"); change=previousChange; eventIndex=previousIndex;
+        }
+        transaction.Release("application_mutation");
+        return effect;
+    }
+    public void AppendEvents(string actor,ResourceAccess[] resources,string[] events,string? reason,WorkerBinding? worker=null) {
+        if(events.Length==0) throw new InvalidOperationException("Changed transaction requires attributed audit");
         change ??= Convert.ToInt64(Scalar("UPDATE Installation SET ChangeSequence=ChangeSequence+1 WHERE Id=1 RETURNING ChangeSequence"));
+        var workerLabel=worker is null?null:ReadSession(worker.SessionInstance)?.DisplayName??worker.NormalizedName;
         foreach(var type in events) {
-            var resource=resources[0]; var index=eventIndex++;
-            Execute("INSERT INTO History(Generation,ChangeNumber,EventIndex,BoardId,ResourceId,ActorId,EventType,Reason,At) VALUES($g,$change,$index,$b,$resource,$actor,$type,$reason,$now)",("g",Generation.ToString()),("change",change), ("index",index),("b",resource.BoardId),("resource",resource.CardId??resource.ColumnId??resource.BoardId),("actor",actor),("type",type),("reason",reason),("now",Now.ToUnixTimeMilliseconds()));
-            Execute("INSERT INTO Audit VALUES($g,$change,$index,$actor,$type,$reason,$now)",("g",Generation.ToString()),("change",change),("index",index),("actor",actor),("type",type),("reason",reason),("now",Now.ToUnixTimeMilliseconds()));
+            var index=eventIndex++;
+            if(resources.Length>0) {
+                var resource=resources[0];
+                Execute("INSERT INTO History(Generation,ChangeNumber,EventIndex,BoardId,ResourceId,ActorId,EventType,Reason,At,WorkerName,SessionInstanceId) VALUES($g,$change,$index,$b,$resource,$actor,$type,$reason,$now,$worker,$session)",
+                    ("g",Generation.ToString()),("change",change),("index",index),("b",resource.BoardId),("resource",resource.CardId??resource.ColumnId??resource.BoardId),("actor",actor),("type",type),("reason",reason),("now",Now.ToUnixTimeMilliseconds()),("worker",workerLabel),("session",worker?.SessionInstance.ToString()));
+            }
+            Execute("INSERT INTO Audit(Generation,ChangeNumber,EventIndex,ActorId,EventType,Reason,At,WorkerName,SessionInstanceId) VALUES($g,$change,$index,$actor,$type,$reason,$now,$worker,$session)",
+                ("g",Generation.ToString()),("change",change),("index",index),("actor",actor),("type",type),("reason",reason),("now",Now.ToUnixTimeMilliseconds()),("worker",workerLabel),("session",worker?.SessionInstance.ToString()));
         }
     }
     public void ObserveIssuedWindow(string key,DateTimeOffset deadline) => Execute("INSERT INTO EnvelopeKeys VALUES($key,$deadline) ON CONFLICT(KeyId) DO UPDATE SET LastIssuedDeadline=MAX(LastIssuedDeadline,excluded.LastIssuedDeadline)",("key",key),("deadline",deadline.ToUnixTimeMilliseconds()));
     public int PurgeExpiredResults() => Execute("DELETE FROM OperationResults WHERE RetainUntil<=$now",("now",Now.ToUnixTimeMilliseconds()));
     public IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor,string board,long before,int take) => Rows("""
-SELECT h.Ordinal,h.Generation,h.ChangeNumber,h.EventIndex,h.ResourceId,h.ActorId,h.EventType,h.Reason
+SELECT h.Ordinal,h.Generation,h.ChangeNumber,h.EventIndex,h.ResourceId,h.ActorId,h.EventType,h.Reason,h.WorkerName,h.SessionInstanceId
 FROM History h LEFT JOIN Cards c ON c.Id=h.ResourceId
 WHERE h.BoardId=$b AND h.Ordinal<$before
 AND (c.Id IS NULL OR ((c.Deleted=0 OR $admin=1) AND
@@ -162,5 +191,5 @@ AND (c.Id IS NULL OR ((c.Deleted=0 OR $admin=1) AND
   (g.AllColumns=1 OR EXISTS(SELECT 1 FROM ColumnGrants cg WHERE cg.PrincipalId=$p AND cg.BoardId=$b AND cg.ColumnId=c.ColumnId))))))
 ORDER BY h.Ordinal DESC LIMIT $take
 """,("b",board),("before",before),("take",take),("p",actor.PrincipalId),("admin",IsHumanAdministrator(actor)?1:0))
-        .Select(r=>new HistoryEntry((long)r[0],Guid.Parse((string)r[1]),(long)r[2],(int)(long)r[3],(string)r[4],(string)r[5],(string)r[6],r[7] is DBNull?null:(string)r[7])).ToArray();
+        .Select(r=>new HistoryEntry((long)r[0],Guid.Parse((string)r[1]),(long)r[2],(int)(long)r[3],(string)r[4],(string)r[5],(string)r[6],r[7] is DBNull?null:(string)r[7],r[8] is DBNull?null:(string)r[8],r[9] is DBNull?null:Guid.Parse((string)r[9]))).ToArray();
 }

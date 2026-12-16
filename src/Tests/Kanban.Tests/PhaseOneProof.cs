@@ -241,13 +241,13 @@ internal static class PhaseOneProof {
         blocker.Rollback();
         Check((await f.App.ExecuteAsync(f.Owner,request)).Outcome==Outcome.Success,"contention leaves no reservation or partial result");
     }
-    sealed record Actor(string PrincipalId,bool IsDirectHuman,string? HumanSessionId=null,WorkerBinding? Worker=null):IAuthenticatedActor;
-    sealed class ProofClock : TimeProvider {
+    internal sealed record Actor(string PrincipalId,bool IsDirectHuman,string? HumanSessionId=null,WorkerBinding? Worker=null):IAuthenticatedActor;
+    internal sealed class ProofClock : TimeProvider {
         long ticks=DateTimeOffset.Parse("2026-12-16T12:00:00Z").UtcTicks;
         public DateTimeOffset Utc { get=>new(Interlocked.Read(ref ticks),TimeSpan.Zero); set=>Interlocked.Exchange(ref ticks,value.UtcTicks); }
         public override DateTimeOffset GetUtcNow()=>Utc;
     }
-    sealed class Fixture : IDisposable {
+    internal sealed class Fixture : IDisposable {
         readonly string directory=Path.Combine(Path.GetTempPath(),"ptb-sqlite-"+Guid.NewGuid().ToString("N"));
         public string Database { get; }
         public ProofClock Clock { get; }=new();

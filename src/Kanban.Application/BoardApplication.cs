@@ -12,6 +12,19 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
                 tx => Authorize(tx, actor, mutation), tx => Apply(tx, actor, mutation), ct);
         } catch (ArgumentException) { return MutationPipeline.Failure(Outcome.InvalidInput); }
     }
+    internal Task<CommandResult> ExecuteResolvedAsync(IAuthenticatedActor authenticated,BoardMutation request,
+        Func<IBoardTransaction,IAuthenticatedActor,ActorResolution> resolve,
+        Func<IBoardTransaction,IAuthenticatedActor,Outcome> freshGuard,CancellationToken ct) {
+        try {
+            var mutation=Normalize(request);
+            var canonical=JsonSerializer.Serialize(mutation with { OperationContext="",OperationNonce="" },mutation.GetType());
+            return pipeline.ExecuteResolvedAsync(authenticated,request.OperationContext,request.OperationNonce,OperationName(mutation),canonical,
+                resolve,(tx,actor)=>Authorize(tx,actor,mutation),(tx,actor)=> {
+                    var guard=freshGuard(tx,actor);
+                    return guard==Outcome.Success?Apply(tx,actor,mutation):new(guard);
+                },null,false,ct);
+        } catch(ArgumentException) { return Task.FromResult(MutationPipeline.Failure(Outcome.InvalidInput)); }
+    }
     static string OperationName(BoardMutation mutation) => mutation switch {
         CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
         EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
@@ -24,21 +37,20 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         EditCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description),
             OverrideReason = m.OverrideReason is null ? null : Text(m.OverrideReason, 10000) },
         TagCardMutation m when m.Tags is { Length: <= 50 } => m with {
-            Tags = m.Tags.Select(Tag).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() },
+            Tags = RoutingTags.Normalize(m.Tags) },
         RankCardMutation m => m,
-        GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor => m with { Columns = m.Columns?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() },
+        GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor => m with { Columns = m.Columns?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), ClaimSources=Selection(m.ClaimSources), MoveDestinations=Selection(m.MoveDestinations) },
         _ => throw new ArgumentException("Invalid mutation")
     };
+    static ColumnSelection? Selection(ColumnSelection? selection) {
+        if(selection is null) return null;
+        if(selection.Columns is null || selection.Columns.Length>200 || (selection.All && selection.Columns.Length>0)) throw new ArgumentException("Invalid column selection");
+        return selection with { Columns=selection.Columns.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+    }
     static string Text(string text, int maximum) {
         ArgumentNullException.ThrowIfNull(text);
         var normalized = text.Normalize(NormalizationForm.FormC);
         if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > maximum) throw new ArgumentException("Text outside bounds");
-        return normalized;
-    }
-    static string Tag(string text) {
-        ArgumentNullException.ThrowIfNull(text);
-        var normalized = Text(text.Trim(), 80).ToUpperInvariant();
-        if (normalized.Any(char.IsControl)) throw new ArgumentException("Invalid tag");
         return normalized;
     }
     static string? Description(string? text) {
@@ -51,7 +63,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         if (request is CreateCardMutation create) {
             var column = tx.ReadColumn(create.ColumnId);
-            return column is not null && column.BoardId == create.BoardId && tx.CanAccess(actor, new(create.BoardId, create.ColumnId), BoardRole.Contributor)
+            return column is not null && column.BoardId == create.BoardId && tx.CanAccess(actor, new(create.BoardId, create.ColumnId), BoardRole.Contributor, ColumnCapability.MoveDestination)
                 ? Outcome.Success : Outcome.PermissionDenied;
         }
         var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
@@ -63,24 +75,26 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         if (request is CreateBoardMutation createBoard) {
             var board = tx.CreateBoard(createBoard.Name);
             var columns = tx.CreateInitialColumns(board.Id);
-            return new(Outcome.Success, new(Board: board, Columns: columns), true, ["board.created", "columns.initialized"], [new(board.Id)]);
+            return new(Outcome.Success, new(Board: board, Columns: columns), true, ["board.created", "columns.initialized"], new ResourceAccess[]{new(board.Id)}.Concat(columns.Select(c=>new ResourceAccess(board.Id,c.Id))).ToArray());
         }
         if (request is CreateCardMutation create) {
             if (tx.ReadColumn(create.ColumnId)?.BoardId != create.BoardId) return new(Outcome.InvalidInput);
             var card = tx.CreateCard(create.BoardId, create.ColumnId, create.Title, create.Description);
-            return new(Outcome.Success, new(Card: card, Columns: [tx.ReadColumn(card.ColumnId)!]), true, ["card.created"], [new(card.BoardId, card.ColumnId, card.Id)]);
+            return new(Outcome.Success, new(Card: card, Columns: [tx.ReadColumn(card.ColumnId)!]), true, ["card.created"], [new(card.BoardId, card.ColumnId, card.Id),new(card.BoardId,card.ColumnId)]);
         }
         if (request is GrantBoardMutation grant) {
             if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId) ||
-                (grant.Columns is not null && grant.Columns.Any(id => tx.ReadColumn(id)?.BoardId != grant.BoardId))) return new(Outcome.InvalidInput);
+                (new[]{grant.Columns,grant.ClaimSources?.Columns,grant.MoveDestinations?.Columns}.Any(list=>list is not null && list.Any(id=>tx.ReadColumn(id)?.BoardId!=grant.BoardId)))) return new(Outcome.InvalidInput);
             var old = tx.ReadGrant(grant.PrincipalId, grant.BoardId);
+            var claimSources=grant.ClaimSources is null?old?.ClaimSources:grant.ClaimSources.All?null:grant.ClaimSources.Columns;
+            var destinations=grant.MoveDestinations is null?old?.MoveDestinations:grant.MoveDestinations.All?null:grant.MoveDestinations.Columns;
             if (old is not null) {
                 if (grant.ExpectedAdministration is null) return new(Outcome.MissingPrecondition);
                 if (grant.ExpectedAdministration != old.Administration) return new(Outcome.StalePrecondition);
             } else if (grant.ExpectedAdministration is not null) return new(Outcome.StalePrecondition);
-            if (old is not null && old.Role == grant.Role && JsonSerializer.Serialize(old.Columns) == JsonSerializer.Serialize(grant.Columns))
+            if (old is not null && old.Role == grant.Role && JsonSerializer.Serialize(old.Columns) == JsonSerializer.Serialize(grant.Columns) && JsonSerializer.Serialize(old.ClaimSources)==JsonSerializer.Serialize(claimSources) && JsonSerializer.Serialize(old.MoveDestinations)==JsonSerializer.Serialize(destinations))
                 return new(Outcome.Success, new(Grant: old), Access: [new(grant.BoardId)]);
-            var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, grant.Columns, old);
+            var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, grant.Columns, claimSources, destinations, old);
             return new(Outcome.Success, new(Grant: saved), true, ["grant.changed"], [new(grant.BoardId)]);
         }
         var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
@@ -104,7 +118,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             if (!tx.WriteContent(current, edit.Title, edit.Description, edit.ExpectedContent)) return new(Outcome.StalePrecondition);
             if (overrideClaim && claim is not null) tx.ClearClaim(claim);
             return new(Outcome.Success, new(Card: tx.ReadCard(id)!.Card), true,
-                overrideClaim && claim is not null ? ["claim.overridden", "card.content_changed"] : ["card.content_changed"], access, edit.OverrideReason);
+                overrideClaim && claim is not null ? ["claim.overridden", "card.content_changed"] : ["card.content_changed"], access, edit.OverrideReason, overrideClaim?claim?.Owner:null);
         }
         if (request is TagCardMutation tags) {
             if (tags.ExpectedMetadata is null) return new(Outcome.MissingPrecondition);
@@ -122,7 +136,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
                 return new(Outcome.InvalidInput);
             var changed = tx.Rerank(current, anchor.Id, rank.Before, rank.ExpectedMetadata, rank.ExpectedOrder);
             return new(Outcome.Success, new(Card: tx.ReadCard(id)!.Card, Columns: [tx.ReadColumn(current.ColumnId)!]), changed,
-                changed ? ["card.reranked"] : [], access);
+                changed ? ["card.reranked"] : [], [..access,new(current.BoardId,current.ColumnId)]);
         }
         return new(Outcome.InvalidInput);
     }

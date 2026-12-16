@@ -35,4 +35,23 @@ CREATE TRIGGER ResultNoUpdate BEFORE UPDATE ON OperationResults BEGIN SELECT RAI
 CREATE TRIGGER ResultRetention BEFORE DELETE ON OperationResults WHEN OLD.RetainUntil > (SELECT ClockFloor FROM Installation WHERE Id=1) BEGIN SELECT RAISE(ABORT,'result still retained'); END;
 PRAGMA user_version=1;
 """;
+    // Defined separately for future gated upgrades. Initialize applies it only to
+    // an empty disposable installation, never to an existing version-1 database.
+    internal const string WorkerProcessing = """
+ALTER TABLE Sessions ADD COLUMN IdleTimeoutMs INTEGER NOT NULL DEFAULT 86400000 CHECK(IdleTimeoutMs>0);
+ALTER TABLE BoardGrants ADD COLUMN ClaimAllColumns INTEGER NOT NULL DEFAULT 1 CHECK(ClaimAllColumns IN (0,1));
+ALTER TABLE BoardGrants ADD COLUMN DestinationAllColumns INTEGER NOT NULL DEFAULT 1 CHECK(DestinationAllColumns IN (0,1));
+CREATE TABLE ClaimSourceGrants(PrincipalId TEXT NOT NULL, BoardId TEXT NOT NULL, ColumnId TEXT NOT NULL, PRIMARY KEY(PrincipalId,BoardId,ColumnId), FOREIGN KEY(PrincipalId,BoardId) REFERENCES BoardGrants(PrincipalId,BoardId) ON DELETE CASCADE, FOREIGN KEY(ColumnId,BoardId) REFERENCES Columns(Id,BoardId));
+CREATE TABLE MoveDestinationGrants(PrincipalId TEXT NOT NULL, BoardId TEXT NOT NULL, ColumnId TEXT NOT NULL, PRIMARY KEY(PrincipalId,BoardId,ColumnId), FOREIGN KEY(PrincipalId,BoardId) REFERENCES BoardGrants(PrincipalId,BoardId) ON DELETE CASCADE, FOREIGN KEY(ColumnId,BoardId) REFERENCES Columns(Id,BoardId));
+ALTER TABLE History ADD COLUMN WorkerName TEXT;
+ALTER TABLE History ADD COLUMN SessionInstanceId TEXT;
+ALTER TABLE Audit ADD COLUMN WorkerName TEXT;
+ALTER TABLE Audit ADD COLUMN SessionInstanceId TEXT;
+CREATE TABLE CardCompletions(Id TEXT PRIMARY KEY, CardId TEXT NOT NULL REFERENCES Cards(Id), PrincipalId TEXT NOT NULL REFERENCES Identities(Id), WorkerName TEXT NOT NULL, SessionInstanceId TEXT NOT NULL REFERENCES Sessions(InstanceId), Summary TEXT, Links TEXT NOT NULL, At INTEGER NOT NULL);
+CREATE INDEX CompletionHistory ON CardCompletions(CardId,At);
+CREATE TRIGGER CompletionNoUpdate BEFORE UPDATE ON CardCompletions BEGIN SELECT RAISE(ABORT,'immutable completion'); END;
+CREATE TRIGGER CompletionNoDelete BEFORE DELETE ON CardCompletions BEGIN SELECT RAISE(ABORT,'immutable completion'); END;
+PRAGMA user_version=2;
+""";
+
 }

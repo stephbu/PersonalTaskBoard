@@ -32,4 +32,24 @@ public sealed class OperationEnvelope(IReadOnlyDictionary<string, byte[]> keys, 
             return (Outcome.Success,new(new(scope,Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(envelope)))+":"+nonce),DateTimeOffset.FromUnixTimeSeconds(context.ExpiresAt)));
         } catch (Exception e) when(e is FormatException or JsonException or ArgumentException) { return (Outcome.InvalidEnvelope,null); }
     }
+    internal string? SealPayload(string? payload, string binding) {
+        if (payload is null) return null;
+        var nonce=RandomNumberGenerator.GetBytes(12); var tag=new byte[16];
+        var plain=System.Text.Encoding.UTF8.GetBytes(payload); var cipher=new byte[plain.Length];
+        var derived=HMACSHA256.HashData(keys[activeKey],System.Text.Encoding.UTF8.GetBytes("Kanban.operation-result.encryption.v1"));
+        using var aes=new AesGcm(derived,16);
+        aes.Encrypt(nonce,plain,cipher,tag,System.Text.Encoding.UTF8.GetBytes(binding));
+        return string.Join('.',"rp1",activeKey,Convert.ToBase64String(nonce),Convert.ToBase64String(tag),Convert.ToBase64String(cipher));
+    }
+    internal string? OpenPayload(string? payload, string binding) {
+        if(payload is null) return null;
+        var parts=payload.Split('.');
+        if(parts.Length!=5 || parts[0]!="rp1" || !keys.TryGetValue(parts[1],out var key)) throw new CryptographicException("Invalid protected result");
+        var derived=HMACSHA256.HashData(key,System.Text.Encoding.UTF8.GetBytes("Kanban.operation-result.encryption.v1"));
+        var cipher=Convert.FromBase64String(parts[4]); var plain=new byte[cipher.Length];
+        using var aes=new AesGcm(derived,16);
+        aes.Decrypt(Convert.FromBase64String(parts[2]),cipher,Convert.FromBase64String(parts[3]),plain,System.Text.Encoding.UTF8.GetBytes(binding));
+        return System.Text.Encoding.UTF8.GetString(plain);
+    }
+
 }

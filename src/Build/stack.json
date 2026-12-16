@@ -1,6 +1,6 @@
 {
   "source": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json",
-  "resolvedUtc": "2026-12-16T12:28:01.464724+00:00",
+  "resolvedUtc": "2026-12-16T13:26:13.713525+00:00",
   "channel": "10.0",
   "targetFramework": "net10.0",
   "sdk": "10.0.405",
@@ -105,5 +105,5 @@
       "hash": "4f363d3ad87362fb5fafdc24635c18bcd5ba8fe3f52942b76ae394cee0b5c002c7a21822020d55646fdc34f7840cff251396da4dd53e6d690f82b9b374f49177"
     }
   ],
-  "sourceRevision": "f5bfe86593a9969348a907f9b6ec7f9944a0dcd8"
+  "sourceRevision": "d962db44565585f1bccbdd8c75419eea21637dc6"
 }
