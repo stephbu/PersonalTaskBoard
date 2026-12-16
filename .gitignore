@@ -24,6 +24,9 @@
 *.sqlite3
 *.sqlite3-*
 
+# The SQLite adapter is source, not a database directory.
+!src/Kanban.Storage.Sqlite/
+
 # Build, dependency, and test artifacts
 **/bin/
 **/obj/
@@ -33,3 +36,9 @@
 **/TestResults/
 .vs/
 .idea/
+/.dotnet/
+/src/Kanban.Server/wwwroot/
+
+# Python verification helpers
+**/__pycache__/
+*.pyc

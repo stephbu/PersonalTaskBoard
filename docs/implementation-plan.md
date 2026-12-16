@@ -60,6 +60,8 @@ Basic health/logging and mount awareness begin in phase 0, not at the end; phase
 
 ## Phase 0 — Workspace, build and contract design
 
+Implementation status (2026-12-15): Phase 0 artifacts and local verification completed; see [evidence and limits](phase-0-evidence.md), [build entry points](build-and-verification.md) and [contract design](phase-0-contract-design.md). The original planning text below is retained. Phase 1 remains the next acceptance milestone.
+
 **Work**
 
 - Inspect the workspace/instructions and preserve unrelated files. Add the proposed minimal solution layout, frontend build and local verification entry points.

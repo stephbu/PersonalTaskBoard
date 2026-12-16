@@ -1,0 +1,922 @@
+{
+  "applicationContract": "1",
+  "status": "draft-not-registered",
+  "endpoint": "/mcp",
+  "tools": [
+    {
+      "name": "operation_context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "contract_info",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "session_start",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "workerName": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "preferredTags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "workerName"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "session_resume",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "session_end",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "claim_next",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "columnId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preferredTags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "columnId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "claim_renew",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "claimId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedLeaseRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "expectedLeaseRevision"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "claim_release",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "claimId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedLeaseRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "expectedLeaseRevision"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "claim_finish",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "sessionHandle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "claimId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "destinationColumnId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedContentRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2048
+            }
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "cardId",
+          "destinationColumnId",
+          "expectedContentRevision"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "card_tags",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "cardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "expectedMetadataRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "tags",
+          "expectedMetadataRevision"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "card_rank",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "cardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "anchorCardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "placement": {
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "expectedMetadataRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "expectedColumnOrderRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "anchorCardId",
+          "placement",
+          "expectedMetadataRevision",
+          "expectedColumnOrderRevision"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "success",
+              "no_work",
+              "already_processing",
+              "missing_precondition",
+              "stale_precondition",
+              "permission_denied",
+              "contention",
+              "operation_conflict",
+              "operation_expired",
+              "invalid_envelope",
+              "invalid_input",
+              "session_ended",
+              "ownership_lost",
+              "not_found"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

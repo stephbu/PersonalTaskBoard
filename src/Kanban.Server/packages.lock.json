@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "kanban.application": {
+        "type": "Project"
+      },
+      "kanban.storage.sqlite": {
+        "type": "Project",
+        "dependencies": {
+          "Kanban.Application": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

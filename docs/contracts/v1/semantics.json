@@ -1,0 +1,19 @@
+{
+  "contractVersion": "1",
+  "ownership": "principal + normalized worker + original session instance",
+  "finishPreconditions": [
+    "content-state",
+    "original live claim",
+    "destination permission"
+  ],
+  "replay": "current authorization before original result; never extend deadline",
+  "expiry": "signed finite window independent of retained rows; generation bound",
+  "humanOnly": [
+    "claim_recover",
+    "protected_override",
+    "settings",
+    "snapshots"
+  ],
+  "noWork": "successful persisted result; new nonce for fresh polling",
+  "versions": "breaking semantics require parallel version and migration"
+}

@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Security regressions for source allowlisting before the engine receives files."""
+import pathlib
+import tempfile
+import unittest
+from container_context import PROJECTS, prepare_context
+
+class ContextTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='ptb-context-proof-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = pathlib.Path(self.temp.name) / 'repository'
+        self.output = pathlib.Path(self.temp.name) / 'output'
+        for name in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props',
+                     '.dockerignore', 'src/Deploy/Dockerfile',
+                     'src/Kanban.Server/wwwroot/index.html'):
+            self.write(name, 'fixture')
+        for project in PROJECTS:
+            self.write('src/' + project + '/Program.cs', 'source')
+            self.write('src/' + project + '/project.csproj', 'project')
+            self.write('src/' + project + '/packages.lock.json', '{}')
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        return path
+    def test_allowlist_excludes_local_state_and_preserves_required_inputs(self):
+        for name in ('src/Kanban.Server/.env', 'src/Kanban.Server/state.db-wal',
+                     'src/Kanban.Server/credentials.json', 'src/Kanban.Server/local.p12',
+                     'src/Kanban.Server/bin/private.cs', '.aws/credentials',
+                     'src/Kanban.Server/wwwroot/local.env',
+                     'src/Kanban.Server/wwwroot/local.p12',
+                     'src/Kanban.Server/wwwroot/appsettings.json',
+                     'src/Kanban.Server/wwwroot/.ssh/config'):
+            self.write(name, 'NONSECRET EXCLUSION CANARY')
+        self.write('src/Kanban.Server/wwwroot/assets/main.js', 'javascript')
+        prepare_context(self.root, self.output)
+        names = {str(p.relative_to(self.output)) for p in self.output.rglob('*') if p.is_file()}
+        self.assertIn('src/Kanban.Server/Program.cs', names)
+        self.assertIn('src/Kanban.Server/wwwroot/assets/main.js', names)
+        self.assertFalse(any('NONSECRET EXCLUSION CANARY' in p.read_text() for p in self.output.rglob('*') if p.is_file()))
+    def test_source_symlink_rejected_without_importing_target(self):
+        target = self.write('outside.txt', 'NONSECRET LINK TARGET')
+        (self.root / 'src/Kanban.Server/linked.cs').symlink_to(target)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            prepare_context(self.root, self.output)
+    def test_asset_symlink_rejected(self):
+        target = self.write('outside.txt', 'NONSECRET LINK TARGET')
+        (self.root / 'src/Kanban.Server/wwwroot/link.js').symlink_to(target)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            prepare_context(self.root, self.output)
+
+if __name__ == '__main__':
+    unittest.main()

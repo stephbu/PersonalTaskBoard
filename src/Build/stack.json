@@ -1,0 +1,109 @@
+{
+  "source": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json",
+  "resolvedUtc": "2026-12-15T21:51:51.079607+00:00",
+  "channel": "10.0",
+  "targetFramework": "net10.0",
+  "sdk": "10.0.405",
+  "runtime": "10.0.16",
+  "sdkImage": "mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da",
+  "runtimeImage": "mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:70aed2775011f119f2f2cca25a498b252db7bd67e6a683fd2b76ac729c21e784",
+  "sdkFiles": [
+    {
+      "name": "dotnet-sdk-linux-arm.tar.gz",
+      "rid": "linux-arm",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm.tar.gz",
+      "hash": "9832bc375df4c395fdb5aa033eaa69fc24b365ffb9435aebf807e466ba60471e762bd3c34d0b3d7d2a67559926aa04c250e6db565fbee77c5920239006fa1a8d"
+    },
+    {
+      "name": "dotnet-sdk-linux-arm64.tar.gz",
+      "rid": "linux-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz",
+      "hash": "edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb"
+    },
+    {
+      "name": "dotnet-sdk-linux-musl-arm.tar.gz",
+      "rid": "linux-musl-arm",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-musl-arm.tar.gz",
+      "hash": "3e9c7e258263cae0b673eca62752a8e527e1d4e2b1786f2352a32f9c506df3f66601cbe248235649350a42fd11cf9b3d8383327cbe138f69c3e6f9e7e470128d"
+    },
+    {
+      "name": "dotnet-sdk-linux-musl-arm64.tar.gz",
+      "rid": "linux-musl-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-musl-arm64.tar.gz",
+      "hash": "41eb9bb50284d8400e527a5459bd3cb82ea753a133cc8e1e9d9263bd31e4412f81e77a80d5202ff9880ae10f6cfbdd0bd1bccf288bcf5db795876f1b7cbe1221"
+    },
+    {
+      "name": "dotnet-sdk-linux-musl-x64.tar.gz",
+      "rid": "linux-musl-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-musl-x64.tar.gz",
+      "hash": "d7de72e9bad1fa25a0316f5f4edef8019e2035f932b3e5e672339315b68fb74a2f06c90cce6543797bbbb0fa2732242e27f3e2acd13b546eb25aa238e2610d7e"
+    },
+    {
+      "name": "dotnet-sdk-linux-x64.tar.gz",
+      "rid": "linux-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz",
+      "hash": "04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5"
+    },
+    {
+      "name": "dotnet-sdk-osx-arm64.pkg",
+      "rid": "osx-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-arm64.pkg",
+      "hash": "90b79298199f3151fb7207482a3c3b45d96356eff297a0e6d4002e07007d0defea88144477452da1579247e058f0c8e22cbc0e7fd68283509bca27e55d084979"
+    },
+    {
+      "name": "dotnet-sdk-osx-arm64.tar.gz",
+      "rid": "osx-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-arm64.tar.gz",
+      "hash": "4930fde3d05c805ea811953d18fdad639dc5b06d865a24a5cbfa19552ec136b5cd30795d73c9cac5df4ec7e3f8c9236df154d2edb3ee3adbee0156f674cf4543"
+    },
+    {
+      "name": "dotnet-sdk-osx-x64.pkg",
+      "rid": "osx-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-x64.pkg",
+      "hash": "5759b0f92661189eae0f06d63f78541e26b53fa8e43e37a94873a7c6ddf63b3a4d1d137eaefa91f457721eaec67c25da5bcb5f9dff49d00ae0feac83b18ff558"
+    },
+    {
+      "name": "dotnet-sdk-osx-x64.tar.gz",
+      "rid": "osx-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-x64.tar.gz",
+      "hash": "7bfabbb3225bf94932bbc22e2bd736b4198c4411845de25e0f20c890acc018d3748932e243110a378d328e4fef46869e484d74078b180fbf596f5ded22db77e5"
+    },
+    {
+      "name": "dotnet-sdk-win-arm64.exe",
+      "rid": "win-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-arm64.exe",
+      "hash": "fa7754b91cd94e846bc5bd9db9952518973346283e4d811cde41ef84260f20d833ce320577279fc05c26896596ac0c341b9a360b36cf6b01f5d9fbf7999ff1bc"
+    },
+    {
+      "name": "dotnet-sdk-win-arm64.zip",
+      "rid": "win-arm64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-arm64.zip",
+      "hash": "a96be4113967276934d3824b673339ed64eb1ec5420b101540453b7d47a235597885541de1cd0aba92d6b7ddb287d98681dbc9fa017cf431a66ec7dd20e6b8be"
+    },
+    {
+      "name": "dotnet-sdk-win-x64.exe",
+      "rid": "win-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe",
+      "hash": "ec357d38b3fdc215d7742902d40253b4927384c765abe0e3e066d42e0641b7bd7aa05f0b76bf1e8887e7fcb2d8796abea447c87d245c7b801262f4a354af8be3"
+    },
+    {
+      "name": "dotnet-sdk-win-x64.zip",
+      "rid": "win-x64",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip",
+      "hash": "0f6f74b00a3a610520f722ae54ef00fdd5039df797eae23f42ed705a0d7d156759ca4aedbf888f5039d60d75e9a547e330e03e3f73a567a06c519fb09237c282"
+    },
+    {
+      "name": "dotnet-sdk-win-x86.exe",
+      "rid": "win-x86",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x86.exe",
+      "hash": "f20c167adf45c4b23fcf5746c657678adda8834747719e7991193a36211a3c14f3cef6f632a3bdc49ba3623c42ce074e37247e2b78c33fba295d97114f42d731"
+    },
+    {
+      "name": "dotnet-sdk-win-x86.zip",
+      "rid": "win-x86",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x86.zip",
+      "hash": "4f363d3ad87362fb5fafdc24635c18bcd5ba8fe3f52942b76ae394cee0b5c002c7a21822020d55646fdc34f7840cff251396da4dd53e6d690f82b9b374f49177"
+    }
+  ],
+  "sourceRevision": "977e41b8df292d7358e3ea58ce8d5f507aa1dd2d"
+}

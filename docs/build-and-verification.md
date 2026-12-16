@@ -1,0 +1,53 @@
+# Phase 0 local build
+
+Prerequisites: Python 3.12+, curl with a working system TLS trust store, Node 24.3+ and npm. Run from repository root:
+
+```sh
+bash src/Build/build.sh
+```
+
+The entry point resolves the latest stable supported LTS channel once from Microsoft's [release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json), selects the release containing that SDK, obtains its ASP.NET version and content-addressed Microsoft image manifests, and generates global.json, Directory.Build.props and stack.json together. Discovery failure stops the build. No fallback to installed/unsupported SDKs. The SDK archive is verified against Microsoft's SHA-512 before extraction. Installs stay under ignored `.dotnet/`; nothing is installed globally. Do not commit SDK binaries. Re-running verify.sh uses the recorded stack without another resolution; build.sh starts a fresh resolution. Advancing a framework major may require deliberate compatible package/lockfile updates; failure blocks publishing.
+
+```sh
+bash src/Build/verify.sh
+.dotnet/dotnet run --project src/Kanban.Server --no-launch-profile
+```
+
+verify builds locked backend dependencies, runs the executable operation-window checks and contract compatibility checks, installs frontend dependencies from package-lock, type checks/builds production assets, copies them into the host and publishes to /tmp/ptb-publish. Set DOTNET_CLI_HOME to a writable task directory where needed. SDK selection is repository-local through global.json; invoke .dotnet/dotnet explicitly or prepend `.dotnet` to PATH.
+
+The public shell and liveness endpoint carry no private data. Readiness returns 503 because no storage/config/authentication is initialized. There are no domain, OAuth, Google or MCP routes or test login bypasses. Do not use this scaffold as a working board deployment. Default ASP.NET request logs are suppressed to avoid future query-string secrets. Full OTel exporters and readiness checks are later deliverables.
+
+## Dependencies
+
+Backend Phase 0 uses only the SDK/shared ASP.NET framework (exact versions/digests in src/Build/stack.json), System.Text.Json, crypto and TimeProvider. The executable proof runner has no test-framework dependency. NuGet lockfiles establish the initial empty dependency baseline. First-party Microsoft.Data.Sqlite is deferred to Phase 1; official ModelContextProtocol.AspNetCore to Phase 4; first-party Google/OIDC and necessary OTel instrumentation/export packages to their implementing phases. Resolve and record those exact versions when actually added; no unused identity-server/proxy/framework packages are installed.
+
+Frontend direct dependencies are exact pins in package.json and full resolved integrity-bearing closure in package-lock.json: React/React DOM render the UI; TypeScript checks it; Vite bundles static production assets; React type packages support compilation. Frontend upgrades are deliberate reviewed lockfile changes, independent of .NET LTS floating. Node/npm versions and audit evidence are recorded in phase-0-evidence.md.
+
+## Image scaffold
+
+After a successful build, stage the explicit source allowlist before handing inputs to any engine. Use a new directory under ignored `work/` (Apple Containers 1.2.0 omitted nested inputs from system-temporary staging in this environment). Do not pass the entire repository as the context. Supply both references from stack.json:
+
+```sh
+python3 src/Build/container_context.py work/container-image
+docker build -f work/container-image/Dockerfile \
+  --build-arg SDK_IMAGE="$(python3 -c 'import json; print(json.load(open("src/Build/stack.json"))["sdkImage"])')" \
+  --build-arg RUNTIME_IMAGE="$(python3 -c 'import json; print(json.load(open("src/Build/stack.json"))["runtimeImage"])')" \
+  -t personaltaskboard:phase0 work/container-image
+```
+
+The staging command fails if its destination exists; remove only that owned staging directory after use. The allowlist accepts required .NET source/project/lock files and known Vite asset types, rejects symlinks and excludes local state before it reaches the engine. `.dockerignore` supplies additional secret/data exclusions. Expand the allowlist deliberately when new build inputs are introduced.
+
+Docker packaging/mount permissions and WSL2 persistence remain Phase 7 acceptance gates. /app is immutable; /data/db includes SQLite sidecars; /data/keys is durable restricted security state; /data/snapshots and /data/staging are never static roots. /certs and /run/secrets are read-only operator inputs. Snapshot export is logical and sanitized, never a recursive volume copy. This scaffold does not access those paths yet.
+
+## Apple Containers on macOS
+
+On Apple silicon with a supported macOS release, Apple's `container` CLI can build the same Dockerfile without Docker Engine. Initialize its service/kernel once, then run the repository test entry point after building the frontend locally:
+
+```sh
+container system start --enable-kernel-install
+python3 src/Build/test-apple-containers.py
+```
+
+The script uses the recorded digest-pinned Linux ARM64 stack. The image build restores locked dependencies, builds the complete solution, runs the .NET operation-window proof inside Linux and publishes the host. The runner stages a minimal context, exports the actual COPY inputs to audit harmless exclusion canaries, and runs context/symlink regression tests. Runtime checks use a uniquely named container on loopback port 5189: non-root identity, read-only root, all Linux capabilities dropped, 2 CPUs, 512 MiB memory, nofile 1024, nproc 128 and a 64 MiB tmpfs at /tmp. It checks effective PID 1 capabilities/limits, denied writes to /app and /etc, permitted scratch writes, failure when scratch capacity is exceeded, frontend/liveness/readiness, absent domain routes and all checks again after stop/start. Runtime NoNewPrivs/Seccomp values are reported rather than assumed. The test container is deleted afterward; the image and shared builder remain available. This is Phase 0 image evidence, not SQLite persistence, TLS or authenticated client certification. Ensure port 5189 is free.
+
+The latest security audit, fixes and runtime limitations are recorded in [container-security-review.md](container-security-review.md). The runner labels the image with the current Git revision and dirty-state indicator; uncommitted test images are not release provenance.
