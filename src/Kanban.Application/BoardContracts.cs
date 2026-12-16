@@ -26,6 +26,10 @@ public interface IBoardStore {
     Task<T> TransactAsync<T>(Func<IBoardTransaction, T> action, CancellationToken cancellationToken = default);
 }
 public interface IBoardTransaction : IWorkerTransaction {
+    bool RegisterHuman(string principalId, string issuer, string subject);
+    BoardInfo? ReadInitialBoard();
+    void SetInitialBoard(string boardId);
+    bool MoveCard(Card current, string destination, Revision content, Revision sourceOrder, Revision destinationOrder);
     Guid Generation { get; }
     DateTimeOffset Now { get; }
     bool IsEnabled(string principalId);
@@ -83,3 +87,7 @@ public static class RevisionCodec {
     }
     sealed record WireRevision(int Version, Revision Revision);
 }
+
+public sealed record SetupBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
+public sealed record MoveCardMutation(string OperationContext, string OperationNonce, string CardId, string DestinationColumnId,
+    Revision? ExpectedContent, Revision? ExpectedSourceOrder, Revision? ExpectedDestinationOrder) : BoardMutation(OperationContext, OperationNonce);

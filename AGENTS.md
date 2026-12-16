@@ -4,6 +4,10 @@
 
 These instructions apply throughout PersonalTaskBoard. Keep application/supporting source under `src/` and documentation under `docs/`. Preserve unrelated work. Follow the agreed requirements in `docs/spec.md`, `docs/oauth-contract.md`, `docs/operations.md` and `docs/container-disk-layout.md`; use `docs/implementation-plan.md` for milestone boundaries. Do not expand a task into later phases merely to satisfy a future deployment check.
 
+## Communication — No Yapping
+
+Keep updates and final responses brief and direct. Lead with the result or next action. Omit repeated plans, filler and unnecessary explanation; include only useful evidence, material limitations and required user actions. Expand when the user asks for detail.
+
 ## Container security
 
 ### Build and supply chain

@@ -26,12 +26,15 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         } catch(ArgumentException) { return Task.FromResult(MutationPipeline.Failure(Outcome.InvalidInput)); }
     }
     static string OperationName(BoardMutation mutation) => mutation switch {
+        SetupBoardMutation => "owner.setup.v1", MoveCardMutation => "card.move.v1",
         CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
         EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
         RankCardMutation => "card.rank.v1", GrantBoardMutation => "board.grant.v1",
         _ => throw new ArgumentException("Unknown operation")
     };
     static BoardMutation Normalize(BoardMutation mutation) => mutation switch {
+        SetupBoardMutation m => m with { Name = Text(m.Name, 200) },
+        MoveCardMutation m => m,
         CreateBoardMutation m => m with { Name = Text(m.Name, 200) },
         CreateCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description) },
         EditCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description),
@@ -59,19 +62,27 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         return normalized;
     }
     static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
-        if (request is CreateBoardMutation or GrantBoardMutation)
+        if (request is CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         if (request is CreateCardMutation create) {
             var column = tx.ReadColumn(create.ColumnId);
             return column is not null && column.BoardId == create.BoardId && tx.CanAccess(actor, new(create.BoardId, create.ColumnId), BoardRole.Contributor, ColumnCapability.MoveDestination)
                 ? Outcome.Success : Outcome.PermissionDenied;
         }
-        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
+        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, MoveCardMutation m => m.CardId, _ => "" };
         var card = tx.ReadCard(id)?.Card;
         if (card is null) return Outcome.NotFound;
         return tx.CanAccess(actor, new(card.BoardId, card.ColumnId, card.Id), BoardRole.Contributor) ? Outcome.Success : Outcome.PermissionDenied;
     }
     static MutationEffect Apply(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if (request is SetupBoardMutation setup) {
+            var existing=tx.ReadInitialBoard();
+            if(existing is not null) return new(Outcome.Success,new(Board:existing),Access:[new(existing.Id)]);
+            var initial=tx.CreateBoard(setup.Name);
+            var initialColumns=tx.CreateInitialColumns(initial.Id);
+            tx.SetInitialBoard(initial.Id);
+            return new(Outcome.Success,new(Board:initial,Columns:initialColumns),true,["owner.setup","board.created","columns.initialized"],[new(initial.Id),..initialColumns.Select(c=>new ResourceAccess(initial.Id,c.Id))]);
+        }
         if (request is CreateBoardMutation createBoard) {
             var board = tx.CreateBoard(createBoard.Name);
             var columns = tx.CreateInitialColumns(board.Id);
@@ -97,10 +108,23 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, grant.Columns, claimSources, destinations, old);
             return new(Outcome.Success, new(Grant: saved), true, ["grant.changed"], [new(grant.BoardId)]);
         }
-        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
+        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, MoveCardMutation m => m.CardId, _ => "" };
         var current = tx.ReadCard(id)?.Card;
         if (current is null || current.Deleted) return new(Outcome.NotFound);
         ResourceAccess[] access = [new(current.BoardId, current.ColumnId, current.Id)];
+        if (request is MoveCardMutation move) {
+            var destination=tx.ReadColumn(move.DestinationColumnId);
+            if(destination is null || destination.BoardId!=current.BoardId || !tx.CanAccess(actor,new(current.BoardId,destination.Id),BoardRole.Contributor,ColumnCapability.MoveDestination)) return new(Outcome.PermissionDenied);
+            // Direct-human unclaimed movement is a distinct trusted path. Workers finish their live claim atomically.
+            if(!actor.IsDirectHuman) return new(Outcome.PermissionDenied);
+            if(tx.ReadLiveClaim(current.Id) is not null) return new(Outcome.OwnershipLost);
+            if(move.ExpectedContent is null || move.ExpectedSourceOrder is null || move.ExpectedDestinationOrder is null) return new(Outcome.MissingPrecondition);
+            var source=tx.ReadColumn(current.ColumnId)!;
+            if(current.ContentState!=move.ExpectedContent || source.Order!=move.ExpectedSourceOrder || destination.Order!=move.ExpectedDestinationOrder) return new(Outcome.StalePrecondition);
+            if(source.Id==destination.Id) return new(Outcome.Success,new(Card:current,Columns:[source]),Access:[..access,new(current.BoardId,source.Id)]);
+            if(!tx.MoveCard(current,destination.Id,move.ExpectedContent,move.ExpectedSourceOrder,move.ExpectedDestinationOrder)) return new(Outcome.StalePrecondition);
+            return new(Outcome.Success,new(Card:tx.ReadCard(id)!.Card,Columns:[tx.ReadColumn(source.Id)!,tx.ReadColumn(destination.Id)!]),true,["card.moved"],[new(current.BoardId,source.Id),new(current.BoardId,destination.Id),new(current.BoardId,destination.Id,current.Id)]);
+        }
         if (request is EditCardMutation edit) {
             if (edit.ExpectedContent is null) return new(Outcome.MissingPrecondition);
             if (edit.ExpectedContent != current.ContentState) return new(Outcome.StalePrecondition);

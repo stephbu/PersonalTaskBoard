@@ -54,4 +54,9 @@ CREATE TRIGGER CompletionNoDelete BEFORE DELETE ON CardCompletions BEGIN SELECT 
 PRAGMA user_version=2;
 """;
 
+    internal const string HumanSetup = """
+CREATE TABLE OwnerSetup(Id INTEGER PRIMARY KEY CHECK(Id=1), BoardId TEXT NOT NULL REFERENCES Boards(Id));
+PRAGMA user_version=3;
+""";
+
 }

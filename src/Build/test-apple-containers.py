@@ -96,7 +96,7 @@ def probe():
             time.sleep(.2)
     else:
         raise RuntimeError('container liveness timeout')
-    for path, status in [('/health/ready', 503), ('/api/v1/cards', 404), ('/mcp', 404)]:
+    for path, status in [('/health/ready', 503), ('/api/v1/cards', 400), ('/mcp', 404)]:
         try:
             http.open(f'http://127.0.0.1:{port}' + path, timeout=3)
         except urllib.error.HTTPError as error:
@@ -162,7 +162,7 @@ try:
         '--publish', f'127.0.0.1:{port}:8080', image)
     probe()
     security_checks()
-    print('PASS frontend 200, liveness 200, readiness 503, API/MCP absent', flush=True)
+    print('PASS frontend 200, liveness 200, readiness 503, private API rejects HTTP, MCP absent', flush=True)
     run('stop', name)
     run('start', name)
     probe()

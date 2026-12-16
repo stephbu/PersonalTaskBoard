@@ -140,6 +140,8 @@ Actual localhost Google sign-in and owner setup; a second identity cannot access
 
 **Operator inputs, not planning blockers:** Google OAuth registration/secret, verified owner issuer/subject/label, trusted localhost certificate and initial board name. WSL2 trust/runtime configuration is verified in phase 7. No need to configure a public domain, Azure or ACME to run this phase.
 
+Implementation status (2026-12-16): Google OIDC, secure human sessions, explicit owner binding, initial-board setup and the minimal human API are implemented. Real localhost Google sign-in, owner setup and session persistence through restart passed. A second real Google identity signed in and received an empty private-board listing; direct private-column access returned no data. The 221 deterministic checks passed locally and in Apple Containers. Phase 3 exit evidence is complete; see [Phase 3 evidence](phase-3-human-auth.md). The final standards/specification review cleared the HTTPS and liveness follow-up fixes.
+
 ## Phase 4 — Application-owned OAuth and Codex CLI MCP proof
 
 **Work**

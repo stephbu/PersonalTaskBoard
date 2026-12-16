@@ -18,7 +18,7 @@ The current MCP HTTP authorization profile uses OAuth and resource/authorization
 
 Use ASP.NET Core's first-party OIDC client handler to challenge Google, validate the returned identity, and establish a secure cookie session. Preserve only validated local return URLs. Authenticate before granting board access; resolve the Google issuer/subject to application membership. This authenticates a human, not an arbitrary worker.
 
-Google owns its authorization/token endpoints. Our `/signin-oidc` is the callback for Google sign-in, not the callback to an MCP client. No downstream OIDC identity service is required solely to authenticate the browser. [ASP.NET Core OIDC client](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-oidc-web-authentication)
+Google owns its authorization/token endpoints. Our `/signin-google` is the callback for Google sign-in, not the callback to an MCP client. No downstream OIDC identity service is required solely to authenticate the browser. [ASP.NET Core OIDC client](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-oidc-web-authentication)
 
 ### F2. Interactive MCP authorization-code flow with PKCE
 
@@ -66,7 +66,7 @@ Labels distinguish core flow requirements, application-selected behavior, and co
 | `POST /oauth/token` — authorization server | F2–F4 | Form-encoded authorization-code, refresh-token, and client-credentials grants; client authentication as applicable; standard JSON/error responses and no-store behavior. |
 | `POST /oauth/revoke` — authorization server | F5, selected | RFC 7009 handling, caller/client binding, durable grant revocation, no token-existence disclosure. |
 | `GET /oauth/jwks` — authorization server | Not required for selected opaque access tokens; conditional on later signed-token features | Public verification keys and key IDs, no private keys; safe rotation retaining old verification keys while issued tokens remain valid. Advertise as `jwks_uri`. |
-| `GET /auth/login`, callback `/signin-oidc`, `POST /auth/logout` — application | F1, local session | First-party OIDC/cookie handlers; application login/logout orchestration and CSRF protection. These are not downstream OAuth grant endpoints. |
+| `GET /auth/login`, callback `/signin-google`, `POST /auth/logout` — application | F1, local session | First-party OIDC/cookie handlers; application login/logout orchestration and CSRF protection. These are not downstream OAuth grant endpoints. |
 | Consent UI and authenticated POST — application/authorization server | F2 application policy | Show client, registered worker binding, capabilities, and boards; bind approval to the pending validated transaction; deny safely. |
 | Grant/credential administration — human UX/API | Application requirement | Enroll worker, inspect grants, rotate/revoke credential, disable identity; authenticated Admin permissions, revision checks, audit. |
 

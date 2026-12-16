@@ -32,6 +32,31 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
     }
     Revision Version(string resource, RevisionDomain domain, long counter) => new(Generation, resource, domain, counter);
     static string NewId() => Guid.NewGuid().ToString("N");
+    public bool RegisterHuman(string id, string issuer, string subject) {
+        var existing=Rows("SELECT Issuer,Subject,Enabled FROM Identities WHERE Id=$id",("id",id)).SingleOrDefault();
+        if(existing is null) {
+            Execute("INSERT INTO Identities(Id,Issuer,Subject,Enabled) VALUES($id,$iss,$sub,1)",("id",id),("iss",issuer),("sub",subject));
+            AppendEvents(id,[],["identity.registered"],null);
+            return true;
+        }
+        if(existing[0] is DBNull && existing[1] is DBNull && id==administrator) {
+            Execute("UPDATE Identities SET Issuer=$iss,Subject=$sub WHERE Id=$id",("iss",issuer),("sub",subject),("id",id));
+            AppendEvents(id,[],["identity.bound"],null);
+        } else if(!Equals(existing[0],issuer) || !Equals(existing[1],subject)) return false;
+        return (long)existing[2]==1;
+    }
+    public BoardInfo? ReadInitialBoard() {
+        var id=Scalar("SELECT BoardId FROM OwnerSetup WHERE Id=1") as string;
+        return id is null ? null : ReadBoard(id);
+    }
+    public void SetInitialBoard(string id) => Execute("INSERT INTO OwnerSetup(Id,BoardId) VALUES(1,$id)",("id",id));
+    public bool MoveCard(Card card,string destination,Revision content,Revision sourceOrder,Revision destinationOrder) {
+        if(ReadColumn(card.ColumnId)?.Order!=sourceOrder || ReadColumn(destination)?.Order!=destinationOrder || card.ContentState!=content) return false;
+        var rank=AppendRank(destination);
+        if(Execute("UPDATE Cards SET ColumnId=$dest,Rank=$rank,ContentRevision=ContentRevision+1,MetadataRevision=MetadataRevision+1,ChangedAt=$now WHERE Id=$id AND ContentRevision=$v AND ColumnId=$source",("dest",destination),("rank",rank),("now",Now.ToUnixTimeMilliseconds()),("id",card.Id),("v",content.Counter),("source",card.ColumnId))!=1) return false;
+        Execute("UPDATE Columns SET OrderRevision=OrderRevision+1 WHERE Id=$source OR Id=$dest",("source",card.ColumnId),("dest",destination));
+        return true;
+    }
     public bool IsEnabled(string id) => Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Identities WHERE Id=$id AND Enabled=1",("id",id))) == 1;
     public bool IsHumanAdministrator(IAuthenticatedActor actor) => actor.IsDirectHuman && actor.PrincipalId == administrator && IsEnabled(actor.PrincipalId);
     public bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability=ColumnCapability.General) {

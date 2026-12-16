@@ -55,3 +55,7 @@ The script uses the recorded digest-pinned Linux ARM64 stack. The image build re
 The latest security audit, fixes and runtime limitations are recorded in [container-security-review.md](container-security-review.md). The runner labels the image with the current Git revision and dirty-state indicator; uncommitted test images are not release provenance.
 
 The current empty-database schema is version 2. Existing schema-1 databases are refused until the gated upgrade workflow exists; use disposable proof data. Builds use one MSBuild node with build-server reuse disabled after intermittent host worker startup failures.
+
+## Phase 3 human authentication
+
+See [Google local setup](google-local-setup.md) for the private registration/configuration, trusted certificate, identity discovery and explicit owner binding. The full verification runner now includes the actual first-party OIDC/cookie handler with a test backchannel and real SQLite; it runs on both macOS and Apple Containers Linux ARM64. [Phase 3 evidence](phase-3-human-auth.md) records counts, image digest, real Google results and the completed live second-account privacy check. These deterministic proofs do not replace the real account gate. The unconfigured HTTP container smoke now expects private API rejection (400), readiness 503 and MCP 404.

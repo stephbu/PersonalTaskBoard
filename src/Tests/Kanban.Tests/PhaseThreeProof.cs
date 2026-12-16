@@ -1,0 +1,244 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Kanban.Application;
+using Kanban.Server;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+
+internal static class PhaseThreeProof {
+    static MutationData Data(CommandResult result)=>JsonSerializer.Deserialize<MutationData>(result.Payload!)!;
+    static int checks;
+    static void Check(bool condition,string name) {if(!condition) throw new Exception("Phase 3: "+name);checks++;Console.WriteLine("PASS Human auth "+name);}
+    public static async Task RunAsync() {
+        await SetupAndHumanMovement();
+        foreach(var bad in new[]{"//evil.test","https://evil.test/","/\\evil","/%2f%2fevil","/%255cevil","/\r\nevil"})
+            Check(!GoogleIdentity.SafeReturnUrl(bad),"unsafe return URL rejected");
+        Check(GoogleIdentity.SafeReturnUrl("/setup?step=identity"),"local return URL accepted");
+        await Discovery();
+        await AuthenticationAndAccess();
+        Console.WriteLine($"Phase 3 deterministic checks: {checks}");
+    }
+    static async Task SetupAndHumanMovement() {
+        using var f=new PhaseOneProof.Fixture();
+        var first=await f.Command((e,n)=>new SetupBoardMutation(e,n,"first"));
+        var second=await f.Command((e,n)=>new SetupBoardMutation(e,n,"different name"));
+        var board=Data(first).Board!;
+        Check(Data(second).Board!.Id==board.Id && f.Number("SELECT COUNT(*) FROM Boards")==1,"setup creates exactly one initial board across different operations");
+        var reopened=f.NewApplication();
+        var afterRestart=await reopened.ExecuteAsync(f.Owner,new SetupBoardMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),"restart"));
+        Check(Data(afterRestart).Board!.Id==board.Id,"setup marker survives store recreation");
+        var columns=Data(first).Columns!;var ready=columns.Single(c=>c.Kind=="Ready");var doing=columns.Single(c=>c.Kind=="Intermediate");
+        var card=await f.Card(board.Id,ready.Id);
+        var human=new PhaseOneProof.Actor("contributor",true,"browser");f.Identity(human.PrincipalId);
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,human.PrincipalId,board.Id,BoardRole.Contributor,null));
+        var edited=await f.App.ExecuteAsync(human,new EditCardMutation(await f.Context(human),PhaseOneProof.Fixture.Nonce(),card.Id,"human edit",null,card.ContentState));
+        Check(edited.Outcome==Outcome.Success,"human Contributor edits unclaimed card");
+        card=Data(edited).Card!;
+        ready=(await f.App.ReadColumnAsync(human,ready.Id))!;
+        var move=new MoveCardMutation(await f.Context(human),PhaseOneProof.Fixture.Nonce(),card.Id,doing.Id,card.ContentState,ready.Order,doing.Order);
+        var moved=await f.App.ExecuteAsync(human,move);
+        Check(moved.Outcome==Outcome.Success && Data(moved).Card!.ColumnId==doing.Id,"human Contributor moves unclaimed card");
+        Check((await f.App.ExecuteAsync(human,move)).Replayed,"human move replays without duplicate order changes");
+        var worker=new WorkerBinding("agent","BUILD-1",Guid.NewGuid());f.Identity(worker.PrincipalId);f.Session(worker);
+        var bot=new PhaseOneProof.Actor(worker.PrincipalId,false,null,worker);
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,bot.PrincipalId,board.Id,BoardRole.Contributor,null));
+        var agentContext=await f.Context(bot);
+        Check((await f.App.ExecuteAsync(bot,new SetupBoardMutation(agentContext,PhaseOneProof.Fixture.Nonce(),"bad"))).Outcome==Outcome.PermissionDenied,"agent cannot invoke human owner setup");
+        card=Data(moved).Card!;
+        var nowDoing=(await f.App.ReadColumnAsync(human,doing.Id))!;ready=(await f.App.ReadColumnAsync(human,ready.Id))!;
+        Check((await f.App.ExecuteAsync(bot,new MoveCardMutation(agentContext,PhaseOneProof.Fixture.Nonce(),card.Id,ready.Id,card.ContentState,nowDoing.Order,ready.Order))).Outcome==Outcome.PermissionDenied,"agent cannot use human unclaimed move permission");
+        f.Claim(worker,card.Id);
+        Check((await f.App.ExecuteAsync(human,new MoveCardMutation(await f.Context(human),PhaseOneProof.Fixture.Nonce(),card.Id,ready.Id,card.ContentState,nowDoing.Order,ready.Order))).Outcome==Outcome.OwnershipLost,"human move respects a live claim");
+    }
+    static async Task Discovery() {
+        await using var host=await Harness.Start(null);
+        var user=new Browser(host);
+        Check((await user.Get("/api/v1/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"missing owner binding fails closed");
+        Check(await user.Login("discovery")==HttpStatusCode.Redirect,"real OIDC handler authenticates discovery identity");
+        var identity=await (await user.Get("/setup/identity")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(identity.GetProperty("subject").GetString()=="discovery" && !Directory.Exists(Path.Combine(host.Directory,"state","db")),"discovery returns verified subject without initializing board storage");
+        Check((await user.Get("/api/v1/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"discovery sign-in grants no board access");
+        Check((await user.Get("/auth/login?returnUrl=%2f%2fevil.test")).StatusCode==HttpStatusCode.BadRequest,"login rejects external return URL");
+        using var wrongHost=new HttpRequestMessage(HttpMethod.Get,"https://evil.test/auth/login");
+        Check((await host.Client.SendAsync(wrongHost)).StatusCode==HttpStatusCode.BadRequest,"host header cannot change canonical authentication origin");
+        using var http=new HttpRequestMessage(HttpMethod.Get,"http://localhost:7443/auth/login");
+        Check((await host.Client.SendAsync(http)).StatusCode==HttpStatusCode.BadRequest,"authentication refuses plaintext HTTP");
+    }
+    static async Task AuthenticationAndAccess() {
+        await using var host=await Harness.Start("owner");
+        var owner=new Browser(host);var stranger=new Browser(host);
+        Check((await owner.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"anonymous API returns 401 rather than login redirect");
+        Check(await owner.Login("owner")==HttpStatusCode.Redirect,"Google code flow produces protected local session");
+        void StorageFault(bool enabled) {
+            using var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"));
+            db.Open();using var command=db.CreateCommand();
+            command.CommandText=enabled?"CREATE TRIGGER ProofClockFailure BEFORE UPDATE OF ClockFloor ON Installation BEGIN SELECT RAISE(ABORT,'proof storage failure'); END;":"DROP TRIGGER ProofClockFailure";
+            command.ExecuteNonQuery();
+        }
+        StorageFault(true);
+        try {
+            Check((await owner.Get("/health/live")).StatusCode==HttpStatusCode.OK,"cookie-bearing liveness remains available during SQLite failure");
+            Check((await owner.Get("/health/ready")).StatusCode==HttpStatusCode.ServiceUnavailable,"readiness detects SQLite failure");
+        } finally {StorageFault(false);}
+        Check(owner.CookieHeaders.Any(v=>v.StartsWith("__Host-Kanban=",StringComparison.Ordinal) && v.Contains("secure",StringComparison.OrdinalIgnoreCase) && v.Contains("httponly",StringComparison.OrdinalIgnoreCase) && v.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase)),"auth cookie has Secure HttpOnly SameSite=Lax host prefix");
+        Check((await owner.Post("/api/v1/setup",new SetupBoardMutation("bad",Guid.NewGuid().ToString("N"),"private"),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"missing CSRF rejected before application mutation");
+        var setup=await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"private"));
+        var data=Data(setup);
+        Check(setup.Outcome==Outcome.Success,"configured Google owner initializes private board");
+        var again=await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"other"));
+        Check(Data(again).Board!.Id==data.Board!.Id,"HTTP setup is idempotent");
+        Check(await stranger.Login("other-subject")==HttpStatusCode.Redirect,"second validated Google subject signs in");
+        var list=await (await stranger.Get("/api/v1/boards")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(list.GetProperty("boards").GetArrayLength()==0,"second identity cannot list private boards");
+        Check((await stranger.Get("/api/v1/columns/"+data.Columns![0].Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private columns");
+        Check((await stranger.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"hijack"))).Outcome==Outcome.PermissionDenied,"wrong configured subject cannot bootstrap owner access");
+        var created=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card"));
+        Check((await stranger.Get("/api/v1/cards/"+Data(created).Card!.Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private card");
+        Check(await new Browser(host).Login("owner",issuer:"https://evil.test")==HttpStatusCode.Unauthorized,"OIDC rejects wrong issuer");
+        Check(await new Browser(host).Login("owner",audience:"other-client")==HttpStatusCode.Unauthorized,"OIDC rejects wrong audience");
+        Check(await new Browser(host).Login("owner",nonceOverride:"wrong")==HttpStatusCode.Unauthorized,"OIDC rejects wrong nonce");
+        Check(await new Browser(host).Login("owner",tamperState:true)==HttpStatusCode.Unauthorized,"OIDC rejects tampered state");
+        Check(await new Browser(host).Login("owner",expiredToken:true)==HttpStatusCode.Unauthorized,"OIDC rejects expired signed token");
+        Check(await new Browser(host).Login("owner",badSignature:true)==HttpStatusCode.Unauthorized,"OIDC rejects untrusted signature");
+        Check(await new Browser(host).Login("owner",dropCorrelation:true)==HttpStatusCode.Unauthorized,"OIDC rejects callback without correlation cookie");
+        var forged=new Browser(host);await forged.Login("owner");forged.CorruptSession();
+        Check((await forged.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"forged session cookie grants no authority");
+        var disabled=new Browser(host);await disabled.Login("other-subject");
+        using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))) {
+            db.Open();using var command=db.CreateCommand();command.CommandText="UPDATE Identities SET Enabled=0 WHERE Subject='other-subject'";command.ExecuteNonQuery();
+        }
+        Check((await disabled.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"disabled identity loses existing cookie access immediately");
+        Check(await new Browser(host).Login("other-subject")==HttpStatusCode.Redirect && (await stranger.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"fresh Google login never re-enables a disabled identity");
+        Check((await owner.Post("/auth/logout",new{},csrf:false)).StatusCode==HttpStatusCode.BadRequest,"logout requires CSRF");
+        Check((await owner.Post("/auth/logout",new{})).StatusCode==HttpStatusCode.NoContent && (await owner.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"CSRF-protected logout removes session cookie");
+        Check(host.Backchannel.SawPkce,"OIDC code redemption sends PKCE verifier");
+        var expiring=new Browser(host);await expiring.Login("owner");host.CookieClock.Utc=host.CookieClock.Utc.AddHours(9);
+        Check((await expiring.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"expired cookie cannot authorize a request");
+    }
+    sealed class Harness: IAsyncDisposable {
+        public string Directory {get;}=Path.Combine(Path.GetTempPath(),"ptb-human-"+Guid.NewGuid().ToString("N"));
+        public WebApplication App {get;private set;}=null!;
+        public HttpClient Client {get;private set;}=null!;
+        public GoogleBackchannel Backchannel {get;}=new();
+        public CookieClock CookieClock {get;}=new();
+        public static async Task<Harness> Start(string? owner) {
+            var h=new Harness();System.IO.Directory.CreateDirectory(h.Directory);
+            var clientFile=Path.Combine(h.Directory,"client.json");
+            File.WriteAllText(clientFile,JsonSerializer.Serialize(new {web=new {client_id="proof-client",client_secret="test-only-secret",redirect_uris=new[]{"https://localhost:7443/signin-google"}}}));
+            if(!OperatingSystem.IsWindows()) File.SetUnixFileMode(clientFile,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+            var certificatePath=Path.Combine(h.Directory,"localhost.pem");var keyPath=Path.Combine(h.Directory,"localhost.key");
+            using(var rsa=RSA.Create(2048)) {
+                var request=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+                var names=new SubjectAlternativeNameBuilder();names.AddDnsName("localhost");request.CertificateExtensions.Add(names.Build());
+                using var certificate=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddDays(1));
+                File.WriteAllText(certificatePath,certificate.ExportCertificatePem());File.WriteAllText(keyPath,rsa.ExportPkcs8PrivateKeyPem());
+            }
+            if(!OperatingSystem.IsWindows()) {File.SetUnixFileMode(certificatePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);File.SetUnixFileMode(keyPath,UnixFileMode.UserRead|UnixFileMode.UserWrite);}
+            h.App=ServerHost.Build([],b=> {
+                b.WebHost.UseTestServer();b.Logging.ClearProviders();
+                var config=new Dictionary<string,string?>{["Security:Google:ClientFile"]=clientFile,["Storage:StateDirectory"]=Path.Combine(h.Directory,"state")};
+                if(owner is not null) {config["Security:Administrator:PrincipalName"]="Proof owner";config["Security:Administrator:Issuer"]=GoogleIdentity.Issuer;config["Security:Administrator:Subject"]=owner;}
+                if(owner is not null) {
+                    var rejected=false;
+                    try {HostSettings.Read(new ConfigurationBuilder().AddInMemoryCollection(config).Build());} catch(InvalidOperationException){rejected=true;}
+                    Check(rejected,"configured owner cannot start without canonical HTTPS listener and certificate");
+                }
+                config["Kestrel:Endpoints:LocalHttps:Url"]="https://localhost:7443";
+                config["Kestrel:Endpoints:LocalHttps:Certificate:Path"]=certificatePath;
+                config["Kestrel:Endpoints:LocalHttps:Certificate:KeyPath"]=keyPath;
+                b.Configuration.AddInMemoryCollection(config);
+                b.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme,o=>o.TimeProvider=h.CookieClock);
+                b.Services.PostConfigure<OpenIdConnectOptions>("Google",o=> {
+                    o.Configuration=new OpenIdConnectConfiguration{Issuer=GoogleIdentity.Issuer,AuthorizationEndpoint="https://accounts.google.com/o/oauth2/v2/auth",TokenEndpoint="https://oauth2.googleapis.com/token"};
+                    o.Configuration.SigningKeys.Add(h.Backchannel.Key);
+                    o.ConfigurationManager=new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<OpenIdConnectConfiguration>(o.Configuration);
+                    o.Backchannel=new HttpClient(h.Backchannel);
+                });
+            });
+            await h.App.StartAsync();h.Client=h.App.GetTestClient();h.Client.BaseAddress=new Uri("https://localhost:7443");return h;
+        }
+        public async ValueTask DisposeAsync() {Client.Dispose();await App.DisposeAsync();Backchannel.Dispose();System.IO.Directory.Delete(Directory,true);}
+    }
+    sealed class Browser(Harness host) {
+        readonly Dictionary<string,string> cookies=new();
+        public List<string> CookieHeaders {get;}=[];
+        string? csrfToken;
+        async Task<HttpResponseMessage> Send(HttpRequestMessage request) {
+            if(cookies.Count>0) request.Headers.Add("Cookie",string.Join("; ",cookies.Select(k=>k.Key+"="+k.Value)));
+            var response=await host.Client.SendAsync(request);
+            if(response.Headers.TryGetValues("Set-Cookie",out var headers)) foreach(var header in headers) {
+                CookieHeaders.Add(header);var pair=header.Split(';')[0].Split('=',2);if(pair[1].Length==0)cookies.Remove(pair[0]);else cookies[pair[0]]=pair[1];
+            }
+            return response;
+        }
+        public Task<HttpResponseMessage> Get(string path)=>Send(new(HttpMethod.Get,path));
+        public void CorruptSession() {const string name="__Host-Kanban";var value=cookies[name];cookies[name]=(value[0]=='A'?"B":"A")+value[1..];}
+        public async Task<HttpStatusCode> Login(string subject,string? issuer=null,string? audience=null,string? nonceOverride=null,bool tamperState=false,bool expiredToken=false,bool badSignature=false,bool dropCorrelation=false) {
+            var challenge=await Get("/auth/login");
+            var query=QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
+            Check((!query.TryGetValue("response_mode",out var responseMode) || responseMode=="query") && CookieHeaders.Where(v=>v.StartsWith(".AspNetCore.Correlation.") || v.StartsWith(".AspNetCore.OpenIdConnect.Nonce.")).All(v=>v.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase) && v.Contains("secure",StringComparison.OrdinalIgnoreCase)),"GET callback uses Secure Lax correlation and nonce cookies");
+            host.Backchannel.Subject=subject;host.Backchannel.Issuer=issuer??GoogleIdentity.Issuer;host.Backchannel.Audience=audience??"proof-client";
+            host.Backchannel.Nonce=nonceOverride??query["nonce"].ToString();
+            host.Backchannel.ExpiredToken=expiredToken;host.Backchannel.BadSignature=badSignature;
+            if(dropCorrelation) foreach(var name in cookies.Keys.Where(k=>k.StartsWith(".AspNetCore.Correlation.",StringComparison.Ordinal)).ToArray())cookies.Remove(name);
+            var state=query["state"].ToString();if(tamperState)state+="x";
+            var callback=await Get("/signin-google?code=proof-code&state="+Uri.EscapeDataString(state));
+            return callback.StatusCode;
+        }
+        public async Task<HttpResponseMessage> Post(string path,object body,bool csrf=true) {
+            if(csrf && csrfToken is null) {
+                var session=await (await Get("/auth/session")).Content.ReadFromJsonAsync<JsonElement>();
+                csrfToken=session.GetProperty("csrfToken").GetString();
+            }
+            var request=new HttpRequestMessage(HttpMethod.Post,path){Content=JsonContent.Create(body,body.GetType())};
+            if(csrf)request.Headers.Add("X-CSRF-TOKEN",csrfToken);
+            return await Send(request);
+        }
+        public async Task<CommandResult> Mutate(string path,Func<string,string,BoardMutation> make) {
+            var context=await (await Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+            var response=await Post(path,make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N")));
+            var wire=await response.Content.ReadFromJsonAsync<JsonElement>();
+            var outcome=Enum.Parse<Outcome>(wire.GetProperty("outcome").GetString()!.Replace("_","",StringComparison.Ordinal),ignoreCase:true);
+            var data=wire.GetProperty("data");
+            var payload=data.ValueKind==JsonValueKind.Null?null:JsonSerializer.Serialize(JsonSerializer.Deserialize<MutationData>(data.GetRawText(),JsonSerializerOptions.Web));
+            return new(outcome,payload,wire.GetProperty("replayed").GetBoolean(),
+                wire.GetProperty("committedAt").ValueKind==JsonValueKind.Null?null:wire.GetProperty("committedAt").GetDateTimeOffset(),
+                wire.GetProperty("retainUntil").ValueKind==JsonValueKind.Null?null:wire.GetProperty("retainUntil").GetDateTimeOffset());
+        }
+    }
+    sealed class CookieClock:TimeProvider {public DateTimeOffset Utc=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Utc;}
+    sealed class GoogleBackchannel:HttpMessageHandler {
+        readonly RSA rsa=RSA.Create(2048);
+        public RsaSecurityKey Key {get;}
+        public string Subject="owner",Issuer=GoogleIdentity.Issuer,Audience="proof-client",Nonce="";
+        public bool SawPkce,ExpiredToken,BadSignature;
+        public GoogleBackchannel()=>Key=new(rsa){KeyId="test-only"};
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct) {
+            if(request.RequestUri!.AbsoluteUri!="https://oauth2.googleapis.com/token")throw new InvalidOperationException("Unexpected backchannel request");
+            var form=QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+            SawPkce=form["code_verifier"].ToString().Length>=43;
+            var now=DateTime.UtcNow.AddMinutes(ExpiredToken?-20:0);
+            using var untrusted=BadSignature?RSA.Create(2048):null;
+            var token=new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor {
+                Issuer=Issuer,Audience=Audience,IssuedAt=now,NotBefore=now.AddSeconds(-1),Expires=now.AddMinutes(5),
+                Claims=new Dictionary<string,object>{{"sub",Subject},{"nonce",Nonce},{"email","test@example.test"},{"email_verified",true}},
+                SigningCredentials=new SigningCredentials(untrusted is null?Key:new RsaSecurityKey(untrusted){KeyId="untrusted"},SecurityAlgorithms.RsaSha256)
+            });
+            return new(HttpStatusCode.OK){Content=JsonContent.Create(new {access_token="test-access-token",token_type="Bearer",expires_in=300,id_token=token})};
+        }
+        protected override void Dispose(bool disposing) {if(disposing)rsa.Dispose();base.Dispose(disposing);}
+    }
+}
