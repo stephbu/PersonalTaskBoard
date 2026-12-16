@@ -1,1 +1,1 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../../Kanban.Application/Kanban.Application.csproj" /></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../../Kanban.Application/Kanban.Application.csproj" /><ProjectReference Include="../../Kanban.Storage.Sqlite/Kanban.Storage.Sqlite.csproj" /></ItemGroup></Project>

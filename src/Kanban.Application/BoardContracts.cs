@@ -1,0 +1,82 @@
+using System.Text;
+using System.Text.Json;
+namespace Kanban.Application;
+
+public enum BoardRole { Reader = 1, Contributor = 2, Admin = 3 }
+public sealed record BoardInfo(string Id, string Name, Revision Administration);
+public sealed record ColumnInfo(string Id, string BoardId, string Name, string Kind, Revision Administration, Revision Order);
+public sealed record CardInfo(Card Card, long Rank);
+public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration);
+public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
+public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null);
+public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
+    string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null);
+public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
+public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor);
+public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision);
+public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason);
+public sealed class StorageContentionException : Exception;
+public sealed class ServerClockException : Exception;
+
+// Policy reads and conditional writes share this transaction, including grants and replay.
+// The provider never exposes an unconditional card overwrite or process-lock substitute.
+public interface IBoardStore {
+    Task<T> TransactAsync<T>(Func<IBoardTransaction, T> action, CancellationToken cancellationToken = default);
+}
+public interface IBoardTransaction {
+    Guid Generation { get; }
+    DateTimeOffset Now { get; }
+    bool IsEnabled(string principalId);
+    bool IsHumanAdministrator(IAuthenticatedActor actor);
+    bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum);
+    bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource);
+    BoardInfo? ReadBoard(string id);
+    ColumnInfo? ReadColumn(string id);
+    CardInfo? ReadCard(string id);
+    GrantInfo? ReadGrant(string principalId, string boardId);
+    IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor, string afterId, int take);
+    IReadOnlyList<CardInfo> ListCards(string columnId, long afterRank, string afterId, int take);
+    Claim? ReadLiveClaim(string cardId);
+    bool IsOriginalSessionActive(WorkerBinding worker);
+    BoardInfo CreateBoard(string name);
+    ColumnInfo[] CreateInitialColumns(string boardId);
+    Card CreateCard(string boardId, string columnId, string title, string? description);
+    bool WriteContent(Card current, string title, string? description, Revision expected);
+    bool WriteTags(Card current, string[] tags, Revision expected);
+    bool Rerank(Card current, string anchorId, bool before, Revision metadata, Revision order);
+    void ClearClaim(Claim claim);
+    GrantInfo WriteGrant(string principalId, string boardId, BoardRole role, string[]? columns, GrantInfo? previous);
+    StoredResult? FindResult(OperationKey key);
+    void StoreResult(OperationKey key, string inputHash, CommandResult result, ResourceAccess[] access);
+    void AppendEvents(string actorId, ResourceAccess[] resources, string[] events, string? reason);
+    void ObserveIssuedWindow(string keyId, DateTimeOffset deadline);
+    int PurgeExpiredResults();
+    IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor, string boardId, long beforeOrdinal, int take);
+}
+
+public abstract record BoardMutation(string OperationContext, string OperationNonce);
+public sealed record CreateBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
+public sealed record CreateCardMutation(string OperationContext, string OperationNonce, string BoardId, string ColumnId,
+    string Title, string? Description = null) : BoardMutation(OperationContext, OperationNonce);
+public sealed record EditCardMutation(string OperationContext, string OperationNonce, string CardId, string Title,
+    string? Description, Revision? ExpectedContent, string? OverrideReason = null, Revision? ExpectedLease = null) : BoardMutation(OperationContext, OperationNonce);
+public sealed record TagCardMutation(string OperationContext, string OperationNonce, string CardId, string[] Tags,
+    Revision? ExpectedMetadata) : BoardMutation(OperationContext, OperationNonce);
+public sealed record RankCardMutation(string OperationContext, string OperationNonce, string CardId, string AnchorId,
+    bool Before, Revision? ExpectedMetadata, Revision? ExpectedOrder) : BoardMutation(OperationContext, OperationNonce);
+public sealed record GrantBoardMutation(string OperationContext, string OperationNonce, string PrincipalId, string BoardId,
+    BoardRole Role, string[]? Columns, Revision? ExpectedAdministration = null) : BoardMutation(OperationContext, OperationNonce);
+
+public static class RevisionCodec {
+    public static string Encode(Revision revision) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new WireRevision(1, revision)))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    public static Revision? Decode(string token) {
+        if (token.Length is < 1 or > 1024 || token.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))) return null;
+        try {
+            var bytes = Convert.FromBase64String(token.Replace('-', '+').Replace('_', '/') + new string('=', (4-token.Length%4)%4));
+            var wire = JsonSerializer.Deserialize<WireRevision>(bytes);
+            return wire is { Version: 1, Revision.Counter: > 0 } && Enum.IsDefined(wire.Revision.Domain) ? wire.Revision : null;
+        } catch (Exception e) when (e is FormatException or JsonException) { return null; }
+    }
+    sealed record WireRevision(int Version, Revision Revision);
+}

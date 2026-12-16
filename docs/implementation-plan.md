@@ -84,6 +84,8 @@ Clean build with the same target/runtime combination; schema review against R3.4
 
 ## Phase 1 — Persistence, ETags and atomic results
 
+Implementation status (2026-12-16): Phase 1 implemented and the mandatory real-SQLite gate passed on macOS and Linux ARM64. See [transaction design and acceptance evidence](phase-1-sqlite.md). Phase 2 remains next; no real authentication or worker-tool flow is claimed.
+
 **Work**
 
 - Add SQLite migrations for installation/generation/change sequence; boards/columns/cards/tags; revision domains; identities/board and column grants; sessions/claims; operation results; immutable history/audit. Add authentication tables before phase 4 requires them. Keep durable secret/key material logically separate from exportable records.

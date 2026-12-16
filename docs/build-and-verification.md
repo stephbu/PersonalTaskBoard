@@ -19,7 +19,9 @@ The public shell and liveness endpoint carry no private data. Readiness returns 
 
 ## Dependencies
 
-Backend Phase 0 uses only the SDK/shared ASP.NET framework (exact versions/digests in src/Build/stack.json), System.Text.Json, crypto and TimeProvider. The executable proof runner has no test-framework dependency. NuGet lockfiles establish the initial empty dependency baseline. First-party Microsoft.Data.Sqlite is deferred to Phase 1; official ModelContextProtocol.AspNetCore to Phase 4; first-party Google/OIDC and necessary OTel instrumentation/export packages to their implementing phases. Resolve and record those exact versions when actually added; no unused identity-server/proxy/framework packages are installed.
+The Phase 1 SQLite implementation and acceptance evidence are in [phase-1-sqlite.md](phase-1-sqlite.md). Its proof runner adds 62 real-SQLite assertions and a child-process restart check to the original eight envelope checks.
+
+Backend Phase 0 used only the SDK/shared ASP.NET framework (exact versions/digests in src/Build/stack.json), System.Text.Json, crypto and TimeProvider. The executable proof runner has no test-framework dependency. NuGet lockfiles establish the initial empty dependency baseline. First-party Microsoft.Data.Sqlite 10.0.16 is now installed for Phase 1; official ModelContextProtocol.AspNetCore to Phase 4; first-party Google/OIDC and necessary OTel instrumentation/export packages to their implementing phases. Resolve and record those exact versions when actually added; no unused identity-server/proxy/framework packages are installed.
 
 Frontend direct dependencies are exact pins in package.json and full resolved integrity-bearing closure in package-lock.json: React/React DOM render the UI; TypeScript checks it; Vite bundles static production assets; React type packages support compilation. Frontend upgrades are deliberate reviewed lockfile changes, independent of .NET LTS floating. Node/npm versions and audit evidence are recorded in phase-0-evidence.md.
 

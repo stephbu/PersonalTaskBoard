@@ -1,5 +1,7 @@
 # Phase 0 application and provider contracts
 
+Implementation note (2026-12-16): [Phase 1](phase-1-sqlite.md) supersedes the unused C# transaction sketches with the implemented IBoardStore/IBoardTransaction seam. This document preserves the Phase 0 design baseline.
+
 Status: design baseline v1-draft; no domain/authentication endpoints are implemented. Source policy remains spec.md. This document fixes engineering choices for Phase 1 and later adapters.
 
 ## Domain and durable schema

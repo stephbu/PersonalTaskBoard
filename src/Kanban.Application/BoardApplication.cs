@@ -1,0 +1,168 @@
+using System.Text;
+using System.Text.Json;
+namespace Kanban.Application;
+
+public sealed class BoardApplication(IBoardStore store, MutationPipeline pipeline) {
+    public async Task<CommandResult> ExecuteAsync(IAuthenticatedActor actor, BoardMutation request, CancellationToken ct = default) {
+        try {
+            var mutation = Normalize(request);
+            // Fixed record-property ordering, normalized sets, no credentials/envelope/nonce.
+            var canonical = JsonSerializer.Serialize(mutation with { OperationContext = "", OperationNonce = "" }, mutation.GetType());
+            return await pipeline.ExecuteAsync(actor, request.OperationContext, request.OperationNonce, OperationName(mutation), canonical,
+                tx => Authorize(tx, actor, mutation), tx => Apply(tx, actor, mutation), ct);
+        } catch (ArgumentException) { return MutationPipeline.Failure(Outcome.InvalidInput); }
+    }
+    static string OperationName(BoardMutation mutation) => mutation switch {
+        CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
+        EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
+        RankCardMutation => "card.rank.v1", GrantBoardMutation => "board.grant.v1",
+        _ => throw new ArgumentException("Unknown operation")
+    };
+    static BoardMutation Normalize(BoardMutation mutation) => mutation switch {
+        CreateBoardMutation m => m with { Name = Text(m.Name, 200) },
+        CreateCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description) },
+        EditCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description),
+            OverrideReason = m.OverrideReason is null ? null : Text(m.OverrideReason, 10000) },
+        TagCardMutation m when m.Tags is { Length: <= 50 } => m with {
+            Tags = m.Tags.Select(Tag).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() },
+        RankCardMutation m => m,
+        GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor => m with { Columns = m.Columns?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() },
+        _ => throw new ArgumentException("Invalid mutation")
+    };
+    static string Text(string text, int maximum) {
+        ArgumentNullException.ThrowIfNull(text);
+        var normalized = text.Normalize(NormalizationForm.FormC);
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > maximum) throw new ArgumentException("Text outside bounds");
+        return normalized;
+    }
+    static string Tag(string text) {
+        ArgumentNullException.ThrowIfNull(text);
+        var normalized = Text(text.Trim(), 80).ToUpperInvariant();
+        if (normalized.Any(char.IsControl)) throw new ArgumentException("Invalid tag");
+        return normalized;
+    }
+    static string? Description(string? text) {
+        var normalized = text?.Normalize(NormalizationForm.FormC);
+        if (normalized?.Length > 10000) throw new ArgumentException("Description outside bounds");
+        return normalized;
+    }
+    static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if (request is CreateBoardMutation or GrantBoardMutation)
+            return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
+        if (request is CreateCardMutation create) {
+            var column = tx.ReadColumn(create.ColumnId);
+            return column is not null && column.BoardId == create.BoardId && tx.CanAccess(actor, new(create.BoardId, create.ColumnId), BoardRole.Contributor)
+                ? Outcome.Success : Outcome.PermissionDenied;
+        }
+        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
+        var card = tx.ReadCard(id)?.Card;
+        if (card is null) return Outcome.NotFound;
+        return tx.CanAccess(actor, new(card.BoardId, card.ColumnId, card.Id), BoardRole.Contributor) ? Outcome.Success : Outcome.PermissionDenied;
+    }
+    static MutationEffect Apply(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if (request is CreateBoardMutation createBoard) {
+            var board = tx.CreateBoard(createBoard.Name);
+            var columns = tx.CreateInitialColumns(board.Id);
+            return new(Outcome.Success, new(Board: board, Columns: columns), true, ["board.created", "columns.initialized"], [new(board.Id)]);
+        }
+        if (request is CreateCardMutation create) {
+            if (tx.ReadColumn(create.ColumnId)?.BoardId != create.BoardId) return new(Outcome.InvalidInput);
+            var card = tx.CreateCard(create.BoardId, create.ColumnId, create.Title, create.Description);
+            return new(Outcome.Success, new(Card: card, Columns: [tx.ReadColumn(card.ColumnId)!]), true, ["card.created"], [new(card.BoardId, card.ColumnId, card.Id)]);
+        }
+        if (request is GrantBoardMutation grant) {
+            if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId) ||
+                (grant.Columns is not null && grant.Columns.Any(id => tx.ReadColumn(id)?.BoardId != grant.BoardId))) return new(Outcome.InvalidInput);
+            var old = tx.ReadGrant(grant.PrincipalId, grant.BoardId);
+            if (old is not null) {
+                if (grant.ExpectedAdministration is null) return new(Outcome.MissingPrecondition);
+                if (grant.ExpectedAdministration != old.Administration) return new(Outcome.StalePrecondition);
+            } else if (grant.ExpectedAdministration is not null) return new(Outcome.StalePrecondition);
+            if (old is not null && old.Role == grant.Role && JsonSerializer.Serialize(old.Columns) == JsonSerializer.Serialize(grant.Columns))
+                return new(Outcome.Success, new(Grant: old), Access: [new(grant.BoardId)]);
+            var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, grant.Columns, old);
+            return new(Outcome.Success, new(Grant: saved), true, ["grant.changed"], [new(grant.BoardId)]);
+        }
+        var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, _ => "" };
+        var current = tx.ReadCard(id)?.Card;
+        if (current is null || current.Deleted) return new(Outcome.NotFound);
+        ResourceAccess[] access = [new(current.BoardId, current.ColumnId, current.Id)];
+        if (request is EditCardMutation edit) {
+            if (edit.ExpectedContent is null) return new(Outcome.MissingPrecondition);
+            if (edit.ExpectedContent != current.ContentState) return new(Outcome.StalePrecondition);
+            var claim = tx.ReadLiveClaim(current.Id);
+            var overrideClaim = edit.OverrideReason is not null;
+            if (overrideClaim && !tx.IsHumanAdministrator(actor)) return new(Outcome.PermissionDenied);
+            if (claim is not null) {
+                if (overrideClaim) {
+                    if (edit.ExpectedLease is null) return new(Outcome.MissingPrecondition);
+                    if (edit.ExpectedLease != claim.Lease) return new(Outcome.StalePrecondition);
+                } else if (actor.Worker != claim.Owner || !tx.IsOriginalSessionActive(claim.Owner)) return new(Outcome.OwnershipLost);
+            } else if (!actor.IsDirectHuman) return new(Outcome.OwnershipLost);
+            if (edit.Title == current.Title && edit.Description == current.Description && !(overrideClaim && claim is not null))
+                return new(Outcome.Success, new(Card: current), Access: access);
+            if (!tx.WriteContent(current, edit.Title, edit.Description, edit.ExpectedContent)) return new(Outcome.StalePrecondition);
+            if (overrideClaim && claim is not null) tx.ClearClaim(claim);
+            return new(Outcome.Success, new(Card: tx.ReadCard(id)!.Card), true,
+                overrideClaim && claim is not null ? ["claim.overridden", "card.content_changed"] : ["card.content_changed"], access, edit.OverrideReason);
+        }
+        if (request is TagCardMutation tags) {
+            if (tags.ExpectedMetadata is null) return new(Outcome.MissingPrecondition);
+            if (tags.ExpectedMetadata != current.Metadata) return new(Outcome.StalePrecondition);
+            if (tags.Tags.SequenceEqual(current.Tags)) return new(Outcome.Success, new(Card: current), Access: access);
+            if (!tx.WriteTags(current, tags.Tags, tags.ExpectedMetadata)) return new(Outcome.StalePrecondition);
+            return new(Outcome.Success, new(Card: tx.ReadCard(id)!.Card), true, ["card.tags_changed"], access);
+        }
+        if (request is RankCardMutation rank) {
+            if (rank.ExpectedMetadata is null || rank.ExpectedOrder is null) return new(Outcome.MissingPrecondition);
+            var column = tx.ReadColumn(current.ColumnId)!;
+            if (rank.ExpectedMetadata != current.Metadata || rank.ExpectedOrder != column.Order) return new(Outcome.StalePrecondition);
+            var anchor = tx.ReadCard(rank.AnchorId)?.Card;
+            if (anchor is null || anchor.Deleted || anchor.Id == current.Id || anchor.ColumnId != current.ColumnId || anchor.BoardId != current.BoardId)
+                return new(Outcome.InvalidInput);
+            var changed = tx.Rerank(current, anchor.Id, rank.Before, rank.ExpectedMetadata, rank.ExpectedOrder);
+            return new(Outcome.Success, new(Card: tx.ReadCard(id)!.Card, Columns: [tx.ReadColumn(current.ColumnId)!]), changed,
+                changed ? ["card.reranked"] : [], access);
+        }
+        return new(Outcome.InvalidInput);
+    }
+    public Task<BoardPage> ListBoardsAsync(IAuthenticatedActor actor,int limit=50,string? cursor=null,CancellationToken ct=default) => store.TransactAsync(tx => {
+        if(limit is <1 or >200) return new BoardPage(Outcome.InvalidInput,[],null);
+        BoardCursor? position=null;
+        if(cursor is not null) {
+            try { position=JsonSerializer.Deserialize<BoardCursor>(Convert.FromBase64String(cursor)); }
+            catch(Exception e) when(e is JsonException or FormatException) { return new BoardPage(Outcome.InvalidInput,[],null); }
+            if(position is null || position.Generation!=tx.Generation) return new BoardPage(Outcome.StalePrecondition,[],null);
+        }
+        var rows=tx.ListBoards(actor,position?.Id??"",limit+1); var page=rows.Take(limit).ToArray();
+        var next=rows.Count>limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new BoardCursor(tx.Generation,page[^1].Id))) : null;
+        return new BoardPage(Outcome.Success,page,next);
+    },ct);
+    sealed record BoardCursor(Guid Generation,string Id);
+    public Task<Card?> ReadCardAsync(IAuthenticatedActor actor, string id, bool includeDeleted = false, CancellationToken ct = default) => store.TransactAsync(tx => {
+        var card = tx.ReadCard(id)?.Card;
+        return card is not null && (!card.Deleted || includeDeleted) && tx.CanAccess(actor, new(card.BoardId, card.ColumnId, id), BoardRole.Reader) ? card : null;
+    }, ct);
+    public Task<ColumnInfo?> ReadColumnAsync(IAuthenticatedActor actor, string id, CancellationToken ct = default) => store.TransactAsync(tx => {
+        var column = tx.ReadColumn(id);
+        return column is not null && tx.CanAccess(actor, new(column.BoardId, id), BoardRole.Reader) ? column : null;
+    }, ct);
+    public Task<CardPage> ListCardsAsync(IAuthenticatedActor actor, string columnId, int limit = 50, string? cursor = null, CancellationToken ct = default) => store.TransactAsync(tx => {
+        var column = tx.ReadColumn(columnId);
+        if (column is null || !tx.CanAccess(actor, new(column.BoardId, columnId), BoardRole.Reader)) return new CardPage(Outcome.PermissionDenied, [], null, null);
+        if (limit is < 1 or > 200) return new CardPage(Outcome.InvalidInput, [], null, column.Order);
+        PageCursor? position = null;
+        if (cursor is not null) {
+            try { position = JsonSerializer.Deserialize<PageCursor>(Convert.FromBase64String(cursor)); }
+            catch (Exception e) when (e is JsonException or FormatException) { return new CardPage(Outcome.InvalidInput, [], null, column.Order); }
+            if (position is null || position.ColumnId != columnId || position.Order != column.Order) return new CardPage(Outcome.StalePrecondition, [], null, column.Order);
+        }
+        var rows = tx.ListCards(columnId, position?.Rank ?? long.MinValue, position?.Id ?? "", limit + 1);
+        var taken = rows.Take(limit).ToArray();
+        var next = rows.Count > limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(columnId, column.Order, taken[^1].Rank, taken[^1].Card.Id))) : null;
+        return new CardPage(Outcome.Success, taken.Select(c => c.Card).ToArray(), next, column.Order);
+    }, ct);
+    public Task<HistoryEntry[]> HistoryAsync(IAuthenticatedActor actor, string boardId, long beforeOrdinal = long.MaxValue, int limit = 50, CancellationToken ct = default) => store.TransactAsync(tx =>
+        limit is >= 1 and <= 200 && tx.CanAccess(actor, new(boardId), BoardRole.Reader) ? tx.ReadHistory(actor, boardId, beforeOrdinal, limit).ToArray() : [], ct);
+    sealed record PageCursor(string ColumnId, Revision Order, long Rank, string Id);
+}
