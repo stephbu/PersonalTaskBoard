@@ -167,6 +167,8 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 ## Phase 5 — Complete board API and touch UI
 
+Status: started with the [authenticated query API slice](phase-5-board-api.md); UI and remaining command/query contracts are pending.
+
 **Work**
 
 - Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.

@@ -186,15 +186,7 @@ public static class ServerHost {
         app.MapPost("/api/v1/operation-contexts",async(ContextRequest request,HttpContext c,MutationPipeline pipeline)=>request.WorkerName is not null || request.SessionHandle is not null?Results.BadRequest():Results.Json(new {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
-        app.MapGet("/api/v1/boards",async(HttpContext c,BoardApplication boards)=> {
-            var page=await boards.ListBoardsAsync(GoogleIdentity.Actor(c.User)!,ct:c.RequestAborted);
-            return Results.Json(new {outcome=WireOutcome(page.Outcome),page.Boards,page.NextCursor});
-        }).RequireAuthorization();
-        app.MapGet("/api/v1/cards/{id}",async(string id,HttpContext c,BoardApplication boards)=>
-            await boards.ReadCardAsync(GoogleIdentity.Actor(c.User)!,id,ct:c.RequestAborted) is {} card?Results.Json(card):Results.NotFound()).RequireAuthorization();
-        app.MapGet("/api/v1/columns/{id}",async(string id,HttpContext c,BoardApplication boards)=>
-            await boards.ReadColumnAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} column?Results.Json(column):Results.NotFound()).RequireAuthorization();
-        app.MapGet("/api/v1/columns/{id}/cards",async(string id,HttpContext c,BoardApplication boards)=>Results.Json(await boards.ListCardsAsync(GoogleIdentity.Actor(c.User)!,id,ct:c.RequestAborted))).RequireAuthorization();
+        app.MapBoardQueries();
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
