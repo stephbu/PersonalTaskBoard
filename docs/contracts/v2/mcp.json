@@ -1,0 +1,592 @@
+{
+  "applicationContract": "2",
+  "status": "implemented-pre-release",
+  "endpoint": "/mcp/v2",
+  "sdkVersion": "2.4.1",
+  "protocolVersion": "2026-07-28",
+  "tools": [
+    {
+      "name": "boards_list",
+      "description": "List only boards currently granted to this agent identity. Human Admin access is not inherited.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 50
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "card_create",
+      "description": "Create a card at lowest destination priority through an active worker handle.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "columnId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "boardId",
+          "columnId",
+          "title"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "card_edit",
+      "description": "Edit protected content only when this worker owns the current live claim. Humans\u0027 unclaimed editing permission is unavailable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expectedContentRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "cardId",
+          "title",
+          "description",
+          "expectedContentRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "card_rank",
+      "description": "Rank relative to a visible anchor using current metadata and column-order revisions; placement is before or after.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "anchorCardId": {
+            "type": "string"
+          },
+          "placement": {
+            "type": "string"
+          },
+          "expectedMetadataRevision": {
+            "type": "string"
+          },
+          "expectedColumnOrderRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "cardId",
+          "anchorCardId",
+          "placement",
+          "expectedMetadataRevision",
+          "expectedColumnOrderRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "card_read",
+      "description": "Read a currently permitted live card and its opaque revision domains.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cardId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "card_tags",
+      "description": "Change routing tags using current metadata revision; preserve processing ownership and content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedMetadataRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "cardId",
+          "tags",
+          "expectedMetadataRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "cards_list",
+      "description": "Read a bounded priority-ordered page from a permitted column; reconcile a stale order cursor.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "columnId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "columnId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "claim_finish",
+      "description": "Finish and move atomically with original live ownership, content-state revision and destination permission. Lease, metadata and column-order revisions are not finish preconditions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "claimId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "destinationColumnId": {
+            "type": "string"
+          },
+          "expectedContentRevision": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "cardId",
+          "destinationColumnId",
+          "expectedContentRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "claim_next",
+      "description": "Atomically claim the highest-priority preferred-tag match, then fallback work, with one live claim per named worker across all boards.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "columnId": {
+            "type": "string"
+          },
+          "preferredTags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "columnId"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "claim_release",
+      "description": "Release this worker\u0027s live claim in place without moving or reprioritizing the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "claimId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedLeaseRevision": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "expectedLeaseRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "claim_renew",
+      "description": "Renew the current live original claim with its current opaque lease revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "claimId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedLeaseRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle",
+          "claimId",
+          "expectedLeaseRevision"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "column_read",
+      "description": "Read a permitted column and its current opaque order revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "columnId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columnId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "columns_list",
+      "description": "Discover only currently permitted columns of a board, including their IDs, kinds and opaque revisions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "boardId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "contract_info",
+      "description": "Read the application contract, operation window, opaque revisions and worker-session rules before writing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "operation_context",
+      "description": "Issue a finite operation window for exactly one workerName (start) or sessionHandle (established worker). A handle is not authentication.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "sessionHandle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "session_end",
+      "description": "End this worker session, respecting its original claim ownership.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "session_resume",
+      "description": "Resume the original named worker by its session handle without creating a replacement ownership instance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "sessionHandle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "sessionHandle"
+        ]
+      },
+      "outputSchema": true
+    },
+    {
+      "name": "session_start",
+      "description": "Start one principal-bound named worker. Save its returned session handle and reuse it across requests and transport reconnects.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          },
+          "operationNonce": {
+            "type": "string"
+          },
+          "workerName": {
+            "type": "string"
+          },
+          "preferredTags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "workerName"
+        ]
+      },
+      "outputSchema": true
+    }
+  ]
+}

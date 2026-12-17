@@ -49,7 +49,7 @@ public sealed record ReleaseClaimMutation(string OperationContext, string Operat
 public sealed record FinishClaimMutation(string OperationContext, string OperationNonce, string SessionHandle, Guid ClaimId, string CardId,
     string DestinationColumnId, Revision? ExpectedContent, string? Summary = null, string[]? Links = null) : SessionMutation(OperationContext, OperationNonce, SessionHandle);
 public sealed record RecoverClaimMutation(string OperationContext, string OperationNonce, Guid ClaimId, Revision? ExpectedLease, string Reason) : WorkerMutation(OperationContext, OperationNonce);
-internal sealed record WorkerActor(string PrincipalId, WorkerBinding Worker) : IAuthenticatedActor {
+internal sealed record WorkerActor(string PrincipalId, WorkerBinding Worker, TokenBinding? Authorization = null) : IAuthenticatedActor {
     public bool IsDirectHuman => false;
     public string? HumanSessionId => null;
     WorkerBinding? IAuthenticatedActor.Worker => Worker;

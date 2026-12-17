@@ -144,6 +144,8 @@ Implementation status (2026-12-16): Google OIDC, secure human sessions, explicit
 
 ## Phase 4 — Application-owned OAuth and Codex CLI MCP proof
 
+Status: in progress. [Implementation/evidence](phase-4-oauth-mcp.md) and [CLI setup](codex-cli-setup.md). Production refresh remains gated pending the complete actual-client G4 evidence.
+
 **Work**
 
 - Implement resource/authorization metadata, fixed Admin registrations, authorization-code/S256 PKCE and safe consent continuation. Keep Google callback state separate from downstream client state. Use the configured canonical resource and exact registered callbacks.

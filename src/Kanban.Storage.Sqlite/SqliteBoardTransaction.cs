@@ -58,9 +58,9 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         return true;
     }
     public bool IsEnabled(string id) => Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Identities WHERE Id=$id AND Enabled=1",("id",id))) == 1;
-    public bool IsHumanAdministrator(IAuthenticatedActor actor) => actor.IsDirectHuman && actor.PrincipalId == administrator && IsEnabled(actor.PrincipalId);
+    public bool IsHumanAdministrator(IAuthenticatedActor actor) => actor.IsDirectHuman && actor.Authorization is null && actor.PrincipalId == administrator && IsEnabled(actor.PrincipalId);
     public bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability=ColumnCapability.General) {
-        if (!IsEnabled(actor.PrincipalId) || ReadBoard(resource.BoardId) is null) return false;
+        if (!IsActorActive(actor) || ReadBoard(resource.BoardId) is null || !TokenAllows(actor,resource,minimum)) return false;
         var admin = IsHumanAdministrator(actor);
         if (resource.CardId is not null) {
             var card = ReadCard(resource.CardId)?.Card;
@@ -84,6 +84,7 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         var row = Rows("SELECT Name,Revision FROM Boards WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],Version(id,RevisionDomain.Administration,(long)row[1]));
     }
+    public IReadOnlyList<ColumnInfo> ListColumns(string boardId) => Rows("SELECT Id FROM Columns WHERE BoardId=$board ORDER BY Id",("board",boardId)).Select(r=>ReadColumn((string)r[0])!).ToArray();
     public ColumnInfo? ReadColumn(string id) {
         var row = Rows("SELECT BoardId,Name,Kind,Revision,OrderRevision FROM Columns WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],(string)row[1],(string)row[2],Version(id,RevisionDomain.Administration,(long)row[3]),Version(id,RevisionDomain.ColumnOrder,(long)row[4]));
@@ -101,8 +102,22 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         return new(principal,board,(BoardRole)(long)r[0],(long)r[1]==1?null:ReadColumns("ColumnGrants"),Version("grant:"+principal+":"+board,RevisionDomain.Administration,(long)r[2]),
             (long)r[3]==1?null:ReadColumns("ClaimSourceGrants"),(long)r[4]==1?null:ReadColumns("MoveDestinationGrants"));
     }
-    public IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor,string afterId,int take) => IsEnabled(actor.PrincipalId)
-        ? Rows("SELECT Id FROM Boards WHERE Id>$after AND ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.BoardId=Boards.Id AND g.PrincipalId=$p)) ORDER BY Id LIMIT $take",("after",afterId),("admin",IsHumanAdministrator(actor)?1:0),("p",actor.PrincipalId),("take",take)).Select(r=>ReadBoard((string)r[0])!).ToArray() : [];
+    public IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor,string afterId,int take) {
+        if(!IsActorActive(actor))return [];
+        var token=actor.Authorization is null?null:ReadAccessToken(actor.Authorization.TokenHash);
+        var delegation=token?.GrantId is null?null:ReadDelegation(token.GrantId);
+        // Apply the consent and current human-membership boundary before LIMIT, so
+        // an unconsented board cannot hide later permitted boards behind a cursor.
+        return Rows("""
+SELECT Id FROM Boards WHERE Id>$after
+AND ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.BoardId=Boards.Id AND g.PrincipalId=$p))
+AND ($grant IS NULL OR (
+    EXISTS(SELECT 1 FROM DelegatedGrants d,json_each(d.Boards) b WHERE d.Id=$grant AND json_extract(b.value,'$.BoardId')=Boards.Id)
+    AND ($humanAdmin=1 OR EXISTS(SELECT 1 FROM BoardGrants h WHERE h.BoardId=Boards.Id AND h.PrincipalId=$human))))
+ORDER BY Id LIMIT $take
+""",("after",afterId),("admin",IsHumanAdministrator(actor)?1:0),("p",actor.PrincipalId),("take",take),
+            ("grant",delegation?.Id),("humanAdmin",delegation?.HumanId==administrator?1:0),("human",delegation?.HumanId)).Select(r=>ReadBoard((string)r[0])!).ToArray();
+    }
     public IReadOnlyList<CardInfo> ListCards(string column, long afterRank, string afterId, int take) => Rows("""
 SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND (Rank>$rank OR (Rank=$rank AND Id>$id)) ORDER BY Rank,Id LIMIT $take
 """,("column",column),("rank",afterRank),("id",afterId),("take",take)).Select(r=>ReadCard((string)r[0])!).ToArray();

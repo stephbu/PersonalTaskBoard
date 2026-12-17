@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 if (args is ["--sqlite-restart-proof", ..]) { PhaseOneProof.CheckRestartProcess(args); return; }
 if (args is ["--worker-replay-proof", ..]) { PhaseTwoProof.CheckRestartProcess(args); return; }
 if (args is ["--human-auth-proof"]) { await PhaseThreeProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(25)); return; }
+if (args is ["--oauth-proof"]) { await PhaseFourProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(60)); return; }
+if (args is ["--cli-refresh-probe"]) { await CliRefreshProbe.RunAsync(); return; }
 var clock = new Clock();
 var keys = new Dictionary<string,byte[]> { ["one"]=RandomNumberGenerator.GetBytes(32) };
 var envelopes = new OperationEnvelope(keys,"one",clock);
@@ -26,4 +28,5 @@ Check(envelopes.Validate(token,nonce,generation,scope).Outcome==Outcome.Operatio
 await PhaseOneProof.RunAsync();
 await PhaseTwoProof.RunAsync();
 await PhaseThreeProof.RunAsync();
+await PhaseFourProof.RunAsync();
 sealed class Clock : TimeProvider { public DateTimeOffset Utc=DateTimeOffset.Parse("2026-12-15T12:00:00Z"); public override DateTimeOffset GetUtcNow()=>Utc; }

@@ -32,3 +32,20 @@ try: compatible({'ownership':'instance'},{'ownership':'name'},'negative-semantic
 except AssertionError: pass
 else: raise AssertionError('checker missed semantic change')
 print('PASS breaking-change checker negative cases')
+
+# The initial v1 draft remains frozen; the implemented worker contract has its own route.
+live_path=root/'docs/contracts/v2/mcp.json'
+if live_path.exists():
+    import hashlib
+    live=json.loads(live_path.read_text())
+    assert live['applicationContract']=='2' and live['endpoint']=='/mcp/v2'
+    tools={t['name']:t for t in live['tools']}
+    assert not any(name in tools for name in ('claim_recover','protected_override','settings','snapshots','card_move'))
+    for name in ('card_tags','card_rank','claim_finish','claim_renew','claim_release','card_create','card_edit','session_resume','session_end','claim_next'):
+        assert 'sessionHandle' in tools[name]['inputSchema']['required'],name
+    finish=tools['claim_finish']['inputSchema']
+    assert 'expectedContentRevision' in finish['required']
+    assert not any(name in finish['properties'] for name in ('expectedLeaseRevision','expectedMetadataRevision','expectedColumnOrderRevision'))
+    digest=hashlib.sha256(json.dumps(live,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    assert ('SchemaSha256 = "'+digest+'"') in (root/'src/Kanban.Server/ContractManifest.cs').read_text()
+    print('PASS live v2 tool allowlist, required handles and embedded schema digest')

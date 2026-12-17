@@ -4,6 +4,8 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Kanban.Application;
 using Kanban.Storage.Sqlite;
+using ModelContextProtocol.AspNetCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -25,6 +27,7 @@ public static class ServerHost {
         // URLs, OIDC query values, tokens and request bodies never enter ordinary request logs.
         builder.Logging.AddFilter("Microsoft.AspNetCore",LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.IdentityModel",LogLevel.None);
+        builder.Logging.AddFilter("ModelContextProtocol",LogLevel.None);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication",LogLevel.None);
         var settings=HostSettings.Read(builder.Configuration);
         builder.Services.AddSingleton(settings);
@@ -34,6 +37,11 @@ public static class ServerHost {
             o.Cookie.HttpOnly=true;o.Cookie.SecurePolicy=CookieSecurePolicy.Always;o.Cookie.SameSite=SameSiteMode.Strict;o.Cookie.Path="/";
         });
         builder.Services.AddSingleton<MutationPipeline>();builder.Services.AddSingleton<BoardApplication>();
+        var oauthTiming=new OAuthTimingPolicy {AccessLifetime=TimeSpan.FromMinutes(builder.Configuration.GetValue("OAuth:AccessLifetimeMinutes",60)),RefreshIdle=TimeSpan.FromDays(builder.Configuration.GetValue("OAuth:RefreshIdleDays",30))};
+        oauthTiming.Validate();builder.Services.TryAddSingleton(oauthTiming);
+        builder.Services.TryAddSingleton<IRefreshIssuanceGate,ClosedRefreshGate>();
+        builder.Services.AddSingleton<OAuthRefresh>();builder.Services.AddSingleton<OAuthApplication>();builder.Services.AddSingleton<OAuthDelegation>();builder.Services.AddSingleton<WorkerApplication>();
+        builder.Services.AddHttpContextAccessor();
         var authentication=builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(o=> {
                 o.Cookie.Name="__Host-Kanban";o.Cookie.HttpOnly=true;o.Cookie.SecurePolicy=CookieSecurePolicy.Always;
@@ -50,6 +58,7 @@ public static class ServerHost {
                     }
                 };
             });
+        authentication.AddScheme<AuthenticationSchemeOptions,BearerAuthentication>(BearerAuthentication.SchemeName,_=>{});
         if(settings.HasGoogle) {
             PrivateFiles.Directory(settings.StateDirectory);
             var keys=PrivateFiles.Directory(Path.Combine(settings.StateDirectory,"keys"));
@@ -84,12 +93,18 @@ public static class ServerHost {
                 builder.Services.AddSingleton(sqlite.Transactions);
                 var envelope=new OperationEnvelope(new Dictionary<string,byte[]>{{"v1",PrivateFiles.EnvelopeKey(keys)}},"v1",TimeProvider.System);
                 builder.Services.AddSingleton(envelope);
+                builder.Services.AddMcpServer(o=>o.ServerInfo=new(){Name="PersonalTaskBoard",Version="2.0.0"})
+                    .WithHttpTransport(o=>o.SessionMode=HttpServerSessionMode.Stateless).WithTools<KanbanTools>()
+                    .WithRequestFilters(filters=> {
+                        filters.AddListToolsFilter(next=>async(request,ct)=>ContractManifest.Stamp(await next(request,ct)));
+                        filters.AddCallToolFilter(next=>async(request,ct)=>ContractManifest.Stamp(await next(request,ct)));
+                    });
             }
         }
         var app=builder.Build();
         app.UseExceptionHandler(handler=>handler.Run(async c=>{c.Response.StatusCode=503;await c.Response.WriteAsync("Service unavailable");}));
         app.Use(async (c,next)=> {
-            var sensitive=c.Request.Path.StartsWithSegments("/auth") || c.Request.Path.StartsWithSegments("/setup") ||
+            var sensitive=(settings.Owner is not null && (c.Request.Path.StartsWithSegments("/oauth") || c.Request.Path.StartsWithSegments("/.well-known") || c.Request.Path.StartsWithSegments("/mcp"))) || c.Request.Path.StartsWithSegments("/auth") || c.Request.Path.StartsWithSegments("/setup") ||
                 c.Request.Path.StartsWithSegments("/api") || c.Request.Path.Equals(HostSettings.Callback,StringComparison.OrdinalIgnoreCase);
             if(sensitive) {
                 c.Response.Headers.CacheControl="no-store";c.Response.Headers.Pragma="no-cache";
@@ -97,6 +112,7 @@ public static class ServerHost {
                 c.Response.Headers.ContentSecurityPolicy="default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
                 if(!c.Request.IsHttps || !string.Equals("https://"+c.Request.Host.Value,settings.Origin,StringComparison.OrdinalIgnoreCase)) {c.Response.StatusCode=400;return;}
                 if(!settings.HasGoogle) {c.Response.StatusCode=503;return;}
+                if(c.Request.Path.StartsWithSegments("/mcp") && c.Request.Headers.TryGetValue("Origin",out var origin) && (origin.Count!=1 || origin.ToString()!=settings.Origin)) {c.Response.StatusCode=400;return;}
             }
             await next(c);
         });
@@ -142,7 +158,7 @@ public static class ServerHost {
         })).RequireAuthorization();
         app.MapGet("/setup",async(HttpContext c,IAntiforgery csrf)=> {
             var actor=GoogleIdentity.Actor(c.User);
-            if(actor is null) return Results.Content("<!doctype html><html><title>PersonalTaskBoard setup</title><h1>PersonalTaskBoard</h1><a href='/auth/login'>Sign in with Google</a></html>","text/html");
+            if(actor is null) return Results.Content("<!doctype html><html><title>PersonalTaskBoard setup</title><h1>PersonalTaskBoard</h1><a href='/auth/login'>Sign in with Google</a></html>","text/html; charset=utf-8");
             var identity=HtmlEncoder.Default.Encode(c.User.FindFirst(GoogleIdentity.SubjectClaim)!.Value);
             var label=HtmlEncoder.Default.Encode(c.User.Identity?.Name??"Google user");
             var body=$"<!doctype html><html><title>PersonalTaskBoard setup</title><h1>Verified Google identity</h1><p>{label}</p><p>Issuer: {GoogleIdentity.Issuer}</p><p>Subject: <code>{identity}</code></p>";
@@ -153,7 +169,7 @@ public static class ServerHost {
                 var tokens=csrf.GetAndStoreTokens(c);
                 body+=$"<form method='post' action='/setup/board'><input type='hidden' name='{tokens.FormFieldName}' value='{HtmlEncoder.Default.Encode(tokens.RequestToken!)}'><input type='hidden' name='OperationContext' value='{HtmlEncoder.Default.Encode(envelope)}'><input type='hidden' name='OperationNonce' value='{Guid.NewGuid():N}'><label>Initial board name <input name='Name' value='PersonalTaskBoard' maxlength='200' required></label><button>Create or open initial board</button></form>";
             }
-            return Results.Content(body+"</html>","text/html");
+            return Results.Content(body+"</html>","text/html; charset=utf-8");
         });
         app.MapPost("/setup/board",async(HttpContext c)=> {
             if(settings.Owner is null) return Results.StatusCode(503);
@@ -162,7 +178,7 @@ public static class ServerHost {
                 new SetupBoardMutation(form["OperationContext"].ToString(),form["OperationNonce"].ToString(),form["Name"].ToString()),c.RequestAborted);
             if(result.Outcome!=Outcome.Success) return Reply(result);
             var board=JsonSerializer.Deserialize<MutationData>(result.Payload!)!.Board!;
-            return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p>Ready · Doing · Done</p></html>","text/html");
+            return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p>Ready · Doing · Done</p></html>","text/html; charset=utf-8");
         }).RequireAuthorization();
         app.MapGet("/api/v1/session",(HttpContext c,IAntiforgery csrf)=>Results.Json(new {
             principalId=GoogleIdentity.Actor(c.User)!.PrincipalId,csrfToken=csrf.GetAndStoreTokens(c).RequestToken
@@ -183,6 +199,10 @@ public static class ServerHost {
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
         MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");
+        if(settings.Owner is not null) {
+            app.MapOAuthFoundation();app.MapOAuthConsent();app.MapAgentSetup();
+            app.MapMcp("/mcp/v2").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
+        }
         app.UseDefaultFiles();app.UseStaticFiles();
         return app;
     }
@@ -190,12 +210,5 @@ public static class ServerHost {
         Reply(await boards.ExecuteAsync(GoogleIdentity.Actor(c.User)!,request,c.RequestAborted))).RequireAuthorization();
     public sealed record ContextRequest(string? WorkerName=null,string? SessionHandle=null);
     static string WireOutcome(Outcome outcome)=>JsonNamingPolicy.SnakeCaseLower.ConvertName(outcome.ToString());
-    static IResult Reply(CommandResult result)=>Results.Json(new {
-        outcome=WireOutcome(result.Outcome),result.Replayed,result.CommittedAt,result.RetainUntil,
-        data=result.Payload is null?null:JsonSerializer.Deserialize<MutationData>(result.Payload)
-    },statusCode:result.Outcome switch {
-        Outcome.Success or Outcome.NoWork=>200,Outcome.PermissionDenied=>403,Outcome.NotFound=>404,
-        Outcome.MissingPrecondition=>428,Outcome.StalePrecondition=>412,Outcome.OperationExpired=>410,
-        Outcome.Contention=>503,Outcome.InvalidInput or Outcome.InvalidEnvelope=>400,_=>409
-    });
+    static IResult Reply(CommandResult result)=>ApplicationResponses.Reply(result);
 }

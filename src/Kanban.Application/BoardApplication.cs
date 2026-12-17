@@ -181,6 +181,8 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var card = tx.ReadCard(id)?.Card;
         return card is not null && (!card.Deleted || includeDeleted) && tx.CanAccess(actor, new(card.BoardId, card.ColumnId, id), BoardRole.Reader) ? card : null;
     }, ct);
+    public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
+        tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);
     public Task<ColumnInfo?> ReadColumnAsync(IAuthenticatedActor actor, string id, CancellationToken ct = default) => store.TransactAsync(tx => {
         var column = tx.ReadColumn(id);
         return column is not null && tx.CanAccess(actor, new(column.BoardId, id), BoardRole.Reader) ? column : null;

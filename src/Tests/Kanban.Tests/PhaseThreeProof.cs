@@ -128,13 +128,13 @@ internal static class PhaseThreeProof {
         var expiring=new Browser(host);await expiring.Login("owner");host.CookieClock.Utc=host.CookieClock.Utc.AddHours(9);
         Check((await expiring.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"expired cookie cannot authorize a request");
     }
-    sealed class Harness: IAsyncDisposable {
+    internal sealed class Harness: IAsyncDisposable {
         public string Directory {get;}=Path.Combine(Path.GetTempPath(),"ptb-human-"+Guid.NewGuid().ToString("N"));
         public WebApplication App {get;private set;}=null!;
         public HttpClient Client {get;private set;}=null!;
         public GoogleBackchannel Backchannel {get;}=new();
         public CookieClock CookieClock {get;}=new();
-        public static async Task<Harness> Start(string? owner) {
+        public static async Task<Harness> Start(string? owner,bool checkTls=true) {
             var h=new Harness();System.IO.Directory.CreateDirectory(h.Directory);
             var clientFile=Path.Combine(h.Directory,"client.json");
             File.WriteAllText(clientFile,JsonSerializer.Serialize(new {web=new {client_id="proof-client",client_secret="test-only-secret",redirect_uris=new[]{"https://localhost:7443/signin-google"}}}));
@@ -151,7 +151,7 @@ internal static class PhaseThreeProof {
                 b.WebHost.UseTestServer();b.Logging.ClearProviders();
                 var config=new Dictionary<string,string?>{["Security:Google:ClientFile"]=clientFile,["Storage:StateDirectory"]=Path.Combine(h.Directory,"state")};
                 if(owner is not null) {config["Security:Administrator:PrincipalName"]="Proof owner";config["Security:Administrator:Issuer"]=GoogleIdentity.Issuer;config["Security:Administrator:Subject"]=owner;}
-                if(owner is not null) {
+                if(owner is not null && checkTls) {
                     var rejected=false;
                     try {HostSettings.Read(new ConfigurationBuilder().AddInMemoryCollection(config).Build());} catch(InvalidOperationException){rejected=true;}
                     Check(rejected,"configured owner cannot start without canonical HTTPS listener and certificate");
@@ -172,7 +172,7 @@ internal static class PhaseThreeProof {
         }
         public async ValueTask DisposeAsync() {Client.Dispose();await App.DisposeAsync();Backchannel.Dispose();System.IO.Directory.Delete(Directory,true);}
     }
-    sealed class Browser(Harness host) {
+    internal sealed class Browser(Harness host) {
         readonly Dictionary<string,string> cookies=new();
         public List<string> CookieHeaders {get;}=[];
         string? csrfToken;
@@ -207,6 +207,15 @@ internal static class PhaseThreeProof {
             if(csrf)request.Headers.Add("X-CSRF-TOKEN",csrfToken);
             return await Send(request);
         }
+        public async Task<HttpResponseMessage> PostForm(string path,Dictionary<string,string> fields,bool csrf=true) {
+            if(csrf && csrfToken is null) {
+                var session=await (await Get("/auth/session")).Content.ReadFromJsonAsync<JsonElement>();
+                csrfToken=session.GetProperty("csrfToken").GetString();
+            }
+            var request=new HttpRequestMessage(HttpMethod.Post,path){Content=new FormUrlEncodedContent(fields)};
+            if(csrf)request.Headers.Add("X-CSRF-TOKEN",csrfToken);
+            return await Send(request);
+        }
         public async Task<CommandResult> Mutate(string path,Func<string,string,BoardMutation> make) {
             var context=await (await Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
             var response=await Post(path,make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N")));
@@ -219,8 +228,8 @@ internal static class PhaseThreeProof {
                 wire.GetProperty("retainUntil").ValueKind==JsonValueKind.Null?null:wire.GetProperty("retainUntil").GetDateTimeOffset());
         }
     }
-    sealed class CookieClock:TimeProvider {public DateTimeOffset Utc=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Utc;}
-    sealed class GoogleBackchannel:HttpMessageHandler {
+    internal sealed class CookieClock:TimeProvider {public DateTimeOffset Utc=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Utc;}
+    internal sealed class GoogleBackchannel:HttpMessageHandler {
         readonly RSA rsa=RSA.Create(2048);
         public RsaSecurityKey Key {get;}
         public string Subject="owner",Issuer=GoogleIdentity.Issuer,Audience="proof-client",Nonce="";

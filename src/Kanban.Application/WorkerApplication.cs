@@ -14,21 +14,21 @@ public sealed class WorkerApplication {
     public async Task<string> IssueStartContextAsync(IAuthenticatedActor authenticated,string workerName,TimeSpan retention,CancellationToken ct=default) {
         var name=InputRules.WorkerName(workerName);
         var context=await store.TransactAsync<string?>(tx=> {
-            if(authenticated.IsDirectHuman || !tx.IsEnabled(authenticated.PrincipalId)) return null;
-            return pipeline.IssueInTransaction(tx,new WorkerActor(authenticated.PrincipalId,new(authenticated.PrincipalId,name,Guid.Empty)),retention);
+            if(authenticated.IsDirectHuman || !tx.IsActorActive(authenticated)) return null;
+            return pipeline.IssueInTransaction(tx,new WorkerActor(authenticated.PrincipalId,new(authenticated.PrincipalId,name,Guid.Empty),authenticated.Authorization),retention);
         },ct);
         return context??throw new UnauthorizedAccessException();
     }
     public async Task<string> IssueContextAsync(IAuthenticatedActor authenticated,string handle,TimeSpan retention,CancellationToken ct=default) {
         var hash=HashHandle(handle);
         var context=await store.TransactAsync<string?>(tx=> {
-            if(authenticated.IsDirectHuman || !tx.IsEnabled(authenticated.PrincipalId)) return null;
+            if(authenticated.IsDirectHuman || !tx.IsActorActive(authenticated)) return null;
             var session=tx.FindSessionByHandle(authenticated.PrincipalId,hash);
             // Return denial inside the transaction, so an observed idle expiry cannot
             // be forgotten by rolling the persisted clock floor back with an exception.
             if(session?.Status!="Active" || IsIdle(tx,session)) return null;
             if(tx.TouchSession(session.Binding)) tx.AppendEvents(authenticated.PrincipalId,[],["session.activity"],null,session.Binding);
-            return pipeline.IssueInTransaction(tx,new WorkerActor(authenticated.PrincipalId,session.Binding),retention);
+            return pipeline.IssueInTransaction(tx,new WorkerActor(authenticated.PrincipalId,session.Binding,authenticated.Authorization),retention);
         },ct);
         return context??throw new UnauthorizedAccessException();
     }
@@ -57,7 +57,7 @@ public sealed class WorkerApplication {
     static ActorResolution ResolveHandle(IBoardTransaction tx,IAuthenticatedActor authenticated,string handle) {
         if(authenticated.IsDirectHuman) return new(Outcome.PermissionDenied,null);
         var session=tx.FindSessionByHandle(authenticated.PrincipalId,HashHandle(handle));
-        return session is null?new(Outcome.OwnershipLost,null):new(Outcome.Success,new WorkerActor(authenticated.PrincipalId,session.Binding));
+        return session is null?new(Outcome.OwnershipLost,null):new(Outcome.Success,new WorkerActor(authenticated.PrincipalId,session.Binding,authenticated.Authorization));
     }
     static byte[] HashHandle(string handle) {
         if(string.IsNullOrEmpty(handle) || handle.Length>512 || handle.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')) throw new ArgumentException("Invalid session handle");
@@ -88,7 +88,7 @@ public sealed class WorkerApplication {
     ActorResolution Resolve(IBoardTransaction tx,IAuthenticatedActor authenticated,WorkerMutation mutation) {
         if(mutation is RecoverClaimMutation) return authenticated.IsDirectHuman?new(Outcome.Success,authenticated):new(Outcome.PermissionDenied,null);
         if(authenticated.IsDirectHuman) return new(Outcome.PermissionDenied,null);
-        if(mutation is StartSessionMutation start) return new(Outcome.Success,new WorkerActor(authenticated.PrincipalId,new(authenticated.PrincipalId,InputRules.WorkerName(start.WorkerName),Guid.Empty)));
+        if(mutation is StartSessionMutation start) return new(Outcome.Success,new WorkerActor(authenticated.PrincipalId,new(authenticated.PrincipalId,InputRules.WorkerName(start.WorkerName),Guid.Empty),authenticated.Authorization));
         return ResolveHandle(tx,authenticated,((SessionMutation)mutation).SessionHandle);
     }
     static Outcome Authorize(IBoardTransaction tx,IAuthenticatedActor actor,WorkerMutation mutation) {

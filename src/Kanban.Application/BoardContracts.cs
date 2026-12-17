@@ -10,7 +10,7 @@ public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
-public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null);
+public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null);
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
     string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
@@ -25,7 +25,7 @@ public sealed class ServerClockException : Exception;
 public interface IBoardStore {
     Task<T> TransactAsync<T>(Func<IBoardTransaction, T> action, CancellationToken cancellationToken = default);
 }
-public interface IBoardTransaction : IWorkerTransaction {
+public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAuthDelegationTransaction, IOAuthRefreshTransaction {
     bool RegisterHuman(string principalId, string issuer, string subject);
     BoardInfo? ReadInitialBoard();
     void SetInitialBoard(string boardId);
@@ -38,6 +38,7 @@ public interface IBoardTransaction : IWorkerTransaction {
     bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource);
     BoardInfo? ReadBoard(string id);
     ColumnInfo? ReadColumn(string id);
+    IReadOnlyList<ColumnInfo> ListColumns(string boardId);
     CardInfo? ReadCard(string id);
     GrantInfo? ReadGrant(string principalId, string boardId);
     IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor, string afterId, int take);

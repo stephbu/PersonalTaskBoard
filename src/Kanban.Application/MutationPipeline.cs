@@ -23,7 +23,7 @@ public sealed class MutationPipeline(IBoardStore store, OperationEnvelope envelo
         Func<IBoardTransaction,CommandResult,CommandResult>? projectReplay, bool bootstrap, CancellationToken ct) {
         try {
             return await store.TransactAsync(tx => {
-                if(!tx.IsEnabled(authenticated.PrincipalId)) return Failure(Outcome.PermissionDenied);
+                if(!tx.IsActorActive(authenticated)) return Failure(Outcome.PermissionDenied);
                 var resolution=resolve(tx,authenticated);
                 if(resolution.Outcome!=Outcome.Success) return Failure(resolution.Outcome);
                 var actor=resolution.Actor!;
@@ -61,7 +61,7 @@ public sealed class MutationPipeline(IBoardStore store, OperationEnvelope envelo
     }
     public async Task<string> IssueAsync(IAuthenticatedActor actor,TimeSpan retention,CancellationToken ct=default) {
         var context=await store.TransactAsync<string?>(tx=> {
-            if(!tx.IsEnabled(actor.PrincipalId) || (!actor.IsDirectHuman && (actor.Worker is null || !tx.IsOriginalSessionActive(actor.Worker)))) return null;
+            if(!tx.IsActorActive(actor) || (!actor.IsDirectHuman && (actor.Worker is null || !tx.IsOriginalSessionActive(actor.Worker)))) return null;
             return IssueInTransaction(tx,actor,retention);
         },ct);
         return context??throw new UnauthorizedAccessException();

@@ -1,0 +1,316 @@
+using System.Security.Cryptography;
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.WebUtilities;
+using ModelContextProtocol.Client;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Kanban.Application;
+using Kanban.Server;
+
+internal static class PhaseFourProof {
+    static int checks;
+    static void Check(bool condition,string name) {if(!condition)throw new Exception("OAuth foundation: "+name);checks++;Console.WriteLine("PASS OAuth "+name);}
+    static MutationData Data(CommandResult result)=>JsonSerializer.Deserialize<MutationData>(result.Payload!)!;
+    public static async Task RunAsync() {
+        Rules();await CredentialsAndCurrentAccess();await ExpiryAndGeneration();await DelegationAndCode();await RefreshCandidate();await HttpAndMcp();
+        Console.WriteLine($"Phase 4 foundation checks: {checks}");
+    }
+    static void Rules() {
+        const string verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+        Check(OAuthRules.VerifyPkce(challenge,verifier),"RFC 7636 S256 vector");
+        Check(!OAuthRules.VerifyPkce(challenge,verifier+"x") && !OAuthRules.VerifyPkce(challenge,"") && !OAuthRules.VerifyPkce("plain",verifier),"PKCE rejects mismatch, missing and non-S256 inputs");
+        var uri=new RegisteredRedirect("http://127.0.0.1/callback/client",true);
+        Check(OAuthRules.RedirectMatches(uri,"http://127.0.0.1:51823/callback/client"),"native loopback permits dynamic port only");
+        foreach(var wrong in new[]{"http://localhost:51823/callback/client","http://127.0.0.1.evil.test:51823/callback/client","http://127.0.0.1:51823/callback/other","http://127.0.0.1:51823/callback/%63lient","http://127.0.0.1:51823/callback/client?other=1","http://127.0.0.1:0/callback/client","http://127.0.0.1:51823/callback/client#fragment"})
+            Check(!OAuthRules.RedirectMatches(uri,wrong),"loopback rejects nonmatching host/path/query/port/fragment");
+        Check(OAuthRules.RedirectMatches(new("http://[::1]/callback",true),"http://[::1]:53000/callback"),"IPv6 loopback maintains exact host/path");
+        var exact=new RegisteredRedirect("https://client.example/callback");
+        Check(OAuthRules.RedirectMatches(exact,exact.Uri) && !OAuthRules.RedirectMatches(exact,"https://client.example:443/callback"),"web callback requires exact registered string");
+        Check(!OAuthRules.ValidRegistration(new("http://evil.test/callback")) && !OAuthRules.ValidRegistration(new("https://user:secret@client.example/callback")) && !OAuthRules.ValidRegistration(new("https://client.example/callback#x")),"unsafe callback registrations reject");
+        Check(OAuthRules.NormalizeScopes("kanban.write kanban.read kanban.read")=="kanban.read kanban.write" && OAuthRules.NormalizeScopes("offline_access kanban.read") is null && OAuthRules.NormalizeScopes("kanban.write") is null,"minimal scopes canonicalize without offline or implicit read");
+    }
+    static async Task CredentialsAndCurrentAccess() {
+        using var f=new PhaseOneProof.Fixture();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var registered=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"proof agent"))).Security!;
+        var principal=registered.PrincipalId!;
+        var client=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-client","proof",principal,true,[]))).Security!;
+        var original=client.IssuedCredential!;
+        Check(client.Client!.PrincipalId==principal && original.Secret.Length==43,"Admin provisions stable agent and random confidential credential");
+        Check(await security.ClientCredentialsAsync("proof-client","wrong","https://localhost:7443/mcp/v2","kanban.read") is null,"wrong client secret denies token issuance");
+        Check(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://evil.test/mcp","kanban.read") is null,"wrong resource denies token issuance");
+        var token=(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read kanban.write"))!;
+        var actor=new BearerActor(principal,new(OAuthRules.Hash(token.AccessToken)));
+        Check(token.ExpiresIn==3600 && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"opaque token defaults to 60 minutes and resolves current lineage");
+        var (board,column)=await f.Board();var card=await f.Card(board.Id,column.Id);
+        Check(await f.App.ReadCardAsync(actor,card.Id) is null,"valid bearer has no implicit private-board access");
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,board.Id,BoardRole.Contributor,null));
+        Check((await f.App.ReadCardAsync(actor,card.Id))?.Id==card.Id,"explicit current board grant permits bearer read");
+        var readonlyToken=(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read"))!;
+        var reader=new BearerActor(principal,new(OAuthRules.Hash(readonlyToken.AccessToken)));
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(reader,new(board.Id,column.Id,card.Id),BoardRole.Contributor)),"read-only scope caps existing Contributor grants");
+        var workers=new WorkerApplication(f.Store.Transactions,f.Pipeline);
+        var context=await workers.IssueStartContextAsync(reader,"Read-1",TimeSpan.FromHours(24));
+        var session=Data(await workers.ExecuteAsync(reader,new StartSessionMutation(context,PhaseOneProof.Fixture.Nonce(),"Read-1"))).Worker!;
+        var workerContext=await workers.IssueContextAsync(reader,session.SessionHandle!,TimeSpan.FromHours(24));
+        var denied=await workers.ExecuteBoardAsync(reader,session.SessionHandle!,new CreateCardMutation(workerContext,PhaseOneProof.Fixture.Nonce(),board.Id,column.Id,"denied"));
+        Check(denied.Outcome==Outcome.PermissionDenied,"worker handle resolution preserves read-only token ceiling");
+        var first=new RotateCredentialMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),"proof-client",client.Client!.Administration);
+        var competing=first with {OperationNonce=PhaseOneProof.Fixture.Nonce()};
+        var race=await Task.WhenAll(security.AdministerAsync(f.Owner,first),security.AdministerAsync(f.Owner,competing));
+        Check(race.Count(r=>r.Outcome==Outcome.Success)==1 && race.Count(r=>r.Outcome==Outcome.StalePrecondition)==1,"credential rotation race has one revision winner");
+        var replacement=Data(race.Single(r=>r.Outcome==Outcome.Success)).Security!.IssuedCredential!;
+        var replay=await security.AdministerAsync(f.Owner,race[0].Outcome==Outcome.Success?first:competing);
+        Check(replay.Replayed && Data(replay).Security!.IssuedCredential!.Secret==replacement.Secret,"lost credential response replays the original protected result");
+        var replacementToken=(await security.ClientCredentialsAsync("proof-client",replacement.Secret,"https://localhost:7443/mcp/v2","kanban.read kanban.write"))!;
+        var replacementActor=new BearerActor(principal,new(OAuthRules.Hash(replacementToken.AccessToken)));
+        Check(await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)&&tx.IsActorActive(replacementActor)),"old and replacement credentials coexist during controlled overlap");
+        var revoke=await Admin((e,n)=>new RevokeCredentialMutation(e,n,original.Credential.Id,original.Credential.Administration));
+        Check(revoke.Outcome==Outcome.Success && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)) && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(replacementActor)),"revoking old secret invalidates only its issued-token lineage");
+        Check(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read") is null,"revoked credential cannot issue another token");
+        var blocked=false;try{await workers.IssueContextAsync(reader,session.SessionHandle!,TimeSpan.FromHours(24));}catch(UnauthorizedAccessException){blocked=true;}
+        Check(blocked,"revoked token cannot issue context through an existing session handle");
+        Check((await security.AdministerAsync(replacementActor,new RegisterAgentMutation(workerContext,PhaseOneProof.Fixture.Nonce(),"bad"))).Outcome==Outcome.PermissionDenied,"agent token cannot invoke human administration");
+        var fakeHuman=new BearerActor(f.Owner.PrincipalId,new(OAuthRules.Hash(replacementToken.AccessToken)),true);
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(fakeHuman)||tx.IsHumanAdministrator(fakeHuman)),"bearer binding cannot become human Admin authority");
+        var stored=Encoding.UTF8.GetString(File.ReadAllBytes(f.Database));
+        if(File.Exists(f.Database+"-wal"))stored+=Encoding.UTF8.GetString(File.ReadAllBytes(f.Database+"-wal"));
+        Check(!stored.Contains(original.Secret,StringComparison.Ordinal)&&!stored.Contains(replacement.Secret,StringComparison.Ordinal)&&!stored.Contains(token.AccessToken,StringComparison.Ordinal),"SQLite and WAL contain no plaintext credentials or access tokens");
+        Check(await security.RevokeAsync("proof-client",replacement.Secret,replacementToken.AccessToken) && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(replacementActor)),"authenticated token revocation is immediately authoritative");
+        Check(await security.RevokeAsync("proof-client",replacement.Secret,"unknown-token"),"revocation does not disclose unknown token existence");
+    }
+    static async Task ExpiryAndGeneration() {
+        using var f=new PhaseOneProof.Fixture();var app=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await app.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var principal=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"expiry"))).Security!.PrincipalId!;
+        var registered=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"expiry","expiry",principal,true,[]))).Security!;
+        var secret=registered.IssuedCredential!.Secret;
+        var token=(await app.ClientCredentialsAsync("expiry",secret,"https://localhost:7443/mcp/v2","kanban.read"))!;
+        var actor=new BearerActor(principal,new(OAuthRules.Hash(token.AccessToken)));
+        f.Clock.Utc=f.Clock.Utc.AddHours(1);
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"token expires at the exact authoritative boundary");
+        var second=(await app.ClientCredentialsAsync("expiry",secret,"https://localhost:7443/mcp/v2","kanban.read"))!;
+        var fresh=new BearerActor(principal,new(OAuthRules.Hash(second.AccessToken)));
+        f.Sql("UPDATE Identities SET Enabled=0 WHERE Kind='Agent'");
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(fresh)) && await app.ClientCredentialsAsync("expiry",secret,"https://localhost:7443/mcp/v2","kanban.read") is null,"disabled agent loses all credentials and issued access");
+        f.Sql("UPDATE Identities SET Enabled=1 WHERE Kind='Agent'");
+        f.Sql("UPDATE Installation SET Generation='"+Guid.NewGuid()+"'");
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(fresh)),"restore generation invalidates all pre-generation access tokens");
+    }
+    static async Task DelegationAndCode() {
+        using var f=new PhaseOneProof.Fixture();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);var delegation=new OAuthDelegation(f.Store.Transactions);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var principal=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"delegated agent"))).Security!.PrincipalId!;
+        var callback="http://127.0.0.1:51234/callback/proof";
+        await Admin((e,n)=>new RegisterClientMutation(e,n,"public-client","public client",principal,false,[new("http://127.0.0.1/callback/proof",true)]));
+        var (first,ready)=await f.Board();var (second,_)=await f.Board();var (privateBoard,_)=await f.Board();
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Contributor,null));
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,second.Id,BoardRole.Contributor,null));
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));var challenge=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var request=new AuthorizationRequest("public-client",callback,"https://localhost:7443/mcp/v2","kanban.read kanban.write","code",challenge,"S256","client-state");
+        var unsafeRedirect=await delegation.BeginAsync(request with{RedirectUri="https://evil.test/callback"});
+        Check(unsafeRedirect.Error=="invalid_request" && unsafeRedirect.SafeRedirect is null,"invalid callback never becomes an OAuth error redirect");
+        Check((await delegation.BeginAsync(request with{Resource="https://evil.test/mcp"})).Error=="invalid_target" && (await delegation.BeginAsync(request with{CodeChallengeMethod="plain"})).Error=="invalid_request","authorization rejects wrong resource and PKCE downgrade");
+        var begin=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(f.Owner,begin.Continuation!);
+        Check(view.Error is null && view.Boards!.Length==2 && !view.Boards.Any(b=>b.Board.Id==privateBoard.Id),"human Admin consent includes only the agent's explicitly granted boards");
+        var otherSession=f.Owner with{HumanSessionId="different-browser"};
+        Check((await delegation.InspectAsync(otherSession,begin.Continuation!)).Error=="access_denied" && (await delegation.ApproveAsync(otherSession,begin.Continuation!,[new(first.Id,BoardRole.Reader)],true,view.Review!)).Error is not null,"consent is bound to the original verified browser session");
+        Check((await delegation.ApproveAsync(f.Owner,begin.Continuation!,[new(privateBoard.Id,BoardRole.Contributor)],true,view.Review!)).Error=="access_denied","consent cannot add an unregistered private board");
+        var beforeApproval=Guid.NewGuid().ToString("N");f.Sql("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES('"+beforeApproval+"','"+first.Id+"','between review and approval','Intermediate')");
+        var approved=await delegation.ApproveAsync(f.Owner,begin.Continuation!,[new(first.Id,BoardRole.Reader)],true,view.Review!);
+        Check(approved.Code is {Length:43} && approved.State=="client-state" && approved.RedirectUri==callback,"approval issues short-lived bound code and preserves client state");
+        Check((await delegation.ExchangeAsync("public-client",null,approved.Code!,callback,request.Resource,verifier+"wrong")).Error=="invalid_grant","wrong PKCE verifier cannot consume a code");
+        Check((await delegation.ExchangeAsync("public-client",null,approved.Code!,callback.Replace("51234","51235",StringComparison.Ordinal),request.Resource,verifier)).Error=="invalid_grant","exchange uses the exact authorized callback including dynamic port");
+        Check((await delegation.ExchangeAsync("public-client","unexpected-secret",approved.Code!,callback,request.Resource,verifier)).Error=="invalid_client","public client cannot use an alternate client-authentication method");
+        var exchanged=await delegation.ExchangeAsync("public-client",null,approved.Code!,callback,request.Resource,verifier);
+        var actor=new BearerActor(principal,new(OAuthRules.Hash(exchanged.Issued!.AccessToken)));
+        Check(exchanged.Error is null && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"single-use code exchanges for an agent token without human impersonation");
+        Check(await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Reader) && !tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Contributor) && !tx.CanAccess(actor,new(second.Id),BoardRole.Reader)),"delegated token is capped to the selected board and Reader role");
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,beforeApproval),BoardRole.Reader)),"GET-to-POST column expansion never enters the reviewed consent ceiling");
+        var added=Guid.NewGuid().ToString("N");f.Sql("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES('"+added+"','"+first.Id+"','new','Intermediate')");
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,added),BoardRole.Reader)),"new columns never expand an existing consent snapshot");
+        var grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal,first.Id)!);
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Reader,[],grant.Administration));
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Reader)),"current column narrowing immediately constrains an issued delegated token");
+        Check((await delegation.ExchangeAsync("public-client",null,approved.Code!,callback,request.Resource,verifier)).Error=="invalid_grant" && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"code replay rejects and revokes the code's previously issued tokens");
+        grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal,first.Id)!);
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Contributor,null,grant.Administration));
+        async Task<AuthorizationApproval> Approve() {
+            var started=await delegation.BeginAsync(request);var shown=await delegation.InspectAsync(f.Owner,started.Continuation!);
+            return await delegation.ApproveAsync(f.Owner,started.Continuation!,[new(first.Id,BoardRole.Contributor)],true,shown.Review!);
+        }
+        var tabBegin=await delegation.BeginAsync(request);var oldTab=await delegation.InspectAsync(f.Owner,tabBegin.Continuation!);var newTab=await delegation.InspectAsync(f.Owner,tabBegin.Continuation!);
+        Check((await delegation.ApproveAsync(f.Owner,tabBegin.Continuation!,[new(first.Id,BoardRole.Reader)],true,oldTab.Review!)).Error=="invalid_request", "a second rendered review invalidates the older consent form");
+        Check((await delegation.ApproveAsync(f.Owner,tabBegin.Continuation!,[new(first.Id,BoardRole.Reader)],true,newTab.Review!)).Code is not null,"the currently reviewed consent form remains usable");
+        var racedCode=(await Approve()).Code!;
+        var race=await Task.WhenAll(delegation.ExchangeAsync("public-client",null,racedCode,callback,request.Resource,verifier),delegation.ExchangeAsync("public-client",null,racedCode,callback,request.Resource,verifier));
+        Check(race.Count(r=>r.Error is null)==1 && race.Count(r=>r.Error=="invalid_grant")==1,"real SQLite code-consumption race has exactly one issuance");
+        var next=await Approve();var issued=(await delegation.ExchangeAsync("public-client",null,next.Code!,callback,request.Resource,verifier)).Issued!;
+        var active=new BearerActor(principal,new(OAuthRules.Hash(issued.AccessToken)));
+        var delegated=await f.Store.Transactions.TransactAsync(tx=>tx.ReadDelegation(tx.ReadAccessToken(OAuthRules.Hash(issued.AccessToken))!.GrantId!)!);
+        Check((await Admin((e,n)=>new RevokeDelegationMutation(e,n,delegated.Id,delegated.Administration))).Outcome==Outcome.Success && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(active)),"grant revocation immediately invalidates its access tokens");
+        var expiring=await Approve();f.Clock.Utc=f.Clock.Utc.AddSeconds(60);
+        Check((await delegation.ExchangeAsync("public-client",null,expiring.Code!,callback,request.Resource,verifier)).Error=="invalid_grant","code expires at the exact 60-second boundary");
+        var stale=await Approve();f.Sql("UPDATE Installation SET Generation='"+Guid.NewGuid()+"'");
+        Check((await delegation.ExchangeAsync("public-client",null,stale.Code!,callback,request.Resource,verifier)).Error=="invalid_grant","restore generation invalidates pending code authority");
+    }
+    static async Task RefreshCandidate() {
+        using var f=new PhaseOneProof.Fixture();var gate=new ProbeRefreshGate();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        var delegation=new OAuthDelegation(f.Store.Transactions,gate);var refresh=new OAuthRefresh(f.Store.Transactions,gate);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var principal=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"refresh probe"))).Security!.PrincipalId!;
+        await Admin((e,n)=>new RegisterClientMutation(e,n,"refresh-probe","refresh probe",principal,false,[new("http://127.0.0.1:7444/callback")]));
+        var (board,_)=await f.Board();await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,board.Id,BoardRole.Contributor,null));
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var request=new AuthorizationRequest("refresh-probe","http://127.0.0.1:7444/callback","https://localhost:7443/mcp/v2","kanban.read kanban.write","code",pkce,"S256","refresh-state");
+        async Task<IssuedAccessToken> Connection() {
+            var start=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
+            var approved=await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
+            return (await delegation.ExchangeAsync("refresh-probe",null,approved.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
+        }
+        Task<CodeExchange> Rotate(string token,string? scope=null)=>refresh.RotateAsync("refresh-probe",null,token,request.Resource,scope);
+        Task<RefreshFamily> Family(string token)=>f.Store.Transactions.TransactAsync(tx=>tx.ReadRefreshFamily(tx.ReadRefresh(OAuthRules.Hash(token))!.FamilyId)!);
+        var codeStart=await delegation.BeginAsync(request);var codeView=await delegation.InspectAsync(f.Owner,codeStart.Continuation!);
+        var codeApproval=await delegation.ApproveAsync(f.Owner,codeStart.Continuation!,[new(board.Id,BoardRole.Contributor)],true,codeView.Review!);
+        var codeTokens=(await delegation.ExchangeAsync("refresh-probe",null,codeApproval.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
+        var descendant=(await Rotate(codeTokens.RefreshToken!)).Issued!;
+        Check((await delegation.ExchangeAsync("refresh-probe",null,codeApproval.Code!,request.RedirectUri,request.Resource,verifier)).Error=="invalid_grant" && (await Family(descendant.RefreshToken!)).Revoked,
+            "authorization-code replay revokes its refresh family and descendant access lineage");
+        var a=await Connection();var b=await Connection();
+        Check(a.RefreshToken is not null && b.RefreshToken is not null && (await Family(a.RefreshToken)).Id!=(await Family(b.RefreshToken!)).Id,"probe profile gives each authorization connection a separate family");
+        var before=await Family(a.RefreshToken!);f.Clock.Utc=f.Clock.Utc.AddDays(1);
+        var a2=(await Rotate(a.RefreshToken!)).Issued!;
+        Check(a2.RefreshToken!=a.RefreshToken && (await Family(a2.RefreshToken!)).IdleExpiresAt==f.Clock.Utc.AddDays(30) && (await Family(a2.RefreshToken!)).IdleExpiresAt>before.IdleExpiresAt,"successful refresh rotates and resets the 30-day idle deadline");
+        Check((await Rotate(a.RefreshToken!)).Error=="invalid_grant" && (await Family(a2.RefreshToken!)).Revoked && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(principal,new(OAuthRules.Hash(a2.AccessToken))))),"lost-response retry revokes only the reused candidate family and its access");
+        var b2=await Rotate(b.RefreshToken!);
+        Check(b2.Error is null && !(await Family(b2.Issued!.RefreshToken!)).Revoked,"another connection continues after unrelated family reuse");
+        var race=await Task.WhenAll(Rotate(b2.Issued!.RefreshToken!),Rotate(b2.Issued.RefreshToken!));
+        Check(race.Count(r=>r.Error is null)==1 && race.Count(r=>r.Error=="invalid_grant")==1 && (await Family(b2.Issued.RefreshToken!)).Revoked,"simultaneous refresh has one consumption and fail-closed family replay recovery");
+        var c=await Connection();var narrow=(await Rotate(c.RefreshToken!,"kanban.read")).Issued!;
+        Check(narrow.Scope=="kanban.read" && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(principal,new(OAuthRules.Hash(narrow.AccessToken))))),"narrowed refresh token remains usable within original consent");
+        var idleBefore=(await Family(narrow.RefreshToken!)).IdleExpiresAt;
+        Check((await Rotate(narrow.RefreshToken!,"kanban.read kanban.write")).Error=="invalid_scope" && (await Family(narrow.RefreshToken!)).IdleExpiresAt==idleBefore,"scope expansion fails without consuming or extending idle life");
+        Check((await Rotate(narrow.RefreshToken!)).Issued?.Scope=="kanban.read","replacement refresh credentials retain their narrowed scope ceiling");
+        var d=await Connection();var idle=(await Family(d.RefreshToken!)).IdleExpiresAt;f.Clock.Utc=idle;
+        Check((await Rotate(d.RefreshToken!)).Error=="invalid_grant","refresh expires at the exact idle boundary");
+        var longLived=await Connection();var initial=f.Clock.Utc;var current=longLived.RefreshToken!;
+        for(var step=0;step<4;step++){f.Clock.Utc=f.Clock.Utc.AddDays(20);current=(await Rotate(current)).Issued!.RefreshToken!;}
+        Check(f.Clock.Utc>initial.AddDays(60) && !(await Family(current)).Revoked,"active rotation has no absolute family expiry");
+        Check((await new OAuthRefresh(f.Store.Transactions).RotateAsync("refresh-probe",null,current,request.Resource)).Error=="unsupported_grant_type","production gate remains closed despite tested candidate mechanics");
+        var fresh=await Connection();
+        Check(await security.RevokeAsync("refresh-probe",null,fresh.RefreshToken!) && (await Rotate(fresh.RefreshToken!)).Error=="invalid_grant","client refresh-token revocation invalidates the connection family");
+        var old=await Connection();f.Sql("UPDATE Installation SET Generation='"+Guid.NewGuid()+"'");
+        Check((await Rotate(old.RefreshToken!)).Error=="invalid_grant","restore generation invalidates refresh authority");
+    }
+    internal sealed class ProbeRefreshGate:IRefreshIssuanceGate {public bool Enabled=>true;}
+    static async Task HttpAndMcp() {
+        await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false);
+        var owner=new PhaseThreeProof.Browser(host);await owner.Login("owner");
+        var metadata=await (await host.Client.GetAsync("/.well-known/oauth-authorization-server")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(metadata.GetProperty("grant_types_supported").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(new[]{"authorization_code","client_credentials"}),"metadata advertises completed grant only, without gated refresh");
+        var challenge=await host.Client.PostAsJsonAsync("/mcp/v2",new {jsonrpc="2.0",id=1,method="tools/list"});
+        Check(challenge.StatusCode==HttpStatusCode.Unauthorized && challenge.Headers.WwwAuthenticate.ToString().Contains("oauth-protected-resource/mcp",StringComparison.Ordinal),"MCP gives a resource Bearer challenge without HTML redirect");
+        Check((await owner.Post("/mcp/v2",new {jsonrpc="2.0",id=2,method="tools/list"})).StatusCode==HttpStatusCode.Unauthorized,"human Google cookie cannot authenticate the bot-only MCP endpoint");
+        var principal=Data(await owner.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"transport agent"))).Security!.PrincipalId!;
+        var registered=Data(await owner.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"transport-client","transport client",principal,true,[]))).Security!;
+        var board=Data(await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"transport board")));
+        var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"public-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
+        var bundleData=Data(bundle);
+        Check(bundle.Outcome==Outcome.Success && bundleData.Security!.Client is {Confidential:false} && bundleData.Grant!.Role==BoardRole.Reader,"human Admin atomically provisions a public client, separate identity and bounded board grant");
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
+        var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var authorize=QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{{"client_id","public-bundle"},{"redirect_uri","http://127.0.0.1:7444/callback"},{"response_type","code"},
+            {"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read"},{"code_challenge",pkce},{"code_challenge_method","S256"},{"state","http-state"}});
+        var pending=await owner.Get(authorize);
+        Check(pending.StatusCode==HttpStatusCode.Redirect && pending.Headers.Location!.OriginalString.StartsWith("/oauth/consent?id=",StringComparison.Ordinal),"HTTP authorization keeps downstream state in a separate pending transaction");
+        var consent=await owner.Get(pending.Headers.Location!.OriginalString);
+        var consentHtml=await consent.Content.ReadAsStringAsync();
+        Check(consent.StatusCode==HttpStatusCode.OK && consentHtml.Contains("Allow selected boards",StringComparison.Ordinal),"human sees explicit board consent before code issuance");
+        Check(consent.Headers.GetValues("Content-Security-Policy").Single().Contains("form-action 'self' http://127.0.0.1:7444",StringComparison.Ordinal),"consent CSP narrowly permits the validated callback origin for form redirects");
+        var review=Regex.Match(consentHtml,"name='review' value='([^']+)'").Groups[1].Value;
+        var id=QueryHelpers.ParseQuery(new Uri(new Uri("https://localhost:7443"),pending.Headers.Location).Query)["id"].ToString();
+        var selection=new Dictionary<string,string>{{"id",id},{"review",review},{"decision","approve"},{"board",board.Board!.Id},{"role_"+board.Board.Id,"Reader"}};
+        Check((await owner.PostForm("/oauth/consent",selection,csrf:false)).StatusCode==HttpStatusCode.BadRequest,"consent POST requires the protected human CSRF token");
+        var approval=await owner.PostForm("/oauth/consent",selection);
+        var callbackQuery=QueryHelpers.ParseQuery(approval.Headers.Location!.Query);
+        Check(approval.StatusCode==HttpStatusCode.Redirect && callbackQuery["state"]=="http-state" && callbackQuery["iss"]=="https://localhost:7443","authorization response preserves client state and identifies the issuer");
+        var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","public-bundle"},{"code",callbackQuery["code"].ToString()},
+            {"redirect_uri","http://127.0.0.1:7444/callback"},{"resource","https://localhost:7443/mcp/v2"},{"code_verifier",verifier}}));
+        var delegatedAccess=await exchange.Content.ReadFromJsonAsync<JsonElement>();
+        Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && !delegatedAccess.TryGetProperty("refresh_token",out _),"public code exchange issues only the supported short-lived opaque token");
+        var stranger=new PhaseThreeProof.Browser(host);await stranger.Login("non-admin");
+        Check((await stranger.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"forbidden"))).Outcome==Outcome.PermissionDenied,"non-Admin Google human cannot provision an agent");
+        Check((await stranger.Get("/setup/agent")).StatusCode==HttpStatusCode.Forbidden,"operator enrollment form requires current human Admin authority");
+        await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,principal,board.Board!.Id,BoardRole.Contributor,null));
+        async Task<HttpResponseMessage> Token(string grant) {
+            var request=new HttpRequestMessage(HttpMethod.Post,"/oauth/token") {Content=new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type",grant},{"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read kanban.write"}})};
+            request.Headers.Authorization=new("Basic",Convert.ToBase64String(Encoding.UTF8.GetBytes("transport-client:"+registered.IssuedCredential!.Secret)));
+            return await host.Client.SendAsync(request);
+        }
+        var response=await Token("client_credentials");
+        var body=await response.Content.ReadFromJsonAsync<JsonElement>();var access=body.GetProperty("access_token").GetString()!;
+        Check(response.StatusCode==HttpStatusCode.OK && response.Headers.CacheControl?.NoStore==true && body.GetProperty("expires_in").GetInt32()==3600,"form/basic token endpoint issues no-store opaque bearer response");
+        var refresh=await Token("refresh_token");
+        Check(refresh.StatusCode==HttpStatusCode.BadRequest && (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()=="unsupported_grant_type","refresh stays disabled at the endpoint while G4 is open");
+        using var adminRequest=new HttpRequestMessage(HttpMethod.Get,"/api/v1/admin/oauth-clients/transport-client");adminRequest.Headers.Authorization=new("Bearer",access);
+        Check((await host.Client.SendAsync(adminRequest)).StatusCode==HttpStatusCode.Unauthorized,"valid agent token cannot enter human Admin API");
+        using var originRequest=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=3,method="tools/list"})};originRequest.Headers.Authorization=new("Bearer",access);originRequest.Headers.Add("Origin","https://evil.test");
+        Check((await host.Client.SendAsync(originRequest)).StatusCode==HttpStatusCode.BadRequest,"MCP rejects untrusted browser Origin");
+        await using var transport=new HttpClientTransport(new HttpClientTransportOptions {Endpoint=new Uri("https://localhost:7443/mcp/v2"),TransportMode=HttpTransportMode.StreamableHttp,
+            AdditionalHeaders=new Dictionary<string,string>{{"Authorization","Bearer "+access}}},host.Client,loggerFactory:null,ownsHttpClient:false);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var client=await McpClient.CreateAsync(transport,cancellationToken:deadline.Token);
+        var tools=await client.ListToolsAsync(cancellationToken:deadline.Token);
+        var contract=await client.CallToolAsync("contract_info",new Dictionary<string,object?>(),cancellationToken:deadline.Token);
+        Check(client.ServerInfo?.Version=="2.0.0" && contract.Meta?["com.personaltaskboard/application-contract"]?.GetValue<string>()=="2", "SDK server version and namespaced result metadata identify application contract 2");
+        Check(contract.StructuredContent!.Value.GetProperty("operationNonceFormat").GetString()!.StartsWith("32 ASCII hexadecimal",StringComparison.Ordinal),"contract discovery explains the required operation nonce format");
+        Check(contract.StructuredContent!.Value.GetProperty("schemaSha256").GetString() is {Length:64},"contract discovery returns the embedded schema digest");
+        if(Environment.GetEnvironmentVariable("PTB_TOOL_SCHEMA_EXPORT") is {} exportPath) {
+            var publicContract=new {applicationContract="2",status="implemented-pre-release",endpoint="/mcp/v2",sdkVersion="2.4.1",protocolVersion=client.NegotiatedProtocolVersion,
+                tools=tools.OrderBy(t=>t.Name,StringComparer.Ordinal).Select(t=>t.ProtocolTool).ToArray()};
+            File.WriteAllText(exportPath,JsonSerializer.Serialize(publicContract,new JsonSerializerOptions(JsonSerializerDefaults.Web){WriteIndented=true})+"\n");
+        }
+        Check(tools.Any(t=>t.Name=="claim_finish") && !tools.Any(t=>t.Name is "claim_recover" or "protected_override" or "settings" or "snapshots" || t.Name.StartsWith("admin",StringComparison.Ordinal)),"official SDK registry includes worker tools and excludes human-only tools");
+        async Task<JsonElement> Call(string name,Dictionary<string,object?> input) {
+            var result=await client.CallToolAsync(name,input,cancellationToken:deadline.Token);
+            Check(result.IsError!=true,"official HTTP tool call succeeds: "+name);
+            return result.StructuredContent!.Value;
+        }
+        var discovered=await Call("columns_list",new(){{"boardId",board.Board!.Id}});
+        Check(discovered.GetProperty("columns").GetArrayLength()==board.Columns!.Length,"MCP discovers granted column IDs without external database knowledge");
+        Check((await Call("columns_list",new(){{"boardId","missing-board"}})).GetProperty("columns").GetArrayLength()==0,"column discovery does not disclose inaccessible boards");
+        var context=(await Call("operation_context",new(){{"workerName","Quality-1"}})).GetProperty("operationContext").GetString()!;
+        var started=await Call("session_start",new(){{"operationContext",context},{"operationNonce",Guid.NewGuid().ToString("N")},{"workerName","Quality-1"}});
+        var handle=started.GetProperty("data").GetProperty("worker").GetProperty("sessionHandle").GetString()!;
+        var workerContext=(await Call("operation_context",new(){{"sessionHandle",handle}})).GetProperty("operationContext").GetString()!;
+        var ready=board.Columns!.Single(c=>c.Kind=="Ready");
+        var create=new Dictionary<string,object?>{{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"boardId",board.Board!.Id},{"columnId",ready.Id},{"title","MCP transport proof"}};
+        var created=await Call("card_create",create);var repeated=await Call("card_create",create);
+        Check(created.GetProperty("outcome").GetString()=="success" && repeated.GetProperty("replayed").GetBoolean(),"real HTTP worker mutation replays once through opaque token binding");
+        var card=created.GetProperty("data").GetProperty("card");
+        Check(card.GetProperty("contentState").ValueKind==JsonValueKind.String && RevisionCodec.Decode(card.GetProperty("contentState").GetString()!) is not null,"MCP exposes usable opaque revision tokens");
+        var claimed=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
+        Check(claimed.GetProperty("outcome").GetString()=="success","real HTTP MCP claims its permitted work");
+        var claim=claimed.GetProperty("data").GetProperty("worker").GetProperty("claim").GetProperty("claim");
+        var renewed=await Call("claim_renew",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"expectedLeaseRevision",claim.GetProperty("lease").GetString()}});
+        Check(renewed.GetProperty("outcome").GetString()=="success","real HTTP MCP renews the original lease");
+        var done=board.Columns!.Single(c=>c.Kind=="Done");
+        var finished=await Call("claim_finish",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"cardId",card.GetProperty("id").GetString()},{"destinationColumnId",done.Id},{"expectedContentRevision",card.GetProperty("contentState").GetString()},{"summary","transport complete"}});
+        Check(finished.GetProperty("outcome").GetString()=="success","real HTTP MCP finishes atomically without lease/meta/order predicates");
+        var revoke=await owner.Mutate("/api/v1/admin/credentials/revoke",(e,n)=>new RevokeCredentialMutation(e,n,registered.IssuedCredential!.Credential.Id,registered.IssuedCredential.Credential.Administration));
+        Check(revoke.Outcome==Outcome.Success,"human Admin revokes workload lineage through the shared HTTP service");
+        var bundleAgent=bundleData.Security!.Agent!;
+        var disabled=await owner.Mutate("/api/v1/admin/agents/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,false,bundleAgent.Administration));
+        Check(disabled.Outcome==Outcome.Success && !Data(disabled).Security!.Agent!.Enabled,"human Admin disables only a registered agent through revision-checked API");
+        var ownerId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"owner");
+        Check((await owner.Mutate("/api/v1/admin/agents/status",(e,n)=>new SetAgentStatusMutation(e,n,ownerId,false,bundleAgent.Administration))).Outcome==Outcome.NotFound,"agent status API cannot disable the configured human owner");
+        using var denied=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=99,method="tools/list"})};denied.Headers.Authorization=new("Bearer",access);
+        Check((await host.Client.SendAsync(denied)).StatusCode==HttpStatusCode.Unauthorized,"next MCP request rejects a revoked credential's existing token");
+    }
+    sealed record BearerActor(string PrincipalId,TokenBinding Authorization,bool IsDirectHuman=false):IAuthenticatedActor {
+        public string? HumanSessionId=>null;
+        public WorkerBinding? Worker=>null;
+    }
+}
