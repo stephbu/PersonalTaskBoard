@@ -11,6 +11,8 @@ internal static class BoardQueryEndpoints {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
         }).RequireAuthorization();
+        app.MapGet("/api/v1/cards/{id}/activity",async(string id,HttpContext c,BoardApplication boards)=>
+            await boards.ReadCardActivityAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} activity?Results.Json(activity):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/cards/{id}",async(string id,HttpContext c,BoardApplication boards)=>
             await boards.ReadCardAsync(GoogleIdentity.Actor(c.User)!,id,ct:c.RequestAborted) is {} card?Results.Json(card):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/columns/{id}",async(string id,HttpContext c,BoardApplication boards)=>

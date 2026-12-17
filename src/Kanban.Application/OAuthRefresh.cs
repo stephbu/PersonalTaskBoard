@@ -1,6 +1,6 @@
 namespace Kanban.Application;
 
-// Candidate RFC 9700 rotation profile. Production issuance is closed until G4 evidence is accepted.
+// Verified RFC 9700 rotation profile: one-time consumption and affected-family replay revocation.
 public sealed class OAuthRefresh(IBoardStore store,IRefreshIssuanceGate? gate=null,OAuthTimingPolicy? timing=null) {
     readonly OAuthTimingPolicy policy=Checked(timing??new());
     static OAuthTimingPolicy Checked(OAuthTimingPolicy value){value.Validate();return value;}

@@ -39,7 +39,7 @@ public static class ServerHost {
         builder.Services.AddSingleton<MutationPipeline>();builder.Services.AddSingleton<BoardApplication>();
         var oauthTiming=new OAuthTimingPolicy {AccessLifetime=TimeSpan.FromMinutes(builder.Configuration.GetValue("OAuth:AccessLifetimeMinutes",60)),RefreshIdle=TimeSpan.FromDays(builder.Configuration.GetValue("OAuth:RefreshIdleDays",30))};
         oauthTiming.Validate();builder.Services.TryAddSingleton(oauthTiming);
-        builder.Services.TryAddSingleton<IRefreshIssuanceGate,ClosedRefreshGate>();
+        builder.Services.TryAddSingleton<IRefreshIssuanceGate,VerifiedRefreshGate>();
         builder.Services.AddSingleton<OAuthRefresh>();builder.Services.AddSingleton<OAuthApplication>();builder.Services.AddSingleton<OAuthDelegation>();builder.Services.AddSingleton<WorkerApplication>();
         builder.Services.AddHttpContextAccessor();
         var authentication=builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

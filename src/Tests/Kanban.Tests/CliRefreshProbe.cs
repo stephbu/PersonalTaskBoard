@@ -44,7 +44,7 @@ internal static class CliRefreshProbe {
             } finally {context.Response.Body=original;}
         });
         app.MapGet("/health/probe",()=>Results.Json(new {refreshAttempts=Interlocked.Read(ref attempts),successfulRotations=Interlocked.Read(ref successes),droppedResponses=Interlocked.Read(ref dropped),invalidGrants=Interlocked.Read(ref invalidGrants)}));
-        Console.WriteLine("Isolated CLI refresh compatibility probe: real Google authentication, one-minute access tokens, candidate family replay revocation. Production gate remains closed.");
+        Console.WriteLine("Isolated CLI refresh compatibility probe: real Google authentication, one-minute access tokens, strict family replay revocation. Production uses its separately verified default profile.");
         await app.RunAsync();
     }
 }

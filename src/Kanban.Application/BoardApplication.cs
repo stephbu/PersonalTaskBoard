@@ -177,6 +177,12 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         return new BoardPage(Outcome.Success,page,next);
     },ct);
     sealed record BoardCursor(Guid Generation,string Id);
+    public Task<CardActivity?> ReadCardActivityAsync(IAuthenticatedActor actor,string id,CancellationToken ct=default) => store.TransactAsync(tx=> {
+        var card=tx.ReadCard(id)?.Card;
+        if(card is null || card.Deleted || !tx.CanAccess(actor,new(card.BoardId,card.ColumnId,id),BoardRole.Reader))return null;
+        var claim=tx.ReadLiveClaim(id);
+        return new CardActivity(card,claim is null?null:tx.ReadSession(claim.Owner.SessionInstance)?.DisplayName,claim?.Owner.PrincipalId,claim?.ExpiresAt,claim is null?null:tx.ReadAgent(claim.Owner.PrincipalId)?.Name);
+    },ct);
     public Task<Card?> ReadCardAsync(IAuthenticatedActor actor, string id, bool includeDeleted = false, CancellationToken ct = default) => store.TransactAsync(tx => {
         var card = tx.ReadCard(id)?.Card;
         return card is not null && (!card.Deleted || includeDeleted) && tx.CanAccess(actor, new(card.BoardId, card.ColumnId, id), BoardRole.Reader) ? card : null;

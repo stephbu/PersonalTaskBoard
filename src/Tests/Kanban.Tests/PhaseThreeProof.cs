@@ -145,7 +145,7 @@ internal static class PhaseThreeProof {
         public HttpClient Client {get;private set;}=null!;
         public GoogleBackchannel Backchannel {get;}=new();
         public CookieClock CookieClock {get;}=new();
-        public static async Task<Harness> Start(string? owner,bool checkTls=true) {
+        public static async Task<Harness> Start(string? owner,bool checkTls=true,bool enableRefresh=true) {
             var h=new Harness();System.IO.Directory.CreateDirectory(h.Directory);
             var clientFile=Path.Combine(h.Directory,"client.json");
             File.WriteAllText(clientFile,JsonSerializer.Serialize(new {web=new {client_id="proof-client",client_secret="test-only-secret",redirect_uris=new[]{"https://localhost:7443/signin-google"}}}));
@@ -160,6 +160,7 @@ internal static class PhaseThreeProof {
             if(!OperatingSystem.IsWindows()) {File.SetUnixFileMode(certificatePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);File.SetUnixFileMode(keyPath,UnixFileMode.UserRead|UnixFileMode.UserWrite);}
             h.App=ServerHost.Build([],b=> {
                 b.WebHost.UseTestServer();b.Logging.ClearProviders();
+                if(!enableRefresh)b.Services.AddSingleton<IRefreshIssuanceGate,ClosedRefreshGate>();
                 var config=new Dictionary<string,string?>{["Security:Google:ClientFile"]=clientFile,["Storage:StateDirectory"]=Path.Combine(h.Directory,"state")};
                 if(owner is not null) {config["Security:Administrator:PrincipalName"]="Proof owner";config["Security:Administrator:Issuer"]=GoogleIdentity.Issuer;config["Security:Administrator:Subject"]=owner;}
                 if(owner is not null && checkTls) {

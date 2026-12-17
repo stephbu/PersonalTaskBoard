@@ -14,7 +14,7 @@ internal static class PhaseFourProof {
     static void Check(bool condition,string name) {if(!condition)throw new Exception("OAuth foundation: "+name);checks++;Console.WriteLine("PASS OAuth "+name);}
     static MutationData Data(CommandResult result)=>JsonSerializer.Deserialize<MutationData>(result.Payload!)!;
     public static async Task RunAsync() {
-        Rules();await CredentialsAndCurrentAccess();await ExpiryAndGeneration();await DelegationAndCode();await RefreshCandidate();await HttpAndMcp();
+        Rules();await CredentialsAndCurrentAccess();await ExpiryAndGeneration();await DelegationAndCode();await RefreshCandidate();await HttpAndMcp(false);await HttpAndMcp(true);
         Console.WriteLine($"Phase 4 foundation checks: {checks}");
     }
     static void Rules() {
@@ -165,6 +165,12 @@ internal static class PhaseFourProof {
         var (board,_)=await f.Board();await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,board.Id,BoardRole.Contributor,null));
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var request=new AuthorizationRequest("refresh-probe","http://127.0.0.1:7444/callback","https://localhost:7443/mcp/v2","kanban.read kanban.write","code",pkce,"S256","refresh-state");
+        var closedDelegation=new OAuthDelegation(f.Store.Transactions,new ClosedRefreshGate());
+        var prior=await closedDelegation.BeginAsync(request);var priorView=await closedDelegation.InspectAsync(f.Owner,prior.Continuation!);
+        Check(priorView.Pending is {RefreshAllowed:false},"short-lived consent records that renewable access was not shown");
+        var priorApproval=await delegation.ApproveAsync(f.Owner,prior.Continuation!,[new(board.Id,BoardRole.Contributor)],true,priorView.Review!);
+        var priorExchange=await delegation.ExchangeAsync("refresh-probe",null,priorApproval.Code!,request.RedirectUri,request.Resource,verifier);
+        Check(priorExchange.Issued is {RefreshToken:null},"enabling refresh after review cannot upgrade an earlier short-lived consent");
         async Task<IssuedAccessToken> Connection() {
             var start=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
             var approved=await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
@@ -205,11 +211,11 @@ internal static class PhaseFourProof {
         Check((await Rotate(old.RefreshToken!)).Error=="invalid_grant","restore generation invalidates refresh authority");
     }
     internal sealed class ProbeRefreshGate:IRefreshIssuanceGate {public bool Enabled=>true;}
-    static async Task HttpAndMcp() {
-        await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false);
+    static async Task HttpAndMcp(bool refreshEnabled) {
+        await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false,enableRefresh:refreshEnabled);
         var owner=new PhaseThreeProof.Browser(host);await owner.Login("owner");
         var metadata=await (await host.Client.GetAsync("/.well-known/oauth-authorization-server")).Content.ReadFromJsonAsync<JsonElement>();
-        Check(metadata.GetProperty("grant_types_supported").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(new[]{"authorization_code","client_credentials"}),"metadata advertises completed grant only, without gated refresh");
+        Check(metadata.GetProperty("grant_types_supported").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(refreshEnabled?new[]{"authorization_code","client_credentials","refresh_token"}:new[]{"authorization_code","client_credentials"}),"metadata reflects the production or explicitly closed refresh profile");
         var challenge=await host.Client.PostAsJsonAsync("/mcp/v2",new {jsonrpc="2.0",id=1,method="tools/list"});
         Check(challenge.StatusCode==HttpStatusCode.Unauthorized && challenge.Headers.WwwAuthenticate.ToString().Contains("oauth-protected-resource/mcp",StringComparison.Ordinal),"MCP gives a resource Bearer challenge without HTML redirect");
         Check((await owner.Post("/mcp/v2",new {jsonrpc="2.0",id=2,method="tools/list"})).StatusCode==HttpStatusCode.Unauthorized,"human Google cookie cannot authenticate the bot-only MCP endpoint");
@@ -239,7 +245,16 @@ internal static class PhaseFourProof {
         var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","public-bundle"},{"code",callbackQuery["code"].ToString()},
             {"redirect_uri","http://127.0.0.1:7444/callback"},{"resource","https://localhost:7443/mcp/v2"},{"code_verifier",verifier}}));
         var delegatedAccess=await exchange.Content.ReadFromJsonAsync<JsonElement>();
-        Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && !delegatedAccess.TryGetProperty("refresh_token",out _),"public code exchange issues only the supported short-lived opaque token");
+        Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && delegatedAccess.TryGetProperty("refresh_token",out _)==refreshEnabled,"public code exchange respects renewable consent and the active issuance profile");
+        if(refreshEnabled) {
+            Check(consentHtml.Contains("inactive for 30 days",StringComparison.Ordinal),"production consent discloses the renewable idle window");
+            var originalRefresh=delegatedAccess.GetProperty("refresh_token").GetString()!;
+            async Task<HttpResponseMessage> Rotate(string value)=>await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","refresh_token"},{"client_id","public-bundle"},{"refresh_token",value},{"resource",OAuthRules.Resource}}));
+            var rotated=await Rotate(originalRefresh);var replacement=await rotated.Content.ReadFromJsonAsync<JsonElement>();
+            Check(rotated.StatusCode==HttpStatusCode.OK && replacement.GetProperty("refresh_token").GetString()!=originalRefresh && replacement.GetProperty("expires_in").GetInt32()==3600,"production HTTP refresh rotates and preserves the default one-hour access lifetime");
+            Check((await Rotate(originalRefresh)).StatusCode==HttpStatusCode.BadRequest,"production HTTP spent refresh is rejected");
+            Check((await Rotate(replacement.GetProperty("refresh_token").GetString()!)).StatusCode==HttpStatusCode.BadRequest,"production HTTP replay revokes the affected replacement family");
+        }
         var stranger=new PhaseThreeProof.Browser(host);await stranger.Login("non-admin");
         Check((await stranger.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"forbidden"))).Outcome==Outcome.PermissionDenied,"non-Admin Google human cannot provision an agent");
         Check((await stranger.Get("/setup/agent")).StatusCode==HttpStatusCode.Forbidden,"operator enrollment form requires current human Admin authority");
@@ -253,7 +268,7 @@ internal static class PhaseFourProof {
         var body=await response.Content.ReadFromJsonAsync<JsonElement>();var access=body.GetProperty("access_token").GetString()!;
         Check(response.StatusCode==HttpStatusCode.OK && response.Headers.CacheControl?.NoStore==true && body.GetProperty("expires_in").GetInt32()==3600,"form/basic token endpoint issues no-store opaque bearer response");
         var refresh=await Token("refresh_token");
-        Check(refresh.StatusCode==HttpStatusCode.BadRequest && (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()=="unsupported_grant_type","refresh stays disabled at the endpoint while G4 is open");
+        Check(refresh.StatusCode==HttpStatusCode.BadRequest && (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()==(refreshEnabled?"invalid_grant":"unsupported_grant_type"),"refresh endpoint respects profile and rejects missing refresh credentials");
         using var adminRequest=new HttpRequestMessage(HttpMethod.Get,"/api/v1/admin/oauth-clients/transport-client");adminRequest.Headers.Authorization=new("Bearer",access);
         Check((await host.Client.SendAsync(adminRequest)).StatusCode==HttpStatusCode.Unauthorized,"valid agent token cannot enter human Admin API");
         using var originRequest=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=3,method="tools/list"})};originRequest.Headers.Authorization=new("Bearer",access);originRequest.Headers.Add("Origin","https://evil.test");
@@ -292,6 +307,9 @@ internal static class PhaseFourProof {
         var card=created.GetProperty("data").GetProperty("card");
         Check(card.GetProperty("contentState").ValueKind==JsonValueKind.String && RevisionCodec.Decode(card.GetProperty("contentState").GetString()!) is not null,"MCP exposes usable opaque revision tokens");
         var claimed=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
+        var activity=await (await owner.Get("/api/v1/cards/"+card.GetProperty("id").GetString()+"/activity")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(activity.GetProperty("workerName").GetString()=="Quality-1" && activity.GetProperty("principalId").GetString()==principal,"human activity query shows the actual live worker and principal rather than routing tags");
+        Check((await stranger.Get("/api/v1/cards/"+card.GetProperty("id").GetString()+"/activity")).StatusCode==HttpStatusCode.NotFound,"card activity query conceals private claim ownership");
         Check(claimed.GetProperty("outcome").GetString()=="success","real HTTP MCP claims its permitted work");
         var claim=claimed.GetProperty("data").GetProperty("worker").GetProperty("claim").GetProperty("claim");
         var renewed=await Call("claim_renew",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"expectedLeaseRevision",claim.GetProperty("lease").GetString()}});

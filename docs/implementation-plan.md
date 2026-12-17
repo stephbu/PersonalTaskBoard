@@ -144,7 +144,7 @@ Implementation status (2026-12-16): Google OIDC, secure human sessions, explicit
 
 ## Phase 4 — Application-owned OAuth and Codex CLI MCP proof
 
-Status: in progress. [Implementation/evidence](phase-4-oauth-mcp.md) and [CLI setup](codex-cli-setup.md). Actual CLI G4 evidence is complete for the tested configuration; production refresh remains gated pending explicit enablement approval.
+Status: implemented and verified for Codex CLI 0.153.0 with the tested default local credential store/home. [Implementation/evidence](phase-4-oauth-mcp.md) and [CLI setup](codex-cli-setup.md). G4 proof and explicit operator approval are complete; production refresh uses strict affected-family replay revocation. Other clients/store configurations retain their separate acceptance gates.
 
 **Work**
 
@@ -167,7 +167,7 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 ## Phase 5 — Complete board API and touch UI
 
-Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen is implemented; full UI acceptance and remaining command/query contracts are pending.
+Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls are implemented; full UI acceptance and remaining command/query contracts are pending.
 
 **Work**
 

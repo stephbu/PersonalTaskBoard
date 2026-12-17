@@ -76,6 +76,8 @@ public sealed record OAuthTimingPolicy {
     }
 }
 public interface IRefreshIssuanceGate {bool Enabled {get;}}
+// G4 verified: strict one-time rotation, affected-family revocation and explicit reauthorization.
+public sealed class VerifiedRefreshGate:IRefreshIssuanceGate {public bool Enabled=>true;}
 public sealed class ClosedRefreshGate:IRefreshIssuanceGate {public bool Enabled=>false;}
 public sealed record RefreshFamily(string Id,Guid Generation,string ClientId,string GrantId,DateTimeOffset IdleExpiresAt,bool Revoked);
 public sealed record RefreshCredential(string Hash,string FamilyId,bool Consumed,string Scopes);

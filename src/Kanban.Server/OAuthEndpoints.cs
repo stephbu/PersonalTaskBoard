@@ -22,7 +22,7 @@ internal static class OAuthEndpoints {
         app.MapPost("/oauth/token",Token);
         app.MapPost("/oauth/revoke",Revoke);
         var refreshEnabled=app.Services.GetRequiredService<IRefreshIssuanceGate>().Enabled;
-        // Refresh remains gated; no offline scope or dynamic registration is advertised.
+        // Advertise only the active issuance profile; no offline scope or dynamic registration.
         app.MapGet("/.well-known/oauth-authorization-server",()=>Results.Json(new {
             issuer="https://localhost:7443",authorization_endpoint="https://localhost:7443/oauth/authorize",token_endpoint="https://localhost:7443/oauth/token",revocation_endpoint="https://localhost:7443/oauth/revoke",
             grant_types_supported=refreshEnabled?new[]{"authorization_code","client_credentials","refresh_token"}:new[]{"authorization_code","client_credentials"},response_types_supported=new[]{"code"},code_challenge_methods_supported=new[]{"S256"},
