@@ -30,18 +30,21 @@ bash src/Build/verify.sh
 bash src/Build/run-local-google.sh
 ```
 
-The key is unencrypted PEM inside a private ignored directory; do not copy it into an image. Trust changes may prompt through macOS Keychain. Never bypass a browser TLS warning. Open `https://localhost:7443/setup`, sign in with Google, and inspect the verified issuer and subject. Discovery grants no board access.
+The key is unencrypted PEM inside a private ignored directory; do not copy it into an image. Trust changes may prompt through macOS Keychain. Never bypass a browser TLS warning.
 
-To explicitly select that verified account as owner, stop the task host, bind the subject with an operator-chosen display label, and restart:
+Configure the administrator by User Principal (email); no subject lookup is required:
 
 ```sh
-python3 src/Build/prepare-local-google.py \
-  --owner-subject '<verified subject from setup>' --owner-name '<display label>'
+python3 src/Build/prepare-local-google.py --administrator-principal stephbu@gmail.com
 bash src/Build/run-local-google.sh
 ```
 
-The helper writes `data/local-settings.json` with mode 0600, refuses to replace an existing different owner binding, and fixes the issuer to canonical Google. It never infers ownership from whichever account signs in first. `Security__Administrator__PrincipalName`, `Security__Administrator__Issuer` and `Security__Administrator__Subject` environment overrides also map to these configuration fields; the label is not authority. Normal startup uses the same command and private files, with persistent database and security state under `data/runtime/{db,keys}`.
+Open `https://localhost:7443/setup` and sign in with that Google account. On fresh state, a completed, validated Google sign-in pins the configured principal to its canonical issuer/subject in private durable `keys/administrator-binding.json`. Restart once to activate the binding. Automatic enrollment requires a verified Gmail address or Google-hosted domain claim. A different first visitor cannot become Administrator. Existing pinned identities remain authoritative even if an email is later reassigned; missing pins on existing databases fail closed. Changing the configured email is not an owner-transfer mechanism.
+
+The helper writes ignored `data/local-settings.json` with mode 0600 and refuses to replace a different existing owner configuration. `Security__Administrator__UserPrincipal` is the equivalent environment setting. Explicit issuer/subject configuration remains available for operator-managed identities, using the legacy `--owner-subject` and `--owner-name` options. Normal startup preserves database and security state under `data/runtime/{db,keys}`.
+
+For the persistent Apple Containers demo, use [Local demo](local-demo.md).
 
 Reload `/setup`; the existing secure cookie should survive restart. Submit the initial-board form. Repeating setup opens the same named board. Sign in with a second Google account and verify its `/api/v1/boards` response is empty and direct private-column reads return 404. The private operator configuration, downloaded registration, database, certificate and key material must remain excluded from Git and the source-only container context.
 
-The committed [Phase 3 evidence](phase-3-human-auth.md) distinguishes deterministic TestServer proofs, Linux container proofs and actual Google/browser evidence. Public origins, WSL2, Compose and authenticated container deployment remain later deployment work.
+The committed [Phase 3 evidence](phase-3-human-auth.md) distinguishes deterministic TestServer proofs, Linux container proofs and actual Google/browser evidence. Public origins, WSL2 and Compose remain later deployment work.

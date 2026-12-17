@@ -11,3 +11,5 @@ The important draft-to-implementation correction is the required `sessionHandle`
 The schema in `mcp.json` is exported from an authenticated official SDK client/server integration proof, not independently hand-maintained. Regenerate deliberately with `PTB_TOOL_SCHEMA_EXPORT` pointing at that file during the focused OAuth proof, then update the embedded digest in `ContractManifest.cs`. The contract checker verifies the route, bot-only allowlist, explicit worker handles, finish predicates and digest. Freeze the final published baseline only after the real client milestone closes.
 
 Use the explicit new resource/endpoint in client registration and configuration. Existing drafts are reference artifacts, not evidence that a v1 service or client migration has already been deployed.
+
+Additive Phase 5 query: `cards_search` shares the authorized board-search service with HTTP. Optional text accepts the bounded tag:/state:/assignedto: prefix grammar; existing tools and required arguments are unchanged. The SDK-exported schema and embedded digest were regenerated.

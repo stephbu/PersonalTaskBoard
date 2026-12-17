@@ -305,6 +305,11 @@ internal static class PhaseFourProof {
         var created=await Call("card_create",create);var repeated=await Call("card_create",create);
         Check(created.GetProperty("outcome").GetString()=="success" && repeated.GetProperty("replayed").GetBoolean(),"real HTTP worker mutation replays once through opaque token binding");
         var card=created.GetProperty("data").GetProperty("card");
+        var searched=await Call("cards_search",new(){{"boardId",board.Board!.Id},{"text","MCP transport"}});
+        Check(searched.GetProperty("cards").GetArrayLength()==1,"MCP search uses shared whole-board filtering");
+        var httpSearch=await owner.Get("/api/v1/boards/"+board.Board.Id+"/search?q=MCP%20transport");
+        Check(httpSearch.StatusCode==HttpStatusCode.OK && (await httpSearch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cards").GetArrayLength()==1,"human HTTP search uses the same query service");
+        Check((await stranger.Get("/api/v1/boards/"+board.Board.Id+"/search?q=transport")).StatusCode==HttpStatusCode.NotFound,"HTTP search conceals private boards");
         Check(card.GetProperty("contentState").ValueKind==JsonValueKind.String && RevisionCodec.Decode(card.GetProperty("contentState").GetString()!) is not null,"MCP exposes usable opaque revision tokens");
         var claimed=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
         var activity=await (await owner.Get("/api/v1/cards/"+card.GetProperty("id").GetString()+"/activity")).Content.ReadFromJsonAsync<JsonElement>();

@@ -1,9 +1,12 @@
 using Kanban.Application;
 using System.Security.Cryptography;
+if (args is ["--sqlite-proof"]) { await PhaseOneProof.RunAsync(); return; }
 if (args is ["--sqlite-restart-proof", ..]) { PhaseOneProof.CheckRestartProcess(args); return; }
 if (args is ["--worker-replay-proof", ..]) { PhaseTwoProof.CheckRestartProcess(args); return; }
 if (args is ["--human-auth-proof"]) { await PhaseThreeProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(25)); return; }
 if (args is ["--oauth-proof"]) { await PhaseFourProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(60)); return; }
+if (args is ["--administrator-proof"]) { await AdministratorPrincipalProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(30)); return; }
+if (args is ["--search-proof"]) { await PhaseFiveSearchProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(30)); return; }
 if (args is ["--cli-refresh-probe"]) { await CliRefreshProbe.RunAsync(); return; }
 var clock = new Clock();
 var keys = new Dictionary<string,byte[]> { ["one"]=RandomNumberGenerator.GetBytes(32) };
@@ -29,4 +32,6 @@ await PhaseOneProof.RunAsync();
 await PhaseTwoProof.RunAsync();
 await PhaseThreeProof.RunAsync();
 await PhaseFourProof.RunAsync();
+await PhaseFiveSearchProof.RunAsync();
+await AdministratorPrincipalProof.RunAsync();
 sealed class Clock : TimeProvider { public DateTimeOffset Utc=DateTimeOffset.Parse("2026-12-15T12:00:00Z"); public override DateTimeOffset GetUtcNow()=>Utc; }

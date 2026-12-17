@@ -145,7 +145,7 @@ internal static class PhaseThreeProof {
         public HttpClient Client {get;private set;}=null!;
         public GoogleBackchannel Backchannel {get;}=new();
         public CookieClock CookieClock {get;}=new();
-        public static async Task<Harness> Start(string? owner,bool checkTls=true,bool enableRefresh=true) {
+        public static async Task<Harness> Start(string? owner,bool checkTls=true,bool enableRefresh=true,string? administratorPrincipal=null,string? pinnedSubject=null) {
             var h=new Harness();System.IO.Directory.CreateDirectory(h.Directory);
             var clientFile=Path.Combine(h.Directory,"client.json");
             File.WriteAllText(clientFile,JsonSerializer.Serialize(new {web=new {client_id="proof-client",client_secret="test-only-secret",redirect_uris=new[]{"https://localhost:7443/signin-google"}}}));
@@ -158,10 +158,12 @@ internal static class PhaseThreeProof {
                 File.WriteAllText(certificatePath,certificate.ExportCertificatePem());File.WriteAllText(keyPath,rsa.ExportPkcs8PrivateKeyPem());
             }
             if(!OperatingSystem.IsWindows()) {File.SetUnixFileMode(certificatePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);File.SetUnixFileMode(keyPath,UnixFileMode.UserRead|UnixFileMode.UserWrite);}
+            if(pinnedSubject is not null){var keys=Path.Combine(h.Directory,"state","keys");System.IO.Directory.CreateDirectory(keys);if(!OperatingSystem.IsWindows()){File.SetUnixFileMode(Path.Combine(h.Directory,"state"),UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);File.SetUnixFileMode(keys,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);}var pin=Path.Combine(keys,"administrator-binding.json");File.WriteAllText(pin,JsonSerializer.Serialize(new{UserPrincipal=administratorPrincipal,Issuer=GoogleIdentity.Issuer,Subject=pinnedSubject}));if(!OperatingSystem.IsWindows())File.SetUnixFileMode(pin,UnixFileMode.UserRead|UnixFileMode.UserWrite);}
             h.App=ServerHost.Build([],b=> {
                 b.WebHost.UseTestServer();b.Logging.ClearProviders();
                 if(!enableRefresh)b.Services.AddSingleton<IRefreshIssuanceGate,ClosedRefreshGate>();
                 var config=new Dictionary<string,string?>{["Security:Google:ClientFile"]=clientFile,["Storage:StateDirectory"]=Path.Combine(h.Directory,"state")};
+                if(administratorPrincipal is not null)config["Security:Administrator:UserPrincipal"]=administratorPrincipal;
                 if(owner is not null) {config["Security:Administrator:PrincipalName"]="Proof owner";config["Security:Administrator:Issuer"]=GoogleIdentity.Issuer;config["Security:Administrator:Subject"]=owner;}
                 if(owner is not null && checkTls) {
                     var rejected=false;
@@ -246,6 +248,7 @@ internal static class PhaseThreeProof {
         public RsaSecurityKey Key {get;}
         public string Subject="owner",Issuer=GoogleIdentity.Issuer,Audience="proof-client",Nonce="";
         public bool SawPkce,ExpiredToken,BadSignature;
+        public string Email="test@example.test";public bool EmailVerified=true;public string? HostedDomain="example.test";
         public GoogleBackchannel()=>Key=new(rsa){KeyId="test-only"};
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct) {
             if(request.RequestUri!.AbsoluteUri!="https://oauth2.googleapis.com/token")throw new InvalidOperationException("Unexpected backchannel request");
@@ -255,11 +258,12 @@ internal static class PhaseThreeProof {
             using var untrusted=BadSignature?RSA.Create(2048):null;
             var token=new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor {
                 Issuer=Issuer,Audience=Audience,IssuedAt=now,NotBefore=now.AddSeconds(-1),Expires=now.AddMinutes(5),
-                Claims=new Dictionary<string,object>{{"sub",Subject},{"nonce",Nonce},{"email","test@example.test"},{"email_verified",true}},
+                Claims=TokenClaims(),
                 SigningCredentials=new SigningCredentials(untrusted is null?Key:new RsaSecurityKey(untrusted){KeyId="untrusted"},SecurityAlgorithms.RsaSha256)
             });
             return new(HttpStatusCode.OK){Content=JsonContent.Create(new {access_token="test-access-token",token_type="Bearer",expires_in=300,id_token=token})};
         }
+        Dictionary<string,object> TokenClaims(){var claims=new Dictionary<string,object>{{"sub",Subject},{"nonce",Nonce},{"email",Email},{"email_verified",EmailVerified}};if(HostedDomain is not null)claims["hd"]=HostedDomain;return claims;}
         protected override void Dispose(bool disposing) {if(disposing)rsa.Dispose();base.Dispose(disposing);}
     }
 }

@@ -62,3 +62,7 @@ Provide a WSL2-compatible Compose setup using the same logical paths and persist
 Verify non-root permissions, restart persistence, SQLite sidecar handling, secret exclusion, challenge serving/bootstrap, certificate replacement visibility, reload/restart behavior, helper failure isolation, and cloud-volume filesystem compatibility. Prevent concurrent helpers from corrupting issuance/account state.
 
 Choose the ACME helper and challenge method, certificate format, volume names/ownership, certificate activation mechanism, and cloud mounting service during deployment design. No container or certificate automation has been implemented by this document.
+
+## User Principal and local demo follow-up
+
+Administrator configuration now accepts `Security.Administrator.UserPrincipal`. Completed validated Google enrollment durably pins issuer/subject in private `keys/administrator-binding.json`; preserve this file across recreation and exclude it from portable exports. Existing state without its required pin fails closed. See [Google setup](google-local-setup.md) and [persistent Apple demo instructions](local-demo.md).

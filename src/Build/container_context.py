@@ -45,6 +45,12 @@ def prepare_context(root, destination):
             continue
         copy(source, source.relative_to(root))
 
+    # These are allowlisted public build inputs, never operational secrets.
+    # Do not let an operator's private umask make published static assets root-only.
+    destination.chmod(0o755)
+    for staged in destination.rglob('*'):
+        staged.chmod(0o755 if staged.is_dir() else 0o644)
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)

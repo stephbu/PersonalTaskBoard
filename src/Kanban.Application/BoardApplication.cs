@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json;
 namespace Kanban.Application;
 
-public sealed class BoardApplication(IBoardStore store, MutationPipeline pipeline) {
+public sealed class BoardApplication(IBoardStore store, MutationPipeline pipeline,DoneVisibilityPolicy? visibility=null) {
+    readonly DoneVisibilityPolicy hiding=Checked(visibility??new());
+    static DoneVisibilityPolicy Checked(DoneVisibilityPolicy value){value.Validate();return value;}
     public async Task<CommandResult> ExecuteAsync(IAuthenticatedActor actor, BoardMutation request, CancellationToken ct = default) {
         try {
             var mutation = Normalize(request);
@@ -193,22 +195,28 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var column = tx.ReadColumn(id);
         return column is not null && tx.CanAccess(actor, new(column.BoardId, id), BoardRole.Reader) ? column : null;
     }, ct);
-    public Task<CardPage> ListCardsAsync(IAuthenticatedActor actor, string columnId, int limit = 50, string? cursor = null, CancellationToken ct = default) => store.TransactAsync(tx => {
+    public Task<CardPage> ListCardsAsync(IAuthenticatedActor actor, string columnId, int limit = 50, string? cursor = null, CancellationToken ct = default,bool includeHidden=false) => store.TransactAsync(tx => {
         var column = tx.ReadColumn(columnId);
         if (column is null || !tx.CanAccess(actor, new(column.BoardId, columnId), BoardRole.Reader)) return new CardPage(Outcome.PermissionDenied, [], null, null);
         if (limit is < 1 or > 200) return new CardPage(Outcome.InvalidInput, [], null, column.Order);
+        var inactivity=column.Kind=="Done"?hiding.InactivityMilliseconds(column.BoardId):null;
+        var hiddenCount=inactivity is {} period?tx.CountInactiveCards(columnId,tx.Now.ToUnixTimeMilliseconds()-period):0;
+        var hideAfter=includeHidden?null:inactivity;
+        var visibleAfter=hideAfter is {} duration?tx.Now.ToUnixTimeMilliseconds()-duration:(long?)null;
+        var visibilityStamp=hideAfter is null?(long?)null:tx.SearchStamp(column.BoardId);
+        var deadline=tx.SearchVisibilityDeadline(column.BoardId,[columnId],hideAfter);
         PageCursor? position = null;
         if (cursor is not null) {
             try { position = JsonSerializer.Deserialize<PageCursor>(Convert.FromBase64String(cursor)); }
             catch (Exception e) when (e is JsonException or FormatException) { return new CardPage(Outcome.InvalidInput, [], null, column.Order); }
-            if (position is null || position.ColumnId != columnId || position.Order != column.Order) return new CardPage(Outcome.StalePrecondition, [], null, column.Order);
+            if (position is null || position.ColumnId != columnId || position.Order != column.Order || position.HideAfter!=hideAfter || position.VisibilityStamp!=visibilityStamp || position.Deadline is {} expires&&expires<=tx.Now.ToUnixTimeMilliseconds()) return new CardPage(Outcome.StalePrecondition, [], null, column.Order);
         }
-        var rows = tx.ListCards(columnId, position?.Rank ?? long.MinValue, position?.Id ?? "", limit + 1);
+        var rows = tx.ListCards(columnId, position?.Rank ?? long.MinValue, position?.Id ?? "", limit + 1,visibleAfter);
         var taken = rows.Take(limit).ToArray();
-        var next = rows.Count > limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(columnId, column.Order, taken[^1].Rank, taken[^1].Card.Id))) : null;
-        return new CardPage(Outcome.Success, taken.Select(c => c.Card).ToArray(), next, column.Order);
+        var next = rows.Count > limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(columnId, column.Order, taken[^1].Rank, taken[^1].Card.Id,hideAfter,visibilityStamp,deadline))) : null;
+        return new CardPage(Outcome.Success, taken.Select(c => c.Card).ToArray(), next, column.Order,hiddenCount);
     }, ct);
     public Task<HistoryEntry[]> HistoryAsync(IAuthenticatedActor actor, string boardId, long beforeOrdinal = long.MaxValue, int limit = 50, CancellationToken ct = default) => store.TransactAsync(tx =>
         limit is >= 1 and <= 200 && tx.CanAccess(actor, new(boardId), BoardRole.Reader) ? tx.ReadHistory(actor, boardId, beforeOrdinal, limit).ToArray() : [], ct);
-    sealed record PageCursor(string ColumnId, Revision Order, long Rank, string Id);
+    sealed record PageCursor(string ColumnId, Revision Order, long Rank, string Id,long? HideAfter=null,long? VisibilityStamp=null,long? Deadline=null);
 }

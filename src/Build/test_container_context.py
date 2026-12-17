@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Security regressions for source allowlisting before the engine receives files."""
 import pathlib
+import os
 import tempfile
 import unittest
 from container_context import PROJECTS, prepare_context
@@ -44,6 +45,17 @@ class ContextTests(unittest.TestCase):
         (self.root / 'src/Kanban.Server/linked.cs').symlink_to(target)
         with self.assertRaisesRegex(ValueError, 'symlink'):
             prepare_context(self.root, self.output)
+    def test_private_umask_does_not_make_public_assets_unreadable(self):
+        asset = self.root / 'src/Kanban.Server/wwwroot/index.html'
+        asset.chmod(0o600)
+        previous = os.umask(0o077)
+        try:
+            prepare_context(self.root, self.output)
+        finally:
+            os.umask(previous)
+        self.assertEqual(asset.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.output / 'src/Kanban.Server/wwwroot/index.html').stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.output / 'src/Kanban.Server/wwwroot').stat().st_mode & 0o777, 0o755)
     def test_asset_symlink_rejected(self):
         target = self.write('outside.txt', 'NONSECRET LINK TARGET')
         (self.root / 'src/Kanban.Server/wwwroot/link.js').symlink_to(target)

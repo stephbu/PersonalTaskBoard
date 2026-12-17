@@ -236,10 +236,78 @@
               "null"
             ],
             "default": null
+          },
+          "includeHidden": {
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
           "columnId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "cards_search",
+      "description": "Search the complete permitted board by literal case-insensitive card text, tags or column name. Prefixes tag:, state: and assignedto: intersect; quote values with spaces. Assignment is live claim ownership. Inactive Done requires includeDone or an explicit state: value. Reconcile a stale cursor after board changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "default": ""
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "columnIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "includeDone": {
+            "type": "boolean",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "boardId"
         ]
       },
       "outputSchema": true,

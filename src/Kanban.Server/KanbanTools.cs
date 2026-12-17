@@ -8,7 +8,7 @@ namespace Kanban.Server;
 
 // Explicit allowlist: no human administration, recovery, protected override or settings tools.
 [McpServerToolType]
-public sealed class KanbanTools(WorkerApplication workers,BoardApplication boards,IHttpContextAccessor contexts,IRefreshIssuanceGate refreshGate) {
+public sealed class KanbanTools(WorkerApplication workers,BoardApplication boards,BoardSearch search,IHttpContextAccessor contexts,IRefreshIssuanceGate refreshGate) {
     BearerActor Actor=>BearerActor.From(contexts.HttpContext??throw new UnauthorizedAccessException());
     static readonly JsonSerializerOptions WireOptions=CreateOptions();
     static JsonSerializerOptions CreateOptions() {var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);options.Converters.Add(new OpaqueRevisionConverter());return options;}
@@ -38,14 +38,18 @@ public sealed class KanbanTools(WorkerApplication workers,BoardApplication board
         var page=await boards.ListBoardsAsync(Actor,limit,cursor,cancellationToken);
         return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Boards,page.NextCursor});
     }
+    [McpServerTool(Name="cards_search",ReadOnly=true,UseStructuredContent=true),Description("Search the complete permitted board by literal case-insensitive card text, tags or column name. Prefixes tag:, state: and assignedto: intersect; quote values with spaces. Assignment is live claim ownership. Inactive Done requires includeDone or an explicit state: value. Reconcile a stale cursor after board changes.")]
+    public async Task<JsonElement> CardsSearch(string boardId,string text="",string[]? tags=null,string[]? columnIds=null,bool includeDone=false,int limit=50,string? cursor=null,CancellationToken cancellationToken=default) {
+        var page=await search.ReadAsync(Actor,boardId,new(text,tags,columnIds,includeDone),limit,cursor,cancellationToken);return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Cards,page.NextCursor});
+    }
     [McpServerTool(Name="columns_list",ReadOnly=true,UseStructuredContent=true),Description("Discover only currently permitted columns of a board, including their IDs, kinds and opaque revisions.")]
     public async Task<JsonElement> ColumnsList(string boardId,CancellationToken cancellationToken=default)=>Json(new{columns=await boards.ListColumnsAsync(Actor,boardId,cancellationToken)});
     [McpServerTool(Name="column_read",ReadOnly=true,UseStructuredContent=true),Description("Read a permitted column and its current opaque order revision.")]
     public async Task<JsonElement> ColumnRead(string columnId,CancellationToken cancellationToken=default)=>Json(new{column=await boards.ReadColumnAsync(Actor,columnId,cancellationToken)});
     [McpServerTool(Name="cards_list",ReadOnly=true,UseStructuredContent=true),Description("Read a bounded priority-ordered page from a permitted column; reconcile a stale order cursor.")]
-    public async Task<JsonElement> CardsList(string columnId,int limit=50,string? cursor=null,CancellationToken cancellationToken=default) {
-        var page=await boards.ListCardsAsync(Actor,columnId,limit,cursor,cancellationToken);
-        return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Cards,page.NextCursor,page.OrderRevision});
+    public async Task<JsonElement> CardsList(string columnId,int limit=50,string? cursor=null,bool includeHidden=false,CancellationToken cancellationToken=default) {
+        var page=await boards.ListCardsAsync(Actor,columnId,limit,cursor,cancellationToken,includeHidden);
+        return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Cards,page.NextCursor,page.OrderRevision,page.HiddenCount});
     }
     [McpServerTool(Name="card_read",ReadOnly=true,UseStructuredContent=true),Description("Read a currently permitted live card and its opaque revision domains.")]
     public async Task<JsonElement> CardRead(string cardId,CancellationToken cancellationToken=default)=>Json(new{card=await boards.ReadCardAsync(Actor,cardId,ct:cancellationToken)});

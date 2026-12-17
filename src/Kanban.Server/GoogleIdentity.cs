@@ -10,6 +10,7 @@ namespace Kanban.Server;
 public static class GoogleIdentity {
     public const string Issuer="https://accounts.google.com";
     internal const string SourceClaim="kanban:source", IssuerClaim="kanban:issuer", SubjectClaim="kanban:subject", SessionClaim="kanban:session";
+    internal const string AuthoritativeEmailClaim="kanban:google-email-authoritative";
     public static bool ValidSubject(string? subject)=>subject is {Length:>0 and <=255} && !subject.Any(char.IsControl);
     public static string PrincipalId(string issuer,string subject)=>"google:"+Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[]{issuer,subject})));
     internal static ClaimsPrincipal FromValidatedToken(ClaimsPrincipal token) {
@@ -19,7 +20,13 @@ public static class GoogleIdentity {
         var claims=new List<Claim>{new(SourceClaim,"google-oidc"),new(IssuerClaim,Issuer),new(SubjectClaim,subject!),
             new(ClaimTypes.NameIdentifier,PrincipalId(Issuer,subject!)),new(SessionClaim,Convert.ToHexString(RandomNumberGenerator.GetBytes(32)))};
         if(token.FindFirst("email_verified")?.Value is "true" or "True" && token.FindFirst("email")?.Value is {Length:>0 and <=320} email)
+        {
             claims.Add(new(ClaimTypes.Name,email));
+            // Google is authoritative for Gmail and managed Google-hosted accounts, not
+            // every third-party email that was verified at some point in the past.
+            if(email.EndsWith("@gmail.com",StringComparison.OrdinalIgnoreCase) || token.FindFirst("hd")?.Value is {Length:>0 and <=253} domain && !domain.Any(char.IsControl))
+                claims.Add(new(AuthoritativeEmailClaim,"true"));
+        }
         return new(new ClaimsIdentity(claims,CookieAuthenticationDefaults.AuthenticationScheme));
     }
     internal static HumanActor? Actor(ClaimsPrincipal principal) {

@@ -59,3 +59,7 @@ The current empty-database schema is version 2. Existing schema-1 databases are 
 ## Phase 3 human authentication
 
 See [Google local setup](google-local-setup.md) for the private registration/configuration, trusted certificate, identity discovery and explicit owner binding. The full verification runner now includes the actual first-party OIDC/cookie handler with a test backchannel and real SQLite; it runs on both macOS and Apple Containers Linux ARM64. [Phase 3 evidence](phase-3-human-auth.md) records counts, image digest, real Google results and the completed live second-account privacy check. These deterministic proofs do not replace the real account gate. The unconfigured HTTP container smoke now expects private API rejection (400), readiness 503 and MCP 404.
+
+## User Principal and local demo follow-up
+
+Administrator configuration now accepts `Security.Administrator.UserPrincipal`. Completed validated Google enrollment durably pins issuer/subject in private `keys/administrator-binding.json`; preserve this file across recreation and exclude it from portable exports. Existing state without its required pin fails closed. See [Google setup](google-local-setup.md) and [persistent Apple demo instructions](local-demo.md).

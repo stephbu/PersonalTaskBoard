@@ -36,7 +36,8 @@ public static class ServerHost {
             o.HeaderName="X-CSRF-TOKEN";o.Cookie.Name="__Host-Kanban-CSRF";
             o.Cookie.HttpOnly=true;o.Cookie.SecurePolicy=CookieSecurePolicy.Always;o.Cookie.SameSite=SameSiteMode.Strict;o.Cookie.Path="/";
         });
-        builder.Services.AddSingleton<MutationPipeline>();builder.Services.AddSingleton<BoardApplication>();
+        var visibility=builder.Configuration.GetSection("Visibility").Get<DoneVisibilityPolicy>()??new();visibility.Validate();builder.Services.AddSingleton(visibility);
+        builder.Services.AddSingleton<MutationPipeline>();builder.Services.AddSingleton<BoardApplication>();builder.Services.AddSingleton<BoardSearch>();
         var oauthTiming=new OAuthTimingPolicy {AccessLifetime=TimeSpan.FromMinutes(builder.Configuration.GetValue("OAuth:AccessLifetimeMinutes",60)),RefreshIdle=TimeSpan.FromDays(builder.Configuration.GetValue("OAuth:RefreshIdleDays",30))};
         oauthTiming.Validate();builder.Services.TryAddSingleton(oauthTiming);
         builder.Services.TryAddSingleton<IRefreshIssuanceGate,VerifiedRefreshGate>();
@@ -82,6 +83,11 @@ public static class ServerHost {
                 };
                 o.Events.OnTokenValidated=c=> {
                     try {c.Principal=GoogleIdentity.FromValidatedToken(c.Principal!);} catch(InvalidOperationException) {c.Fail("Invalid Google identity");}
+                    return Task.CompletedTask;
+                };
+                o.Events.OnTicketReceived=c=> {
+                    // Full remote authentication, including nonce/correlation, must succeed first.
+                    try {AdministratorBootstrap.TryPin(settings,c.Principal!);}catch(InvalidOperationException){c.HandleResponse();c.Response.StatusCode=401;return c.Response.WriteAsync("Google sign-in could not activate the Administrator binding.");}
                     return Task.CompletedTask;
                 };
                 o.Events.OnRemoteFailure=c=>{c.HandleResponse();c.Response.StatusCode=401;return c.Response.WriteAsync("Google sign-in failed. Start a new sign-in.");};
@@ -162,7 +168,14 @@ public static class ServerHost {
             var identity=HtmlEncoder.Default.Encode(c.User.FindFirst(GoogleIdentity.SubjectClaim)!.Value);
             var label=HtmlEncoder.Default.Encode(c.User.Identity?.Name??"Google user");
             var body=$"<!doctype html><html><title>PersonalTaskBoard setup</title><h1>Verified Google identity</h1><p>{label}</p><p>Issuer: {GoogleIdentity.Issuer}</p><p>Subject: <code>{identity}</code></p>";
-            if(settings.Owner is null) body+="<p>No owner is configured. Sign-in grants no board access. Bind this verified issuer and subject in the private operator configuration, then restart.</p>";
+            if(settings.AdministratorPrincipal is not null)body=$"<!doctype html><html><title>PersonalTaskBoard setup</title><h1>Verified Google identity</h1><p>{label}</p>";
+            if(settings.Owner is null && settings.AdministratorPrincipal is not null) {
+                var selected=c.User.Identity?.Name?.Equals(settings.AdministratorPrincipal,StringComparison.OrdinalIgnoreCase)==true;
+                body+=selected && c.User.FindFirst(GoogleIdentity.AuthoritativeEmailClaim)?.Value=="true"?"<p>Your configured Administrator principal is verified. Restart the application to activate the durable binding, then sign in again.</p>":
+                    selected?"<p>Google cannot automatically prove current ownership of this third-party email. Use a Gmail or Google-hosted account, or an operator-approved identity binding.</p>":
+                    "<p>This sign-in does not grant board access. Sign in with the configured Administrator principal to complete setup.</p>";
+            }
+            else if(settings.Owner is null) body+="<p>No owner is configured. Sign-in grants no board access. Bind this verified issuer and subject in the private operator configuration, then restart.</p>";
             else if(actor.PrincipalId!=settings.Owner.PrincipalId) body+="<p>This identity is not the configured owner. No board access is granted by sign-in.</p>";
             else {
                 var envelope=await c.RequestServices.GetRequiredService<MutationPipeline>().IssueAsync(actor,TimeSpan.FromHours(24),c.RequestAborted);

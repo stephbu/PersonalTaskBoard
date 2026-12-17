@@ -16,7 +16,7 @@ public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, 
     string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
 public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor);
-public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision);
+public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision,long HiddenCount=0);
 public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName = null, Guid? SessionInstanceId = null);
 public sealed class StorageContentionException : Exception;
 public sealed class ServerClockException : Exception;
@@ -43,7 +43,12 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     CardInfo? ReadCard(string id);
     GrantInfo? ReadGrant(string principalId, string boardId);
     IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor, string afterId, int take);
-    IReadOnlyList<CardInfo> ListCards(string columnId, long afterRank, string afterId, int take);
+    IReadOnlyList<CardInfo> ListCards(string columnId, long afterRank, string afterId, int take,long? visibleAfter=null);
+    long CountInactiveCards(string columnId,long visibleAfter);
+    long? SearchVisibilityDeadline(string boardId,string[] columns,long? hideAfter);
+    long? SearchDeadline(string boardId,string[] columns);
+    long SearchStamp(string boardId);
+    IReadOnlyList<SearchCardInfo> SearchCards(string boardId,string text,string[] tags,string[] assignedTo,string[] columns,long? visibleAfter,int afterColumn,long afterRank,string afterId,int take);
     Claim? ReadLiveClaim(string cardId);
     bool IsOriginalSessionActive(WorkerBinding worker);
     BoardInfo CreateBoard(string name);

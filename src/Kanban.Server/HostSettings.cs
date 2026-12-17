@@ -8,7 +8,7 @@ public sealed record OwnerBinding(string PrincipalName, string Issuer, string Su
     public string PrincipalId => GoogleIdentity.PrincipalId(Issuer, Subject);
 }
 
-public sealed record HostSettings(string Origin, string? ClientId, string? ClientSecret, string StateDirectory, OwnerBinding? Owner) {
+public sealed record HostSettings(string Origin, string? ClientId, string? ClientSecret, string StateDirectory, OwnerBinding? Owner,string? AdministratorPrincipal=null) {
     public const string Callback = "/signin-google";
     public bool HasGoogle => ClientId is not null;
     public override string ToString()=>$"HostSettings(Origin={Origin}, HasGoogle={HasGoogle}, OwnerConfigured={Owner is not null})";
@@ -30,22 +30,27 @@ public sealed record HostSettings(string Origin, string? ClientId, string? Clien
                 throw new InvalidOperationException("Google registration must contain the canonical callback and web credentials");
         }
         if(id is not null) ValidateHttps(config,origin);
+        var state=Path.GetFullPath(config["Storage:StateDirectory"]??"data");
+        var principal=config["Security:Administrator:UserPrincipal"];
         var label=config["Security:Administrator:PrincipalName"];
         var issuer=config["Security:Administrator:Issuer"];
         var subject=config["Security:Administrator:Subject"];
         OwnerBinding? owner=null;
-        if(new[]{label,issuer,subject}.Any(v=>v is not null)) {
+        if(principal is not null) {
+            if(id is null || issuer is not null || subject is not null || !AdministratorBootstrap.ValidPrincipal(principal))throw new InvalidOperationException("Administrator UserPrincipal requires Google and cannot be combined with legacy subject configuration");
+            owner=AdministratorBootstrap.Resolve(principal,state);
+        } else if(new[]{label,issuer,subject}.Any(v=>v is not null)) {
             if(string.IsNullOrWhiteSpace(label) || label.Length>200 || issuer!=GoogleIdentity.Issuer || !GoogleIdentity.ValidSubject(subject))
                 throw new InvalidOperationException("Administrator binding requires label, canonical Google issuer and subject");
             if(id is null) throw new InvalidOperationException("Administrator binding requires Google registration");
             owner=new(label,issuer,subject!);
         }
-        var state=Path.GetFullPath(config["Storage:StateDirectory"]??"data");
-        return new(origin,id,secret,state,owner);
+        return new(origin,id,secret,state,owner,principal);
     }
     static void ValidateHttps(IConfiguration config,string origin) {
         const string endpoint="Kestrel:Endpoints:LocalHttps:";
-        if(config[endpoint+"Url"]!=origin) throw new InvalidOperationException("Google sign-in requires the canonical HTTPS listener");
+        var containerListener=config[endpoint+"Url"]=="https://0.0.0.0:7443" && config["Hosting:ListenerMode"]=="Container" && Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER")=="true";
+        if(config[endpoint+"Url"]!=origin && !containerListener) throw new InvalidOperationException("Google sign-in requires canonical HTTPS or the explicit container listener mode");
         var certificatePath=config[endpoint+"Certificate:Path"];
         var keyPath=config[endpoint+"Certificate:KeyPath"];
         if(string.IsNullOrEmpty(certificatePath) || string.IsNullOrEmpty(keyPath)) throw new InvalidOperationException("HTTPS certificate and private key files are required");

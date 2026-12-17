@@ -55,6 +55,8 @@ public sealed class SqliteBoardStore {
                     // before authorization/version reads; no in-memory synchronization.
                     return await Task.Run(() => {
                         using var connection = new SqliteConnection(owner.connectionString); connection.Open();
+                        connection.CreateFunction<string?,string?,bool>("ptb_equal",(a,b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase),isDeterministic:true);
+                        connection.CreateFunction<string?,string?,bool>("ptb_contains",(value,term)=>(value??"").Contains(term??"",StringComparison.OrdinalIgnoreCase),isDeterministic:true);
                         using (var settings = connection.CreateCommand()) { settings.CommandText = "PRAGMA synchronous=FULL;"; settings.ExecuteNonQuery(); }
                         using var transaction = connection.BeginTransaction(deferred: false);
                         using (var schema = connection.CreateCommand()) {

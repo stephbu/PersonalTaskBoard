@@ -3,6 +3,10 @@ namespace Kanban.Server;
 
 internal static class BoardQueryEndpoints {
     public static void MapBoardQueries(this WebApplication app) {
+        app.MapGet("/api/v1/boards/{id}/search",async(string id,string? q,string[]? tag,string[]? column,bool? includeDone,int? limit,string? cursor,HttpContext c,BoardSearch search)=> {
+            var page=await search.ReadAsync(GoogleIdentity.Actor(c.User)!,id,new(q??"",tag,column,includeDone??false),limit??50,cursor,c.RequestAborted);
+            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(new{outcome=Wire(page.Outcome),page.Cards,page.NextCursor},statusCode:Status(page.Outcome));
+        }).RequireAuthorization();
         app.MapGet("/api/v1/boards",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
             var page=await boards.ListBoardsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
             return Results.Json(new {outcome=Wire(page.Outcome),page.Boards,page.NextCursor},statusCode:Status(page.Outcome));
@@ -17,9 +21,9 @@ internal static class BoardQueryEndpoints {
             await boards.ReadCardAsync(GoogleIdentity.Actor(c.User)!,id,ct:c.RequestAborted) is {} card?Results.Json(card):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/columns/{id}",async(string id,HttpContext c,BoardApplication boards)=>
             await boards.ReadColumnAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} column?Results.Json(column):Results.NotFound()).RequireAuthorization();
-        app.MapGet("/api/v1/columns/{id}/cards",async(string id,int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
-            var page=await boards.ListCardsAsync(GoogleIdentity.Actor(c.User)!,id,limit??50,cursor,c.RequestAborted);
-            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(new{outcome=Wire(page.Outcome),page.Cards,page.NextCursor,page.OrderRevision},statusCode:Status(page.Outcome));
+        app.MapGet("/api/v1/columns/{id}/cards",async(string id,int? limit,string? cursor,bool? includeHidden,HttpContext c,BoardApplication boards)=> {
+            var page=await boards.ListCardsAsync(GoogleIdentity.Actor(c.User)!,id,limit??50,cursor,c.RequestAborted,includeHidden??false);
+            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(new{outcome=Wire(page.Outcome),page.Cards,page.NextCursor,page.OrderRevision,page.HiddenCount},statusCode:Status(page.Outcome));
         }).RequireAuthorization();
     }
     static string Wire(Outcome value)=>System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());

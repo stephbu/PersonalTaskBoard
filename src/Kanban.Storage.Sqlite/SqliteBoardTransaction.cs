@@ -84,7 +84,7 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         var row = Rows("SELECT Name,Revision FROM Boards WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],Version(id,RevisionDomain.Administration,(long)row[1]));
     }
-    public IReadOnlyList<ColumnInfo> ListColumns(string boardId) => Rows("SELECT Id FROM Columns WHERE BoardId=$board ORDER BY Id",("board",boardId)).Select(r=>ReadColumn((string)r[0])!).ToArray();
+    public IReadOnlyList<ColumnInfo> ListColumns(string boardId) => Rows("SELECT Id FROM Columns WHERE BoardId=$board ORDER BY CASE Kind WHEN 'Ready' THEN 0 WHEN 'Done' THEN 2 ELSE 1 END,Id",("board",boardId)).Select(r=>ReadColumn((string)r[0])!).ToArray();
     public ColumnInfo? ReadColumn(string id) {
         var row = Rows("SELECT BoardId,Name,Kind,Revision,OrderRevision FROM Columns WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],(string)row[1],(string)row[2],Version(id,RevisionDomain.Administration,(long)row[3]),Version(id,RevisionDomain.ColumnOrder,(long)row[4]));
@@ -118,9 +118,9 @@ ORDER BY Id LIMIT $take
 """,("after",afterId),("admin",IsHumanAdministrator(actor)?1:0),("p",actor.PrincipalId),("take",take),
             ("grant",delegation?.Id),("humanAdmin",delegation?.HumanId==administrator?1:0),("human",delegation?.HumanId)).Select(r=>ReadBoard((string)r[0])!).ToArray();
     }
-    public IReadOnlyList<CardInfo> ListCards(string column, long afterRank, string afterId, int take) => Rows("""
-SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND (Rank>$rank OR (Rank=$rank AND Id>$id)) ORDER BY Rank,Id LIMIT $take
-""",("column",column),("rank",afterRank),("id",afterId),("take",take)).Select(r=>ReadCard((string)r[0])!).ToArray();
+    public IReadOnlyList<CardInfo> ListCards(string column, long afterRank, string afterId, int take,long? visibleAfter=null) => Rows("""
+SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND ($visibleAfter IS NULL OR ChangedAt>$visibleAfter) AND (Rank>$rank OR (Rank=$rank AND Id>$id)) ORDER BY Rank,Id LIMIT $take
+""",("column",column),("visibleAfter",visibleAfter),("rank",afterRank),("id",afterId),("take",take)).Select(r=>ReadCard((string)r[0])!).ToArray();
     public Claim? ReadLiveClaim(string id) {
         var r=Rows("SELECT Id,SessionInstanceId,PrincipalId,NormalizedName,ExpiresAt,LeaseRevision FROM Claims WHERE CardId=$id AND Status='Live' AND ExpiresAt>$now",("id",id),("now",Now.ToUnixTimeMilliseconds())).SingleOrDefault();
         return r is null ? null : new(Guid.Parse((string)r[0]),id,new((string)r[2],(string)r[3],Guid.Parse((string)r[1])),DateTimeOffset.FromUnixTimeMilliseconds((long)r[4]),Version((string)r[0],RevisionDomain.Lease,(long)r[5]));

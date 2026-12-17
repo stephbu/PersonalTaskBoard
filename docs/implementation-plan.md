@@ -167,7 +167,7 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 ## Phase 5 — Complete board API and touch UI
 
-Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls are implemented; full UI acceptance and remaining command/query contracts are pending.
+Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls and unified debounced prefix search and shared Done inactivity filtering are implemented; full UI acceptance and remaining command/query contracts are pending.
 
 **Work**
 
