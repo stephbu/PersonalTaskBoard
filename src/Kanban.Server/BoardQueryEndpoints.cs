@@ -16,6 +16,11 @@ internal static class BoardQueryEndpoints {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
         }).RequireAuthorization();
+        app.MapGet("/api/v1/cards/{id}/history",async(string id,string? cursor,HttpContext c,BoardApplication boards)=> {
+            var page=await boards.CardHistoryAsync(GoogleIdentity.Actor(c.User)!,id,cursor,c.RequestAborted);
+            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(
+                new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
+        }).RequireAuthorization();
         app.MapGet("/api/v1/cards/{id}/activity",async(string id,HttpContext c,BoardApplication boards)=>
             await boards.ReadCardActivityAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} activity?Results.Json(activity):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/cards/{id}",async(string id,HttpContext c,BoardApplication boards)=>

@@ -64,6 +64,21 @@ internal static class BoardStatesProof {
             (await f.App.ExecuteAsync(limited,new CreateStateMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,"Extra",settings.Board.Administration))).Outcome==Outcome.PermissionDenied &&
             (await f.App.ExecuteAsync(limited,new AddStatesMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,["Extra"],settings.Board.Administration))).Outcome==Outcome.PermissionDenied,
             "restricted Contributor cannot add via either endpoint");
+        await f.Store.Transactions.TransactAsync(tx=>{
+            tx.AppendEvents(f.Owner.PrincipalId,[new(board.Id,source.Id,first.Id)],Enumerable.Repeat("card.test",51).ToArray(),null);
+            return true;
+        });
+        var recent=await f.App.CardHistoryAsync(reader,first.Id);
+        Check(recent.Entries.Length==50 && recent.NextCursor!=null && recent.Entries.All(h=>h.ResourceId==first.Id) &&
+            recent.Entries.First().EventIndex==50 && recent.Entries.Last().EventIndex==1,"history pages by event order across equal timestamps");
+        await f.Command((e,n)=>new TagCardMutation(e,n,first.Id,["later"],first.Metadata));
+        var older=await f.App.CardHistoryAsync(human,first.Id,recent.NextCursor);
+        Check(older.Entries.Length==2 && older.Entries[0].EventIndex==0 && older.Entries[1].EventType=="card.created" &&
+            older.NextCursor is null,"older history survives concurrent append without duplicates");
+        Check((await f.App.CardHistoryAsync(reader,second.Id,recent.NextCursor)).Outcome==Outcome.InvalidInput &&
+            (await f.App.CardHistoryAsync(reader,first.Id,"bad")).Outcome==Outcome.InvalidInput,"history cursor rejects other cards and malformed input");
+        Check((await f.App.CardHistoryAsync(reader,deleted.Id)).Outcome==Outcome.PermissionDenied &&
+            (await f.App.CardHistoryAsync(human,deleted.Id)).Outcome==Outcome.PermissionDenied,"deleted history denies Reader and Contributor");
         var oldOrder=source.Order;
         source=(await f.App.ReadColumnAsync(f.Owner,source.Id))!;
         target=(await f.App.ReadColumnAsync(f.Owner,target.Id))!;
@@ -81,5 +96,7 @@ internal static class BoardStatesProof {
         source=settings.Columns.Single(c=>c.Name=="QA");
         target=settings.Columns.Single(c=>c.Name=="Ship");
         Check((await f.Command((e,n)=>Remove(e,n))).Outcome==Outcome.AlreadyProcessing && await f.App.ReadColumnAsync(f.Owner,source.Id)!=null,"active claim blocks removal");
+        f.Sql($"UPDATE Installation SET Generation='{Guid.NewGuid()}'");
+        Check((await f.App.CardHistoryAsync(f.Owner,first.Id,recent.NextCursor)).Outcome==Outcome.StalePrecondition,"restore generation invalidates history cursor");
     }
 }

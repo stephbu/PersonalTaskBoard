@@ -175,3 +175,14 @@ button:focus-visible,a:focus-visible{outline-offset:-3px}
 .name-field{position:relative;min-width:0}
 .name-field input{padding-right:52px}
 .name-field button{position:absolute;right:0;bottom:0;width:44px;border-radius:0 8px 8px 0}
+.detail-head{flex-wrap:wrap}
+.card-history{width:min(560px,95vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;
+ border:0;border-radius:14px;color:inherit;padding:0 16px 16px;overflow-wrap:anywhere}
+.card-history::backdrop{background:rgb(8 29 24 / 42%)}
+.card-history header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:10px 0}
+.card-history>strong{display:block;color:#52695e}
+.card-history ol{list-style:none;padding:0}
+.card-history li{padding:12px 0;border-top:1px solid #d6e1da}
+.card-history time{display:block;color:#52695e;font-size:13px}
+.card-history li p{margin-top:6px;white-space:pre-wrap}
+.card-history>button{width:100%;margin-top:8px}

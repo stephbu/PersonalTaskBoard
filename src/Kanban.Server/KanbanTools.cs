@@ -51,6 +51,11 @@ public sealed class KanbanTools(WorkerApplication workers,BoardApplication board
         var page=await boards.ListCardsAsync(Actor,columnId,limit,cursor,cancellationToken,includeHidden);
         return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Cards,page.NextCursor,page.OrderRevision,page.HiddenCount});
     }
+    [McpServerTool(Name="card_history",ReadOnly=true,UseStructuredContent=true),Description("Read up to 50 history entries for a permitted live card, newest first. Pass nextCursor as cursor for older entries.")]
+    public async Task<JsonElement> CardHistory(string cardId,string? cursor=null,CancellationToken cancellationToken=default) {
+        var page=await boards.CardHistoryAsync(Actor,cardId,cursor,cancellationToken);
+        return Json(new{outcome=JsonNamingPolicy.SnakeCaseLower.ConvertName(page.Outcome.ToString()),page.Entries,page.NextCursor});
+    }
     [McpServerTool(Name="card_read",ReadOnly=true,UseStructuredContent=true),Description("Read a currently permitted live card and its opaque revision domains.")]
     public async Task<JsonElement> CardRead(string cardId,CancellationToken cancellationToken=default)=>Json(new{card=await boards.ReadCardAsync(Actor,cardId,ct:cancellationToken)});
     [McpServerTool(Name="card_create",UseStructuredContent=true),Description("Create a card at lowest destination priority through an active worker handle.")]

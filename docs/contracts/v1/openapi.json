@@ -1542,6 +1542,83 @@
           }
         }
       }
+    },
+    "/api/v1/cards/{id}/history": {
+      "get": {
+        "operationId": "card_history",
+        "summary": "Read the newest 50 or fewer card events. Deleted cards require a human Admin.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Use nextCursor from the previous page of this card.",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first. A null nextCursor indicates the end.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "outcome",
+                    "entries",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "outcome": {
+                      "const": "success"
+                    },
+                    "entries": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "$ref": "#/components/schemas/CardHistoryEntry"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or mismatched cursor"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "404": {
+            "description": "Unknown or inaccessible card"
+          },
+          "409": {
+            "description": "Restore generation changed. Restart paging."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1554,6 +1631,11 @@
       "oauthBearer": {
         "type": "http",
         "scheme": "bearer"
+      },
+      "humanSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-Kanban"
       }
     },
     "schemas": {
@@ -1613,6 +1695,72 @@
           "retainUntil"
         ],
         "additionalProperties": false
+      },
+      "CardHistoryEntry": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "change": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "eventIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessionInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ordinal",
+          "generation",
+          "change",
+          "eventIndex",
+          "resourceId",
+          "actorId",
+          "eventType",
+          "reason",
+          "workerName",
+          "sessionInstanceId",
+          "at"
+        ]
       }
     }
   }

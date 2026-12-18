@@ -17,7 +17,8 @@ public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, 
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
 public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor, bool CanCreateBoard=false);
 public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision,long HiddenCount=0);
-public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName = null, Guid? SessionInstanceId = null);
+public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName, Guid? SessionInstanceId, DateTimeOffset At);
+public sealed record CardHistoryPage(Outcome Outcome, HistoryEntry[] Entries, string? NextCursor);
 public sealed class StorageContentionException : Exception;
 public sealed class ServerClockException : Exception;
 
@@ -69,7 +70,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     void AppendEvents(string actorId, ResourceAccess[] resources, string[] events, string? reason, WorkerBinding? worker = null);
     void ObserveIssuedWindow(string keyId, DateTimeOffset deadline);
     int PurgeExpiredResults();
-    IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor, string boardId, long beforeOrdinal, int take);
+    IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor, string boardId, long beforeOrdinal, int take, string? cardId = null);
 }
 
 public abstract record BoardMutation(string OperationContext, string OperationNonce);

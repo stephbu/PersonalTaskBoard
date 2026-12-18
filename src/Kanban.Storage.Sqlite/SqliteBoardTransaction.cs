@@ -269,14 +269,14 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
     }
     public void ObserveIssuedWindow(string key,DateTimeOffset deadline) => Execute("INSERT INTO EnvelopeKeys VALUES($key,$deadline) ON CONFLICT(KeyId) DO UPDATE SET LastIssuedDeadline=MAX(LastIssuedDeadline,excluded.LastIssuedDeadline)",("key",key),("deadline",deadline.ToUnixTimeMilliseconds()));
     public int PurgeExpiredResults() => Execute("DELETE FROM OperationResults WHERE RetainUntil<=$now",("now",Now.ToUnixTimeMilliseconds()));
-    public IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor,string board,long before,int take) => Rows("""
-SELECT h.Ordinal,h.Generation,h.ChangeNumber,h.EventIndex,h.ResourceId,h.ActorId,h.EventType,h.Reason,h.WorkerName,h.SessionInstanceId
+    public IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor,string board,long before,int take,string? cardId=null) => Rows("""
+SELECT h.Ordinal,h.Generation,h.ChangeNumber,h.EventIndex,h.ResourceId,h.ActorId,h.EventType,h.Reason,h.WorkerName,h.SessionInstanceId,h.At
 FROM History h LEFT JOIN Cards c ON c.Id=h.ResourceId
-WHERE h.BoardId=$b AND h.Ordinal<$before
+WHERE h.BoardId=$b AND h.Ordinal<$before AND ($card IS NULL OR h.ResourceId=$card)
 AND (c.Id IS NULL OR ((c.Deleted=0 OR $admin=1) AND
  ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.PrincipalId=$p AND g.BoardId=$b AND
   (g.AllColumns=1 OR EXISTS(SELECT 1 FROM ColumnGrants cg WHERE cg.PrincipalId=$p AND cg.BoardId=$b AND cg.ColumnId=c.ColumnId))))))
 ORDER BY h.Ordinal DESC LIMIT $take
-""",("b",board),("before",before),("take",take),("p",actor.PrincipalId),("admin",IsHumanAdministrator(actor)?1:0))
-        .Select(r=>new HistoryEntry((long)r[0],Guid.Parse((string)r[1]),(long)r[2],(int)(long)r[3],(string)r[4],(string)r[5],(string)r[6],r[7] is DBNull?null:(string)r[7],r[8] is DBNull?null:(string)r[8],r[9] is DBNull?null:Guid.Parse((string)r[9]))).ToArray();
+""",("b",board),("card",cardId),("before",before),("take",take),("p",actor.PrincipalId),("admin",IsHumanAdministrator(actor)?1:0))
+        .Select(r=>new HistoryEntry((long)r[0],Guid.Parse((string)r[1]),(long)r[2],(int)(long)r[3],(string)r[4],(string)r[5],(string)r[6],r[7] is DBNull?null:(string)r[7],r[8] is DBNull?null:(string)r[8],r[9] is DBNull?null:Guid.Parse((string)r[9]),DateTimeOffset.FromUnixTimeMilliseconds((long)r[10]))).ToArray();
 }

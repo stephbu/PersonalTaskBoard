@@ -303,6 +303,29 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var next = rows.Count > limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(columnId, column.Order, taken[^1].Rank, taken[^1].Card.Id,hideAfter,visibilityStamp,deadline))) : null;
         return new CardPage(Outcome.Success, taken.Select(c => c.Card).ToArray(), next, column.Order,hiddenCount);
     }, ct);
+    sealed record HistoryCursor(Guid Generation,string CardId,long Before);
+    public Task<CardHistoryPage> CardHistoryAsync(IAuthenticatedActor actor,string cardId,string? cursor=null,CancellationToken ct=default) =>
+        store.TransactAsync(tx=>{
+            var card=tx.ReadCard(cardId)?.Card;
+            if(card is null || !tx.CanAccess(actor,new(card.BoardId,card.ColumnId,cardId),BoardRole.Reader))
+                return new CardHistoryPage(Outcome.PermissionDenied,[],null);
+            var before=long.MaxValue;
+            if(cursor is not null){
+                if(cursor.Length>1024)return new CardHistoryPage(Outcome.InvalidInput,[],null);
+                HistoryCursor? position;
+                try{position=JsonSerializer.Deserialize<HistoryCursor>(Convert.FromBase64String(cursor));}
+                catch(Exception e) when(e is FormatException or JsonException){return new CardHistoryPage(Outcome.InvalidInput,[],null);}
+                if(position is null || position.CardId!=cardId || position.Before<=0)return new CardHistoryPage(Outcome.InvalidInput,[],null);
+                if(position.Generation!=tx.Generation)return new CardHistoryPage(Outcome.StalePrecondition,[],null);
+                before=position.Before;
+            }
+            const int size=50;
+            var rows=tx.ReadHistory(actor,card.BoardId,before,size+1,cardId);
+            var next=rows.Count>size?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                new HistoryCursor(tx.Generation,cardId,rows[size-1].Ordinal))):null;
+            return new CardHistoryPage(Outcome.Success,rows.Take(size).ToArray(),next);
+        },ct);
+
     public Task<HistoryEntry[]> HistoryAsync(IAuthenticatedActor actor, string boardId, long beforeOrdinal = long.MaxValue, int limit = 50, CancellationToken ct = default) => store.TransactAsync(tx =>
         limit is >= 1 and <= 200 && tx.CanAccess(actor, new(boardId), BoardRole.Reader) ? tx.ReadHistory(actor, boardId, beforeOrdinal, limit).ToArray() : [], ct);
     sealed record PageCursor(string ColumnId, Revision Order, long Rank, string Id,long? HideAfter=null,long? VisibilityStamp=null,long? Deadline=null);

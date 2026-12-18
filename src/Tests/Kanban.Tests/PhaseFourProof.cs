@@ -322,6 +322,28 @@ internal static class PhaseFourProof {
         var done=board.Columns!.Single(c=>c.Kind=="Done");
         var finished=await Call("claim_finish",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"cardId",card.GetProperty("id").GetString()},{"destinationColumnId",done.Id},{"expectedContentRevision",card.GetProperty("contentState").GetString()},{"summary","transport complete"}});
         Check(finished.GetProperty("outcome").GetString()=="success","real HTTP MCP finishes atomically without lease/meta/order predicates");
+        var historyId=card.GetProperty("id").GetString()!;
+        var historyPath="/api/v1/cards/"+historyId+"/history";
+        var history=await Call("card_history",new(){{"cardId",historyId}});
+        var browserHistory=await (await owner.Get(historyPath)).Content.ReadFromJsonAsync<JsonElement>();
+        Check(history.GetProperty("entries").GetArrayLength()==browserHistory.GetProperty("entries").GetArrayLength() &&
+            history.GetProperty("entries").EnumerateArray().Any(h=>h.GetProperty("eventType").GetString()=="card.finished" &&
+                h.GetProperty("workerName").GetString()=="Quality-1"),"MCP and HTTP return attributed card history");
+        Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
+        var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
+        var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
+        Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
+        using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))){
+            db.Open();using var mark=db.CreateCommand();
+            mark.CommandText="UPDATE Cards SET Deleted=1 WHERE Id=$id";
+            mark.Parameters.AddWithValue("$id",historyId);mark.ExecuteNonQuery();
+        }
+        Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Reader");
+        var promoted=await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration));
+        Check(promoted.Outcome==Outcome.Success && (await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Contributor");
+        var deniedHistory=await Call("card_history",new(){{"cardId",historyId}});
+        Check(deniedHistory.GetProperty("outcome").GetString()=="permission_denied" && deniedHistory.GetProperty("entries").GetArrayLength()==0 &&
+            (await owner.Get(historyPath)).StatusCode==HttpStatusCode.OK,"deleted history is denied to MCP Contributor and retained for human Admin");
         var revoke=await owner.Mutate("/api/v1/admin/credentials/revoke",(e,n)=>new RevokeCredentialMutation(e,n,registered.IssuedCredential!.Credential.Id,registered.IssuedCredential.Credential.Administration));
         Check(revoke.Outcome==Outcome.Success,"human Admin revokes workload lineage through the shared HTTP service");
         var bundleAgent=bundleData.Security!.Agent!;

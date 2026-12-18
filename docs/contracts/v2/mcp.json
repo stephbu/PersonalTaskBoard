@@ -116,6 +116,32 @@
       "outputSchema": true
     },
     {
+      "name": "card_history",
+      "description": "Read up to 50 history entries for a permitted live card, newest first. Pass nextCursor as cursor for older entries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "cardId"
+        ]
+      },
+      "outputSchema": true,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "card_rank",
       "description": "Rank relative to a visible anchor using current metadata and column-order revisions; placement is before or after.",
       "inputSchema": {
