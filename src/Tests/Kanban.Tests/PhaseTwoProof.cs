@@ -41,7 +41,7 @@ internal static class PhaseTwoProof {
         })));
     }
     public static async Task RunAsync() {
-        await Sessions();await ClaimsAndPreferences();await CapacityRaces();await MetadataClaimRaces();await FinishAndMetadata();
+        await Sessions();await ClaimsAndPreferences();await CapacityRaces();await MetadataClaimRaces();await StateRemovalRace();await FinishAndMetadata();
         await TerminalRaces();await PermissionsAndActivity();await CapabilityGrants();await ClockAndIdlePolicy();await ReplayProtection();await ExpiryAndCleanup();await OpportunisticExpiry();await AtomicFailures();
     }
     static async Task Sessions() {
@@ -153,6 +153,37 @@ internal static class PhaseTwoProof {
         await f.Card(board.Id,column.Id,"cross board available");
         var cross=await Race(()=>app.ExecuteAsync(principal,new ClaimNextMutation(ctx,Fixture.Nonce(),fresh.Handle,column.Id)),()=>App(f).ExecuteAsync(principal,new ClaimNextMutation(ctx,Fixture.Nonce(),fresh.Handle,anotherColumn.Id)));
         Check(cross.Count(r=>r.Outcome==Outcome.Success)==1 && cross.Count(r=>r.Outcome==Outcome.AlreadyProcessing)==1,"same session racing across boards respects installation-wide capacity");
+    }
+    static async Task StateRemovalRace() {
+        using var f=new Fixture();
+        var setup=Data(await f.Command((e,n)=>new SetupBoardMutation(e,n,"race")));
+        var board=setup.Board!;
+        var sourceId=setup.Columns!.Single(c=>c.Kind=="Intermediate").Id;
+        var app=App(f);
+        var principal=Principal(f);
+        await Grant(f,principal,board.Id,[sourceId]);
+        var worker=(await Start(f,app,principal,"removal-race")).Worker;
+        var first=await f.Card(board.Id,sourceId);
+        var second=await f.Card(board.Id,sourceId);
+        var settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        var source=settings.Columns.Single(c=>c.Id==sourceId);
+        var target=settings.Columns.Single(c=>c.Kind=="Ready");
+        var remove=new RemoveStateMutation(await f.Context(),Fixture.Nonce(),board.Id,source.Id,target.Id,
+            settings.Board.Administration,source.Order,target.Order);
+        var context=await app.IssueContextAsync(principal,worker.Handle,TimeSpan.FromDays(1));
+        var claim=new ClaimNextMutation(context,Fixture.Nonce(),worker.Handle,source.Id);
+        var results=await Race(()=>app.ExecuteAsync(principal,claim),()=>f.App.ExecuteAsync(f.Owner,remove));
+        var claimed=results[0].Outcome==Outcome.Success;
+        Check(claimed ? results[1].Outcome==Outcome.AlreadyProcessing :
+            results[0].Outcome==Outcome.PermissionDenied && results[1].Outcome==Outcome.Success,
+            "only claim or state removal succeeds");
+        var remaining=await f.App.ReadColumnAsync(f.Owner,source.Id);
+        var cards=await f.App.ListCardsAsync(f.Owner,claimed?source.Id:target.Id);
+        var grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal.PrincipalId,board.Id));
+        Check((remaining!=null)==claimed && cards.Cards.Select(c=>c.Id).SequenceEqual([first.Id,second.Id]) &&
+            f.Number($"SELECT COUNT(*) FROM Claims WHERE CardId='{first.Id}' AND Status='Live'")==(claimed?1:0) &&
+            (claimed ? grant?.Columns is [var id] && id==source.Id : grant?.Columns is []),
+            "claim race leaves cards, order and selected grant consistent");
     }
     static async Task MetadataClaimRaces() {
         foreach(var tags in new[]{true,false}) {

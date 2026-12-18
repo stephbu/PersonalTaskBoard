@@ -79,3 +79,11 @@ Create saves the title, state, description and optional routing tags in one tran
 With the recorded stack in `src/Build/stack.json`, `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed. HTTP coverage includes reading back the description and normalized tags and rejecting invalid tags. After `python3 src/Build/demo.py up --recreate` (manifest `sha256:bfb95c99f2452140c621e8cd0aaaed34a76c5e06e9fac324681d1def19c0b16e`), a signed-in browser confirmed one click opened the created card with its description and both tags and no discard prompt.
 
 Review follow-up verified with `bash src/Build/verify.sh`. Single and batch creation share the board-wide permission check. Removal records the former ID in immutable `card.deleted_state_removed` history before updating a deleted row's foreign key. Restore must require an explicit destination if this event occurred since deletion, even when the replacement foreign key still exists. Restore UI and command remain pending. SQLite tests cover restricted creation, deleted references and grant revision with three empty selected allowlists.
+
+### Concurrent state removal and claim acquisition
+
+`PhaseTwoProof.StateRemovalRace` starts a real worker claim and a human removal together on independent SQLite connections. A claim win leaves both cards in place and preserves the selected grant. A removal win appends both cards in order, leaves no live claim and leaves an empty selected grant. The proof accepts either serialized outcome and checks the resulting rows. A single run does not guarantee both schedules occurred.
+
+On top of `c4a94a8`, `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed with the pinned stack in `src/Build/stack.json` (SDK 10.0.405, runtime 10.0.16) and Apple container 1.2.0. Both runs passed the race checks. Linux ARM64 manifest `sha256:fd45e9c45079da7a4c49a792b6e6433d5dc137b6154295a76636448b8cf9ce8e` passed the disposable HTTP and restart checks with UID 1654, zero capabilities and denied root filesystem writes. NoNewPrivs and Seccomp were both 0. The unconfigured HTTP smoke test correctly returned 503 for readiness.
+
+The same runtime manifest passed the configured HTTPS demo checks after `python3 src/Build/demo.py up --recreate`, including loopback publication and authentication enforcement.
