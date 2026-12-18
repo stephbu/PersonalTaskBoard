@@ -135,6 +135,18 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
     public ColumnInfo[] CreateInitialColumns(string board) => new[] { ("Ready","Ready"),("Doing","Intermediate"),("Done","Done") }.Select(item=> {
         var id=NewId(); Execute("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES($id,$b,$name,$kind)",("id",id),("b",board),("name",item.Item1),("kind",item.Item2)); return ReadColumn(id)!;
     }).ToArray();
+    public ColumnInfo CreateState(string boardId,string name) {
+        var id=NewId();
+        Execute("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES($id,$board,$name,'Intermediate')",("id",id),("board",boardId),("name",name));
+        Execute("UPDATE Boards SET Revision=Revision+1 WHERE Id=$id",("id",boardId));
+        return ReadColumn(id)!;
+    }
+    public ColumnInfo RenameState(string columnId,string name) {
+        Execute("UPDATE Columns SET Name=$name,Revision=Revision+1 WHERE Id=$id",("name",name),("id",columnId));
+        var state=ReadColumn(columnId)!;
+        Execute("UPDATE Boards SET Revision=Revision+1 WHERE Id=$id",("id",state.BoardId));
+        return state;
+    }
     public Card CreateCard(string board, string column, string title, string? description) {
         var id=NewId(); var rank=AppendRank(column);
         Execute("INSERT INTO Cards(Id,BoardId,ColumnId,Title,Description,Rank,ChangedAt) VALUES($id,$b,$c,$t,$d,$rank,$now)",("id",id),("b",board),("c",column),("t",title),("d",description),("rank",rank),("now",Now.ToUnixTimeMilliseconds()));

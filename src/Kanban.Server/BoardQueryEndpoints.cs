@@ -3,6 +3,7 @@ namespace Kanban.Server;
 
 internal static class BoardQueryEndpoints {
     public static void MapBoardQueries(this WebApplication app) {
+        app.MapGet("/api/v1/boards/{id}/states",async(string id,HttpContext c,BoardApplication boards)=>await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} settings?Results.Json(settings):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/boards/{id}/search",async(string id,string? q,string[]? tag,string[]? column,bool? includeDone,int? limit,string? cursor,HttpContext c,BoardSearch search)=> {
             var page=await search.ReadAsync(GoogleIdentity.Actor(c.User)!,id,new(q??"",tag,column,includeDone??false),limit??50,cursor,c.RequestAborted);
             return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(new{outcome=Wire(page.Outcome),page.Cards,page.NextCursor},statusCode:Status(page.Outcome));

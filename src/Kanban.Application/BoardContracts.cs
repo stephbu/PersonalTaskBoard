@@ -52,6 +52,8 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     Claim? ReadLiveClaim(string cardId);
     bool IsOriginalSessionActive(WorkerBinding worker);
     BoardInfo CreateBoard(string name);
+    ColumnInfo CreateState(string boardId,string name);
+    ColumnInfo RenameState(string columnId,string name);
     ColumnInfo[] CreateInitialColumns(string boardId);
     Card CreateCard(string boardId, string columnId, string title, string? description);
     bool WriteContent(Card current, string title, string? description, Revision expected);
@@ -98,3 +100,8 @@ public static class RevisionCodec {
 public sealed record SetupBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
 public sealed record MoveCardMutation(string OperationContext, string OperationNonce, string CardId, string DestinationColumnId,
     Revision? ExpectedContent, Revision? ExpectedSourceOrder, Revision? ExpectedDestinationOrder) : BoardMutation(OperationContext, OperationNonce);
+
+public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
+public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
+
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize);

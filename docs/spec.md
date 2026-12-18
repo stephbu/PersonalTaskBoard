@@ -16,7 +16,7 @@ Supporting documents: [implementation plan](implementation-plan.md), [OAuth](oau
 
 **R1.5 — Routing hints.** Labels/tags may suggest a squad, worker or skill. They never grant permissions, reserve work or transfer claims. The same installation-wide labels may be used across boards, but each identity still requires board access.
 
-**R1.6 — Multiple boards.** One personal installation supports multiple named boards in persistence, services, UI/API/MCP. No singleton-board assumptions or hosted multi-tenancy. The configured owner initializes one empty board with Ready, Doing and Done, no sample cards; initialization is idempotent. Doing remains an editable intermediate column.
+**R1.6 — Multiple boards.** One personal installation supports multiple named boards in persistence, services, UI/API/MCP. No singleton-board assumptions or hosted multi-tenancy. The configured owner initializes one empty board with Ready, Doing and Done, no sample cards; initialization is idempotent. Doing is only the initial intermediate state name, not a routing tag or fixed workflow stage. Users may rename it and organize freely named intermediate states.
 
 **R1.7 — Addressing.** Each board has a stable ID, readable name, direct URL and QR code. Renames preserve URLs. Proposed route: `/boards/{boardId}`. Links identify boards and never grant access; preserve authorized destinations through sign-in using a configured canonical base URL.
 
@@ -26,7 +26,7 @@ Supporting documents: [implementation plan](implementation-plan.md), [OAuth](oau
 
 ## 2. Cards, columns, and history
 
-**R2.1 — Ad hoc columns.** Three classes: Ready, intermediate and Done. No formal transition graph, mandatory stages or workflow templates. Human board Contributors and installation Admins organize intermediate columns; agents and Readers cannot. Proposed structural default: exactly one Ready and one Done per board.
+**R2.1 — Ad hoc columns.** Columns represent card states; their names are free-form, independently of routing tags. `Doing` is an editable starting example, not a required state name. `state:` searches the actual board-defined names. Three classes: Ready, intermediate and Done. No formal transition graph, mandatory stages or workflow templates. Human board Contributors and installation Admins organize intermediate columns; agents and Readers cannot. Proposed structural default: exactly one Ready and one Done per board.
 
 **R2.2 — Card data.** A card belongs to one board/column, with stable ID, title, optional description, tags and priority rank. Required non-whitespace title: at most **200 characters**; optional plain-text description: at most **10,000 characters**. Render text safely, not HTML/Markdown. Column display order is distinct from card priority. Use UTC timestamps.
 

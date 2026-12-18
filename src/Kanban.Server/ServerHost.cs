@@ -191,7 +191,7 @@ public static class ServerHost {
                 new SetupBoardMutation(form["OperationContext"].ToString(),form["OperationNonce"].ToString(),form["Name"].ToString()),c.RequestAborted);
             if(result.Outcome!=Outcome.Success) return Reply(result);
             var board=JsonSerializer.Deserialize<MutationData>(result.Payload!)!.Board!;
-            return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p>Ready · Doing · Done</p></html>","text/html; charset=utf-8");
+            return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p><a href='/'>Open board</a></p></html>","text/html; charset=utf-8");
         }).RequireAuthorization();
         app.MapGet("/api/v1/session",(HttpContext c,IAntiforgery csrf)=>Results.Json(new {
             principalId=GoogleIdentity.Actor(c.User)!.PrincipalId,csrfToken=csrf.GetAndStoreTokens(c).RequestToken
@@ -200,6 +200,7 @@ public static class ServerHost {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
         app.MapBoardQueries();
+        MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");

@@ -110,6 +110,15 @@ internal static class PhaseThreeProof {
         Check((await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?cursor=invalid")).StatusCode==HttpStatusCode.BadRequest,"HTTP card pagination passes cursors to application validation");
         var visibleColumns=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/columns")).Content.ReadFromJsonAsync<JsonElement>();
         Check(visibleColumns.GetProperty("columns").GetArrayLength()==3,"owner discovers board columns through HTTP");
+        var stateSettings=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(stateSettings.GetProperty("canOrganize").GetBoolean(),"owner receives state setup controls");
+        Check((await stranger.Get("/api/v1/boards/"+data.Board.Id+"/states")).StatusCode==HttpStatusCode.NotFound,"state setup conceals private boards");
+        var editable=data.Columns!.Single(c=>c.Kind=="Intermediate");
+        Check((await owner.Post("/api/v1/states/rename",new RenameStateMutation("bad",Guid.NewGuid().ToString("N"),editable.Id,"Renamed",editable.Administration),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"state rename requires CSRF");
+        var stateRename=await owner.Mutate("/api/v1/states/rename",(e,n)=>new RenameStateMutation(e,n,editable.Id,"Waiting for review",editable.Administration));
+        Check(stateRename.Outcome==Outcome.Success && Data(stateRename).Columns![0].Name=="Waiting for review","HTTP setup renames actual state");
+        var stateAdd=await owner.Mutate("/api/v1/states",(e,n)=>new CreateStateMutation(e,n,data.Board.Id,"Blocked",Data(stateRename).Board!.Administration));
+        Check(stateAdd.Outcome==Outcome.Success && Data(stateAdd).Columns![0].Kind=="Intermediate","HTTP setup adds free-form state");
         Check((await stranger.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"hijack"))).Outcome==Outcome.PermissionDenied,"wrong configured subject cannot bootstrap owner access");
         var created=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card"));
         await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"second private card"));

@@ -8,6 +8,7 @@ if (args is ["--oauth-proof"]) { await PhaseFourProof.RunAsync().WaitAsync(TimeS
 if (args is ["--administrator-proof"]) { await AdministratorPrincipalProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(30)); return; }
 if (args is ["--search-proof"]) { await PhaseFiveSearchProof.RunAsync().WaitAsync(TimeSpan.FromSeconds(30)); return; }
 if (args is ["--cli-refresh-probe"]) { await CliRefreshProbe.RunAsync(); return; }
+if (args is ["--states-proof"]) { await BoardStatesProof.RunAsync(); return; }
 var clock = new Clock();
 var keys = new Dictionary<string,byte[]> { ["one"]=RandomNumberGenerator.GetBytes(32) };
 var envelopes = new OperationEnvelope(keys,"one",clock);
@@ -34,4 +35,5 @@ await PhaseThreeProof.RunAsync();
 await PhaseFourProof.RunAsync();
 await PhaseFiveSearchProof.RunAsync();
 await AdministratorPrincipalProof.RunAsync();
+await BoardStatesProof.RunAsync();
 sealed class Clock : TimeProvider { public DateTimeOffset Utc=DateTimeOffset.Parse("2026-12-15T12:00:00Z"); public override DateTimeOffset GetUtcNow()=>Utc; }
