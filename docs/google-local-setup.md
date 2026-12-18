@@ -35,7 +35,7 @@ The key is unencrypted PEM inside a private ignored directory; do not copy it in
 Configure the administrator by User Principal (email); no subject lookup is required:
 
 ```sh
-python3 src/Build/prepare-local-google.py --administrator-principal stephbu@gmail.com
+python3 src/Build/prepare-local-google.py --administrator-principal your-account@gmail.com
 bash src/Build/run-local-google.sh
 ```
 
