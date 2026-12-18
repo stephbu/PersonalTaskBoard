@@ -10,7 +10,7 @@ internal static class BoardQueryEndpoints {
         }).RequireAuthorization();
         app.MapGet("/api/v1/boards",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
             var page=await boards.ListBoardsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
-            return Results.Json(new {outcome=Wire(page.Outcome),page.Boards,page.NextCursor},statusCode:Status(page.Outcome));
+            return Results.Json(new {outcome=Wire(page.Outcome),page.Boards,page.NextCursor,page.CanCreateBoard},statusCode:Status(page.Outcome));
         }).RequireAuthorization();
         app.MapGet("/api/v1/boards/{id}/columns",async(string id,HttpContext c,BoardApplication boards)=> {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);

@@ -15,7 +15,7 @@ public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
     string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
-public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor);
+public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor, bool CanCreateBoard=false);
 public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision,long HiddenCount=0);
 public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName = null, Guid? SessionInstanceId = null);
 public sealed class StorageContentionException : Exception;
@@ -52,6 +52,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     Claim? ReadLiveClaim(string cardId);
     bool IsOriginalSessionActive(WorkerBinding worker);
     BoardInfo CreateBoard(string name);
+    BoardInfo RenameBoard(string id,string name);
     bool RemoveState(ColumnInfo source, ColumnInfo destination, string actor);
     ColumnInfo CreateState(string boardId,string name);
     ColumnInfo RenameState(string columnId,string name);
@@ -72,6 +73,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
 }
 
 public abstract record BoardMutation(string OperationContext, string OperationNonce);
+public sealed record RenameBoardMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record CreateBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
 public sealed record CreateCardMutation(string OperationContext, string OperationNonce, string BoardId, string ColumnId,
     string Title, string? Description = null,
@@ -107,7 +109,7 @@ public sealed record MoveCardMutation(string OperationContext, string OperationN
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard);
 
 public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RemoveStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string DestinationId,

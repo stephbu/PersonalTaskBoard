@@ -1,32 +1,75 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {Notice} from "./Notice";
+import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administration:unknown;order:unknown};
-type Settings={board:{administration:unknown};columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Board={id:string;name:string;administration:unknown};
+type Settings={board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Props={onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
-export function BoardSetup({boardId,disabled,mutate,onChanged,onClose}:Props){
+function NameField({label,original,value,onChange,disabled,action}:{
+ label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
+}){
+ const changed=value.trim()!==original&&value.trim().length>0;
+ return <div className="name-field">
+   <label>{label}<input aria-label={label==="State name"?`State name for ${original}`:label}
+     disabled={disabled} value={value} onChange={e=>onChange(e.target.value)} maxLength={200} required/></label>
+   {changed&&<button type="submit" className="primary" title={action} aria-label={action} disabled={disabled}><Icon name="check"/></button>}
+ </div>;
+}
+
+export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
  const [settings,setSettings]=useState<Settings|null>(null);
+ const [nameConflict,setNameConflict]=useState(false);
+ const [boardName,setBoardName]=useState("");
  const [names,setNames]=useState<Record<string,string>>({});
  const [input,setInput]=useState(""),[status,setStatus]=useState("Loading states…");
  const [saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  const [removing,setRemoving]=useState(""),[destination,setDestination]=useState("");
+ const heading=useRef<HTMLHeadingElement>(null);
+ const dialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+   const node=dialog.current!;
+   node.showModal();
+   heading.current?.focus();
+   return()=>node.close();
+ },[]);
  const locked=disabled||saving;
  const additions=input.split(",").map(value=>value.trim());
- const dirty=input||settings?.columns.some(c=>names[c.id]!==c.name);
+ const dirty=input||Boolean(settings&&boardName!==settings.board.name)||settings?.columns.some(c=>names[c.id]!==c.name);
+ useEffect(()=>{
+   if(!dirty)return;
+   const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
+   window.addEventListener("beforeunload",warn);
+   return()=>window.removeEventListener("beforeunload",warn);
+ },[dirty]);
  useEffect(()=>{
    let disposed=false;
    request<Settings>(`/api/v1/boards/${encodeURIComponent(boardId)}/states`).then(result=>{
      if(disposed)return;
-     setSettings(result);
+     setNameConflict(false);setSettings(result);setBoardName(result.board.name);onBoard(result.board);
      setNames(Object.fromEntries(result.columns.map(c=>[c.id,c.name])));
      setStatus("");
    }).catch(()=>{if(!disposed)setStatus("Unable to load states. Reopen Board setup to retry.");});
    return()=>{disposed=true;};
  },[boardId,reload]);
 
+ async function renameBoard(){
+   const name=boardName.trim();
+   if(!settings||locked||nameConflict||!name||name===settings.board.name)return;
+   setSaving(true);
+   try{
+     const {data}=await mutate("/api/v1/boards/rename",{boardId,name,expectedAdministration:settings.board.administration}) as {data:{board:Board}};
+     setSettings({...settings,board:data.board});setBoardName(data.board.name);onBoard(data.board);
+     setStatus("Board renamed.");
+   }catch(error){
+     setStatus(error instanceof RequestError&&error.status===412?"Board changed. Reload setup to review the current name.":"Could not confirm the rename. Your draft is kept.");
+   }finally{setSaving(false);}
+ }
  async function save(...[action,state]:["add"]|["rename"|"remove",State]){
    if(!settings||locked)return;
+   if(action==="rename"&&(!names[state.id]?.trim()||names[state.id].trim()===state.name))return;
    const expectedAdministration=settings.board.administration;
    let body:object;
    if(action==="add")body={boardId,names:additions,expectedAdministration};
@@ -43,6 +86,9 @@ export function BoardSetup({boardId,disabled,mutate,onChanged,onClose}:Props){
      const columns=settings.columns.filter(c=>action!=="remove"||c.id!==state?.id)
        .map(c=>data.columns.find(updated=>updated.id===c.id)??c);
      if(action==="add")columns.splice(columns.length-1,0,...data.columns);
+     if(boardName===settings.board.name)setBoardName(data.board.name);
+     else if(data.board.name!==settings.board.name)setNameConflict(true);
+     onBoard(data.board);
      setSettings({...settings,board:data.board,columns});
      if(action!=="remove")setNames(old=>({...old,...Object.fromEntries(data.columns.map(c=>[c.id,c.name]))}));
      if(action==="add")setInput("");
@@ -50,22 +96,40 @@ export function BoardSetup({boardId,disabled,mutate,onChanged,onClose}:Props){
      await onChanged();
      setStatus(action==="remove"?"State removed.":action==="rename"?"State renamed.":`Added ${data.columns.map(c=>c.name).join(", ")}.`);
    }catch(error){
-     setStatus(error instanceof RequestError && error.status===412?"States or cards changed. Reload states and review before retrying.":
+     setStatus(error instanceof RequestError && error.status===412?"States or cards changed. Reload setup and review before retrying.":
        error instanceof RequestError && error.message==="already_processing"?"Finish or release active claims before removing this state.":
        error instanceof RequestError && error.status===400?"Use unique, nonempty names of up to 200 characters each. The board supports up to 200 states.":
        "Could not confirm the change. Check the board notice before retrying.");
    }finally{setSaving(false);}
  }
- return <section className="editor" aria-label="Board setup">
-   <h2>Board setup</h2><p role="status">{status}</p>
+ function close(){
+   if(locked || (dirty&&!window.confirm("Discard unsaved names?")))return;
+   dialog.current?.close();
+   onClose();
+ }
+ return <dialog ref={dialog} id="board-setup" aria-labelledby="setup-heading"
+   onCancel={event=>{event.preventDefault();close();}}>
+   <header>
+     <h2 id="setup-heading" ref={heading} tabIndex={-1}>Board setup</h2>
+     <button title="Reload setup" aria-label="Reload setup" disabled={locked} onClick={()=>{if(dirty&&!window.confirm("Discard unsaved names?"))return;setSettings(null);setInput("");setRemoving("");setReload(r=>r+1);}}><Icon name="refresh"/></button>
+     <button aria-label="Close board setup" title="Close board setup" disabled={locked} onClick={close}><Icon name="close"/>Close</button>
+   </header>
+   <section className="editor setup">
+   <label className="visibility-toggle"><input type="checkbox" checked={toolbarLabels}
+     onChange={event=>onToolbarLabels(event.target.checked)}/>Show toolbar labels on this device</label>
+
+   {settings?.canRenameBoard&&<form className="rename" onSubmit={e=>{e.preventDefault();void renameBoard();}}>
+     <NameField label="Board name" action="Rename board" original={settings.board.name} value={boardName} onChange={setBoardName} disabled={locked||nameConflict}/>
+   </form>}
+   {nameConflict&&<p role="alert">The board was renamed elsewhere. Copy your draft and reload setup to review the current name.</p>}
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}
    {settings?.columns.map(state=>state.kind==="Intermediate"&&settings.canOrganize?
      <div key={state.id}>
-       <form onSubmit={e=>{e.preventDefault();void save("rename",state);}}>
-         <label>State name<input disabled={locked} value={names[state.id]??state.name} onChange={e=>setNames({...names,[state.id]:e.target.value})} maxLength={200} required/></label>
+       <form className="rename" onSubmit={e=>{e.preventDefault();void save("rename",state);}}>
+         <NameField label="State name" action={`Rename state ${state.name}`} original={state.name} value={names[state.id]??state.name}
+           onChange={value=>setNames({...names,[state.id]:value})} disabled={locked}/>
          {names[state.id]!==state.name&&names[state.id]?.includes(",")&&<p>Rename saves one name. To create separate columns, use New states below.</p>}
-         <button disabled={locked||!names[state.id]?.trim()||names[state.id]===state.name}>Rename state</button>
-         {settings.canChangeList&&<button type="button" disabled={locked} onClick={()=>{setRemoving(state.id);setDestination("");}}>Remove {state.name}</button>}
+         {settings.canChangeList&&<button type="button" aria-expanded={removing===state.id} disabled={locked} onClick={()=>{setRemoving(removing===state.id?"":state.id);setDestination("");}} title={`Remove ${state.name}`} aria-label={`Remove ${state.name}`}><Icon name="trash"/></button>}
        </form>
        {removing===state.id&&<form onSubmit={e=>{e.preventDefault();void save("remove",state);}}>
          <label>Move cards to<select required disabled={locked} value={destination} onChange={e=>setDestination(e.target.value)}>
@@ -80,7 +144,7 @@ export function BoardSetup({boardId,disabled,mutate,onChanged,onClose}:Props){
      {input&&<p>{additions.some(n=>!n)?"Enter a name between each comma.":additions.join(" → ")}</p>}
      <button disabled={locked||additions.some(n=>!n)}>Add states</button>
    </form>}
-   <button disabled={locked} onClick={()=>{if(dirty&&!window.confirm("Discard unsaved state names?"))return;setSettings(null);setInput("");setRemoving("");setReload(r=>r+1);}}>Reload states</button>
-   <button disabled={locked} onClick={()=>{if(!dirty||window.confirm("Discard unsaved state names?"))onClose();}}>Close board setup</button>
- </section>;
+   </section>
+   <Notice message={status} progress={saving?"Saving…":undefined} onDismiss={()=>setStatus("")}/>
+ </dialog>;
 }

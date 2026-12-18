@@ -31,7 +31,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         AddStatesMutation => "states.add.v1", RemoveStateMutation => "state.remove.v1",
         CreateStateMutation => "state.create.v1", RenameStateMutation => "state.rename.v1",
         SetupBoardMutation => "owner.setup.v1", MoveCardMutation => "card.move.v1",
-        CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
+        RenameBoardMutation => "board.rename.v1", CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
         EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
         RankCardMutation => "card.rank.v1", GrantBoardMutation => "board.grant.v1",
         _ => throw new ArgumentException("Unknown operation")
@@ -43,6 +43,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         RenameStateMutation m => m with {Name=Text(m.Name,200).Trim()},
         SetupBoardMutation m => m with { Name = Text(m.Name, 200) },
         MoveCardMutation m => m,
+        RenameBoardMutation m => m with { Name = Text(m.Name,200).Trim() },
         CreateBoardMutation m => m with { Name = Text(m.Name, 200) },
         CreateCardMutation m => m with { Title = Text(m.Title, 200), Description = Description(m.Description),
             Tags = m.Tags is {Length: >0} ? RoutingTags.Normalize(m.Tags) : null },
@@ -75,7 +76,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         && (tx.IsHumanAdministrator(actor) || tx.ReadGrant(actor.PrincipalId,boardId) is { Columns: null });
 
     static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
-        if (request is CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
+        if (request is RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         var listBoard = request switch {
             AddStatesMutation batch => batch.BoardId,
@@ -152,6 +153,15 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             var initialColumns=tx.CreateInitialColumns(initial.Id);
             tx.SetInitialBoard(initial.Id);
             return new(Outcome.Success,new(Board:initial,Columns:initialColumns),true,["owner.setup","board.created","columns.initialized"],[new(initial.Id),..initialColumns.Select(c=>new ResourceAccess(initial.Id,c.Id))]);
+        }
+        if (request is RenameBoardMutation change) {
+            var board=tx.ReadBoard(change.BoardId);
+            if(board is null)return new(Outcome.NotFound);
+            if(change.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            if(board.Administration!=change.ExpectedAdministration)return new(Outcome.StalePrecondition);
+            if(board.Name==change.Name)return new(Outcome.Success,new(Board:board),Access:[new(board.Id)]);
+            var updated=tx.RenameBoard(board.Id,change.Name);
+            return new(Outcome.Success,new(Board:updated),true,["board.renamed"],[new(board.Id)]);
         }
         if (request is CreateBoardMutation createBoard) {
             var board = tx.CreateBoard(createBoard.Name);
@@ -248,7 +258,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         }
         var rows=tx.ListBoards(actor,position?.Id??"",limit+1); var page=rows.Take(limit).ToArray();
         var next=rows.Count>limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new BoardCursor(tx.Generation,page[^1].Id))) : null;
-        return new BoardPage(Outcome.Success,page,next);
+        return new BoardPage(Outcome.Success,page,next,tx.IsHumanAdministrator(actor));
     },ct);
     sealed record BoardCursor(Guid Generation,string Id);
     public Task<CardActivity?> ReadCardActivityAsync(IAuthenticatedActor actor,string id,CancellationToken ct=default) => store.TransactAsync(tx=> {
@@ -264,7 +274,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
     public Task<BoardStateSettings?> ReadStateSettingsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default)=>store.TransactAsync(tx=> {
         if(!tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
         var organize=actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
-        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId));
+        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),tx.IsHumanAdministrator(actor));
     },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);

@@ -204,6 +204,7 @@ public static class ServerHost {
         MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
+        MapMutation<RenameBoardMutation>(app,"/api/v1/boards/rename");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
         MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");

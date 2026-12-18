@@ -129,6 +129,10 @@ SELECT Id FROM Cards WHERE ColumnId=$column AND Deleted=0 AND ($visibleAfter IS 
 SELECT COUNT(*) FROM Sessions s WHERE InstanceId=$id AND PrincipalId=$p AND NormalizedName=$n AND Status='Active'
 AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE cl.SessionInstanceId=s.InstanceId AND cl.Status='Live' AND cl.ExpiresAt>$now))
 """,("id",worker.SessionInstance.ToString()),("p",worker.PrincipalId),("n",worker.NormalizedName),("now",Now.ToUnixTimeMilliseconds())))==1;
+    public BoardInfo RenameBoard(string id,string name) {
+        Execute("UPDATE Boards SET Name=$name,Revision=Revision+1 WHERE Id=$id",("name",name),("id",id));
+        return ReadBoard(id)!;
+    }
     public BoardInfo CreateBoard(string name) {
         var id=NewId(); Execute("INSERT INTO Boards(Id,Name) VALUES($id,$name)",("id",id),("name",name)); return ReadBoard(id)!;
     }

@@ -87,3 +87,27 @@ Review follow-up verified with `bash src/Build/verify.sh`. Single and batch crea
 On top of `c4a94a8`, `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed with the pinned stack in `src/Build/stack.json` (SDK 10.0.405, runtime 10.0.16) and Apple container 1.2.0. Both runs passed the race checks. Linux ARM64 manifest `sha256:fd45e9c45079da7a4c49a792b6e6433d5dc137b6154295a76636448b8cf9ce8e` passed the disposable HTTP and restart checks with UID 1654, zero capabilities and denied root filesystem writes. NoNewPrivs and Seccomp were both 0. The unconfigured HTTP smoke test correctly returned 503 for readiness.
 
 The same runtime manifest passed the configured HTTPS demo checks after `python3 src/Build/demo.py up --recreate`, including loopback publication and authentication enforcement.
+
+### Compact board navigation
+
+The top rail contains the board picker, search, inactive Done toggle (eye), refresh and Board setup (cog). Overflow adds column navigation arrows. The plus in Ready opens New card and focuses Title. If Ready is outside the visible grant, the first available column hosts the action. The details pane sits beside the board on wider displays.
+
+Verified with `bash src/Build/verify.sh`, `python3 src/Build/test-apple-containers.py` and `python3 src/Build/demo.py up --recreate` on the recorded stack and Apple container 1.2.0. Initial disk exhaustion interrupted image import. Removing the disposable proof image reclaimed 80.76 GB. Rebuilding both affected runtime tags resolved the mount failure. Manifest `sha256:2cee8c94a8bf65dcd46d1b1a20ba121b27cdfb52ab71274dbc36808e5b4b22c3` passed restart, isolation and HTTPS demo checks.
+
+Signed-in in-app browser checks at 1920 × 720 showed a 55 CSS pixel rail and all five demo columns. Ready plus focused Title and selected Ready. At 390 × 844 the rail wrapped search onto a second row and the cog opened setup alongside New card. No page overflow or visible buttons under 44 × 44 in those checks. Physical touch, on-screen keyboard and separate Chrome/Edge acceptance remain pending.
+
+### Touch and keyboard refinements
+
+The rail defaults to icons with accessible names. Board setup opens as a modal dialog. Its toolbar label preference is browser-local. The Ready control has a 40 px visible face inside a 56 × 56 CSS pixel button. It changes to a pencil while a draft is open. Disabled actions use native disabled state and a dashed border. Board notifications use a polite status region and float above the bottom edge. Tap the entire completed message to dismiss it. In-progress messages clear when work finishes. Recovery actions remain separate.
+
+Host verification passed with `bash src/Build/verify.sh` before the final icon and preference adjustments. The final `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` passed with Apple container 1.2.0 and the recorded stack, runtime manifest `sha256:315610f44807eb989d541c90af68b463baf81bb15ff903a055cd4e3e67f4916f`. Signed-in browser checks covered Escape preserving a draft, focus return, optional labels surviving reload, selection and independent save enablement. At 390 × 844 and 1920 × 720 the Ready target measured 56 × 56 with no visible board buttons under 44 × 44. The refresh notification measured 52 px high with 12 px bottom clearance at phone width. Dismissal kept the board in place. Physical touch and assistive technology testing remain outstanding.
+
+### Board names and creation
+
+A human installation Admin can select **＋ New board…** in the board picker. This uses `POST /api/v1/boards` with a name and the normal operation context, nonce and CSRF header. It creates a private board with Ready, Doing and Done. The picker switches to the result unless a card draft needs to stay on the original board. The initial owner setup flow remains separate.
+
+`GET /api/v1/boards` returns `canCreateBoard`. The board states query returns `canRenameBoard` and the board administration revision. Board setup is a modal. Enter a changed, nonblank board or state name to reveal a trailing checkmark, or press Enter. Board names have a 200-character limit. `POST /api/v1/boards/rename` takes `boardId`, `name`, `expectedAdministration` and the same mutation envelope. The transaction checks human Admin access and the current revision, updates only the name and board revision, and records `board.renamed`. A stale revision requires review. Neither the ID nor existing grants, cards or state IDs change.
+
+The board Refresh button reloads board data. An open tab continues running the frontend it originally loaded until page navigation or reload. Save drafts before reloading after a demo update.
+
+Verified with `bash src/Build/verify.sh`, `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` on the recorded stack and Apple container 1.2.0. Runtime manifest `sha256:d9187e4531d6f65a433824755978f3d641faece1a217269d61a45932666f3978`. HTTP and SQLite tests cover creation, rename, readback, CSRF, role denial, stale and missing revisions, invalid names and single-event replay. The signed-in browser opened and canceled New board, then verified Setup was modal and both checkmarks appeared on edit, aligned exactly with each input's right edge at 44 × 44, and disappeared on reverting. No persistent demo board changes were made.

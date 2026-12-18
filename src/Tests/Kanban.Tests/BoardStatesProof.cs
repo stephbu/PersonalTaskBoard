@@ -34,6 +34,16 @@ internal static class BoardStatesProof {
         await f.Command((e,n)=>new GrantBoardMutation(e,n,reader.PrincipalId,board.Id,BoardRole.Reader,null));
         Check((await f.App.ExecuteAsync(reader,new RenameStateMutation(await f.Context(reader),PhaseOneProof.Fixture.Nonce(),doing.Id,"Reader state",current.Administration))).Outcome==Outcome.PermissionDenied,"Reader cannot organize states");
         var settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        Check((await f.Command((e,n)=>new RenameBoardMutation(e,n,board.Id,"Blank revision",null))).Outcome==Outcome.MissingPrecondition,"board rename requires a revision");
+        Check((await f.Command((e,n)=>new RenameBoardMutation(e,n,board.Id,"   ",settings.Board.Administration))).Outcome==Outcome.InvalidInput,"board name cannot be blank");
+        foreach(var actor in new[]{human,reader,bot}){
+            var rename=new RenameBoardMutation(await f.Context(actor),PhaseOneProof.Fixture.Nonce(),board.Id,"Forbidden",settings.Board.Administration);
+            Check((await f.App.ExecuteAsync(actor,rename)).Outcome==Outcome.PermissionDenied,"board rename denied to "+actor.PrincipalId);
+        }
+        var renameBoard=new RenameBoardMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),board.Id,"Updated",settings.Board.Administration);
+        Check((await f.App.ExecuteAsync(f.Owner,renameBoard)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,renameBoard)).Replayed &&
+            (await f.App.HistoryAsync(f.Owner,board.Id)).Count(h=>h.EventType=="board.renamed")==1,"board rename replay writes one history entry");
+        settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
         var revision=settings.Board.Administration;
         Check((await f.Command((e,n)=>new AddStatesMutation(e,n,board.Id,["Test","test"],revision))).Outcome==Outcome.InvalidInput,"duplicate batch rejected atomically");
         var batch=await f.Command((e,n)=>new AddStatesMutation(e,n,board.Id,["Test","QA","Ship"],revision));
