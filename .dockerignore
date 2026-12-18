@@ -33,3 +33,14 @@
 **/appsettings*.json
 **/*credentials*.json
 **/*secrets*.json
+**/client_secret*.json
+**/*.local.json
+**/secrets/**
+**/.npmrc
+**/*.log
+**/*.log.*
+**/*.jks
+**/*.keystore
+**/*.binlog
+**/*.dmp
+**/*.oci

@@ -6,12 +6,25 @@
 # Local credentials and configuration
 .env
 .env.*
+*.env
 !.env.example
 !.env.*.example
+client_secret*.json
+*credentials*.json
+*secrets*.json
+appsettings*.json
+!appsettings*.example.json
+*.local.json
+secrets/
+.aws/
+.ssh/
+.npmrc
 *.pfx
 *.p12
 *.pem
 *.key
+*.jks
+*.keystore
 
 # Persistent application and certificate state
 /data/
@@ -26,6 +39,17 @@
 
 # The SQLite adapter is source, not a database directory.
 !src/Kanban.Storage.Sqlite/
+
+# Local diagnostic output and container exports
+*.log
+*.log.*
+*.binlog
+*.dmp
+*.tar
+*.tar.gz
+*.oci
+*.user
+*.suo
 
 # Build, dependency, and test artifacts
 **/bin/
