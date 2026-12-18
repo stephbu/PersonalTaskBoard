@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {Notice} from "./Notice";
+import {Notice,useNotice,failureTone} from "./Notice";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
 
@@ -24,7 +24,7 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
  const [nameConflict,setNameConflict]=useState(false);
  const [boardName,setBoardName]=useState("");
  const [names,setNames]=useState<Record<string,string>>({});
- const [input,setInput]=useState(""),[status,setStatus]=useState("Loading states…");
+ const [input,setInput]=useState(""),[status,setStatus]=useNotice("Loading states…");
  const [saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  const [removing,setRemoving]=useState(""),[destination,setDestination]=useState("");
  const heading=useRef<HTMLHeadingElement>(null);
@@ -51,7 +51,7 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
      setNameConflict(false);setSettings(result);setBoardName(result.board.name);onBoard(result.board);
      setNames(Object.fromEntries(result.columns.map(c=>[c.id,c.name])));
      setStatus("");
-   }).catch(()=>{if(!disposed)setStatus("Unable to load states. Reopen Board setup to retry.");});
+   }).catch(()=>{if(!disposed)setStatus("Unable to load states. Reopen Board setup to retry.","error");});
    return()=>{disposed=true;};
  },[boardId,reload]);
 
@@ -64,7 +64,7 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
      setSettings({...settings,board:data.board});setBoardName(data.board.name);onBoard(data.board);
      setStatus("Board renamed.");
    }catch(error){
-     setStatus(error instanceof RequestError&&error.status===412?"Board changed. Reload setup to review the current name.":"Could not confirm the rename. Your draft is kept.");
+     setStatus(error instanceof RequestError&&error.status===412?"Board changed. Reload setup to review the current name.":"Could not confirm the rename. Your draft is kept.",failureTone(error));
    }finally{setSaving(false);}
  }
  async function save(...[action,state]:["add"]|["rename"|"remove",State]){
@@ -99,7 +99,7 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
      setStatus(error instanceof RequestError && error.status===412?"States or cards changed. Reload setup and review before retrying.":
        error instanceof RequestError && error.message==="already_processing"?"Finish or release active claims before removing this state.":
        error instanceof RequestError && error.status===400?"Use unique, nonempty names of up to 200 characters each. The board supports up to 200 states.":
-       "Could not confirm the change. Check the board notice before retrying.");
+       "Could not confirm the change. Check the board notice before retrying.",failureTone(error));
    }finally{setSaving(false);}
  }
  function close(){
@@ -145,6 +145,6 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
      <button disabled={locked||additions.some(n=>!n)}>Add states</button>
    </form>}
    </section>
-   <Notice message={status} progress={saving?"Saving…":undefined} onDismiss={()=>setStatus("")}/>
+   <Notice {...status} progress={saving?"Saving…":undefined} onDismiss={()=>setStatus("")}/>
  </dialog>;
 }

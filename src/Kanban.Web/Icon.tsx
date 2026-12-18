@@ -1,5 +1,8 @@
 const paths = {
   history:"M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2",
+  warning:"M12 3 2 21h20Z M12 10v4m0 3v.2",
+  error:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 7v6m0 4v.1",
+  info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6m0-10v.1",
   board:"M3 4h18v16H3z M9 4v10 M15 4v13",
   edit:"M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4",
   plus:"M12 5v14 M5 12h14",
