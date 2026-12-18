@@ -120,7 +120,11 @@ internal static class PhaseThreeProof {
         var stateAdd=await owner.Mutate("/api/v1/states",(e,n)=>new CreateStateMutation(e,n,data.Board.Id,"Blocked",Data(stateRename).Board!.Administration));
         Check(stateAdd.Outcome==Outcome.Success && Data(stateAdd).Columns![0].Kind=="Intermediate","HTTP setup adds free-form state");
         Check((await stranger.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"hijack"))).Outcome==Outcome.PermissionDenied,"wrong configured subject cannot bootstrap owner access");
-        var created=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card"));
+        var created=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card","First description",["ui,ux"," Build ","build"]));
+        var savedCard=await (await owner.Get("/api/v1/cards/"+Data(created).Card!.Id)).Content.ReadFromJsonAsync<Card>();
+        Check(savedCard?.Description=="First description" && savedCard.Tags.SequenceEqual(["BUILD","UI,UX"]),"creation persists description and normalized tags together");
+        var invalid=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board.Id,data.Columns[0].Id,"invalid","draft",[new string('x',81)]));
+        Check(invalid.Outcome==Outcome.InvalidInput,"invalid initial tags reject creation before writing");
         await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"second private card"));
         var firstPage=await (await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?limit=1")).Content.ReadFromJsonAsync<JsonElement>();
         Check(firstPage.GetProperty("cards").GetArrayLength()==1 && firstPage.GetProperty("nextCursor").ValueKind==JsonValueKind.String,"HTTP card limit yields a bounded page and continuation");

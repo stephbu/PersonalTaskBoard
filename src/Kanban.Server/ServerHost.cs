@@ -200,6 +200,8 @@ public static class ServerHost {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
         app.MapBoardQueries();
+        MapMutation<AddStatesMutation>(app,"/api/v1/states/add");
+        MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
@@ -209,7 +211,12 @@ public static class ServerHost {
             app.MapOAuthFoundation();app.MapOAuthConsent();app.MapAgentSetup();
             app.MapMcp("/mcp/v2").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
         }
-        app.UseDefaultFiles();app.UseStaticFiles();
+        app.UseDefaultFiles();
+        app.UseStaticFiles(new StaticFileOptions {
+            OnPrepareResponse = response => {
+                if(response.File.Name=="index.html")response.Context.Response.Headers.CacheControl="no-store";
+            }
+        });
         return app;
     }
     static void MapMutation<T>(WebApplication app,string path) where T:BoardMutation => app.MapPost(path,async(T request,HttpContext c,BoardApplication boards)=>

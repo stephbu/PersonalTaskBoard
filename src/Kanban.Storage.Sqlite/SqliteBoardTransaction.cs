@@ -84,7 +84,7 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         var row = Rows("SELECT Name,Revision FROM Boards WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],Version(id,RevisionDomain.Administration,(long)row[1]));
     }
-    public IReadOnlyList<ColumnInfo> ListColumns(string boardId) => Rows("SELECT Id FROM Columns WHERE BoardId=$board ORDER BY CASE Kind WHEN 'Ready' THEN 0 WHEN 'Done' THEN 2 ELSE 1 END,Id",("board",boardId)).Select(r=>ReadColumn((string)r[0])!).ToArray();
+    public IReadOnlyList<ColumnInfo> ListColumns(string boardId) => Rows("SELECT Id FROM Columns WHERE BoardId=$board ORDER BY CASE Kind WHEN 'Ready' THEN 0 WHEN 'Done' THEN 2 ELSE 1 END,rowid",("board",boardId)).Select(r=>ReadColumn((string)r[0])!).ToArray();
     public ColumnInfo? ReadColumn(string id) {
         var row = Rows("SELECT BoardId,Name,Kind,Revision,OrderRevision FROM Columns WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null ? null : new(id,(string)row[0],(string)row[1],(string)row[2],Version(id,RevisionDomain.Administration,(long)row[3]),Version(id,RevisionDomain.ColumnOrder,(long)row[4]));
@@ -135,6 +135,37 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
     public ColumnInfo[] CreateInitialColumns(string board) => new[] { ("Ready","Ready"),("Doing","Intermediate"),("Done","Done") }.Select(item=> {
         var id=NewId(); Execute("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES($id,$b,$name,$kind)",("id",id),("b",board),("name",item.Item1),("kind",item.Item2)); return ReadColumn(id)!;
     }).ToArray();
+    public bool RemoveState(ColumnInfo source, ColumnInfo destination, string actor) {
+        if(Scalar("""
+            SELECT 1 FROM Claims cl JOIN Cards c ON c.Id=cl.CardId
+            WHERE c.ColumnId=$id AND cl.Status='Live' AND cl.ExpiresAt>$now LIMIT 1
+            """,("id",source.Id),("now",Now.ToUnixTimeMilliseconds())) is not null)return false;
+        var cards=Rows("SELECT Id FROM Cards WHERE ColumnId=$id AND Deleted=0 ORDER BY Rank,Id",("id",source.Id));
+        foreach(var row in cards) {
+            var id=(string)row[0];
+            Execute("""
+                UPDATE Cards SET ColumnId=$to,Rank=$rank,ContentRevision=ContentRevision+1,
+                    MetadataRevision=MetadataRevision+1,ChangedAt=$now WHERE Id=$id
+                """,("to",destination.Id),("rank",AppendRank(destination.Id)),("now",Now.ToUnixTimeMilliseconds()),("id",id));
+            AppendEvents(actor,[new(source.BoardId,destination.Id,id)],["card.moved"],null);
+        }
+        if(cards.Count>0)Execute("UPDATE Columns SET OrderRevision=OrderRevision+1 WHERE Id=$id",("id",destination.Id));
+        // The foreign key must remain valid. Preserve the removed ID separately for explicit restore.
+        foreach(var row in Rows("SELECT Id FROM Cards WHERE ColumnId=$id AND Deleted=1 ORDER BY Id",("id",source.Id)))
+            AppendEvents(actor,[new(source.BoardId,source.Id,(string)row[0])],["card.deleted_state_removed"],source.Id);
+        Execute("UPDATE Cards SET ColumnId=$to WHERE ColumnId=$id AND Deleted=1",("to",destination.Id),("id",source.Id));
+        Execute("""
+            UPDATE BoardGrants SET Revision=Revision+1 WHERE BoardId=$board AND PrincipalId IN (
+                SELECT PrincipalId FROM ColumnGrants WHERE ColumnId=$id UNION
+                SELECT PrincipalId FROM ClaimSourceGrants WHERE ColumnId=$id UNION
+                SELECT PrincipalId FROM MoveDestinationGrants WHERE ColumnId=$id)
+            """,("board",source.BoardId),("id",source.Id));
+        foreach(var table in new[]{"ColumnGrants","ClaimSourceGrants","MoveDestinationGrants"})
+            Execute($"DELETE FROM {table} WHERE ColumnId=$id",("id",source.Id));
+        Execute("DELETE FROM Columns WHERE Id=$id",("id",source.Id));
+        Execute("UPDATE Boards SET Revision=Revision+1 WHERE Id=$id",("id",source.BoardId));
+        return true;
+    }
     public ColumnInfo CreateState(string boardId,string name) {
         var id=NewId();
         Execute("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES($id,$board,$name,'Intermediate')",("id",id),("board",boardId),("name",name));

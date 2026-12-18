@@ -52,6 +52,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     Claim? ReadLiveClaim(string cardId);
     bool IsOriginalSessionActive(WorkerBinding worker);
     BoardInfo CreateBoard(string name);
+    bool RemoveState(ColumnInfo source, ColumnInfo destination, string actor);
     ColumnInfo CreateState(string boardId,string name);
     ColumnInfo RenameState(string columnId,string name);
     ColumnInfo[] CreateInitialColumns(string boardId);
@@ -73,7 +74,9 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
 public abstract record BoardMutation(string OperationContext, string OperationNonce);
 public sealed record CreateBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
 public sealed record CreateCardMutation(string OperationContext, string OperationNonce, string BoardId, string ColumnId,
-    string Title, string? Description = null) : BoardMutation(OperationContext, OperationNonce);
+    string Title, string? Description = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? Tags = null) : BoardMutation(OperationContext, OperationNonce);
 public sealed record EditCardMutation(string OperationContext, string OperationNonce, string CardId, string Title,
     string? Description, Revision? ExpectedContent, string? OverrideReason = null, Revision? ExpectedLease = null) : BoardMutation(OperationContext, OperationNonce);
 public sealed record TagCardMutation(string OperationContext, string OperationNonce, string CardId, string[] Tags,
@@ -104,4 +107,8 @@ public sealed record MoveCardMutation(string OperationContext, string OperationN
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList);
+
+public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
+public sealed record RemoveStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string DestinationId,
+    Revision? ExpectedAdministration,Revision? ExpectedSourceOrder,Revision? ExpectedDestinationOrder):BoardMutation(OperationContext,OperationNonce);

@@ -33,5 +33,43 @@ internal static class BoardStatesProof {
         var reader=new PhaseOneProof.Actor("reader",true,"browser");f.Identity(reader.PrincipalId);
         await f.Command((e,n)=>new GrantBoardMutation(e,n,reader.PrincipalId,board.Id,BoardRole.Reader,null));
         Check((await f.App.ExecuteAsync(reader,new RenameStateMutation(await f.Context(reader),PhaseOneProof.Fixture.Nonce(),doing.Id,"Reader state",current.Administration))).Outcome==Outcome.PermissionDenied,"Reader cannot organize states");
+        var settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        var revision=settings.Board.Administration;
+        Check((await f.Command((e,n)=>new AddStatesMutation(e,n,board.Id,["Test","test"],revision))).Outcome==Outcome.InvalidInput,"duplicate batch rejected atomically");
+        var batch=await f.Command((e,n)=>new AddStatesMutation(e,n,board.Id,["Test","QA","Ship"],revision));
+        settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        Check(batch.Outcome==Outcome.Success && settings.Columns.TakeLast(4).Select(c=>c.Name).SequenceEqual(["Test","QA","Ship","Done"]),"batch keeps input order before Done");
+        var source=settings.Columns.Single(c=>c.Name=="Test");
+        var target=settings.Columns.Single(c=>c.Name=="QA");
+        var first=await f.Card(board.Id,source.Id);
+        var second=await f.Card(board.Id,source.Id);
+        var existing=await f.Card(board.Id,target.Id);
+        var deleted=await f.Card(board.Id,source.Id);
+        f.Sql($"UPDATE Cards SET Deleted=1 WHERE Id='{deleted.Id}'");
+        var limited=new PhaseOneProof.Actor("limited",true,"browser");
+        f.Identity(limited.PrincipalId);
+        var grant=await f.Command((e,n)=>new GrantBoardMutation(e,n,limited.PrincipalId,board.Id,BoardRole.Contributor,[source.Id],
+            ClaimSources:new(false,[source.Id]),MoveDestinations:new(false,[source.Id])));
+        Check(grant.Outcome==Outcome.Success &&
+            (await f.App.ExecuteAsync(limited,new CreateStateMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,"Extra",settings.Board.Administration))).Outcome==Outcome.PermissionDenied &&
+            (await f.App.ExecuteAsync(limited,new AddStatesMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,["Extra"],settings.Board.Administration))).Outcome==Outcome.PermissionDenied,
+            "restricted Contributor cannot add via either endpoint");
+        var oldOrder=source.Order;
+        source=(await f.App.ReadColumnAsync(f.Owner,source.Id))!;
+        target=(await f.App.ReadColumnAsync(f.Owner,target.Id))!;
+        RemoveStateMutation Remove(string e,string n)=>new(e,n,board.Id,source.Id,target.Id,settings.Board.Administration,source.Order,target.Order);
+        Check((await f.Command((e,n)=>Remove(e,n) with {ExpectedSourceOrder=oldOrder})).Outcome==Outcome.StalePrecondition,"removal checks order");
+        var remove=Remove(await f.Context(),PhaseOneProof.Fixture.Nonce());
+        Check((await f.App.ExecuteAsync(f.Owner,remove)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,remove)).Replayed,"removal replays after source is gone");
+        Check((await f.App.ListCardsAsync(f.Owner,target.Id)).Cards.Select(c=>c.Id).SequenceEqual([existing.Id,first.Id,second.Id]),"removed cards append in priority order");
+        Check(f.Number($"SELECT COUNT(*) FROM History WHERE ResourceId='{deleted.Id}' AND EventType='card.deleted_state_removed' AND Reason='{source.Id}'")==1 &&
+            await f.App.ReadCardAsync(f.Owner,deleted.Id)==null,"deleted card retains removed state reference and stays hidden");
+        Check(await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(limited.PrincipalId,board.Id) is
+            { Columns: [], ClaimSources: [], MoveDestinations: [], Administration.Counter: 2 }),"grant cleanup preserves empty selections and revises grant");
+        f.Claim(worker,first.Id);
+        settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        source=settings.Columns.Single(c=>c.Name=="QA");
+        target=settings.Columns.Single(c=>c.Name=="Ship");
+        Check((await f.Command((e,n)=>Remove(e,n))).Outcome==Outcome.AlreadyProcessing && await f.App.ReadColumnAsync(f.Owner,source.Id)!=null,"active claim blocks removal");
     }
 }
