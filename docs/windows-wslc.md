@@ -87,7 +87,7 @@ wslc.exe run --rm -d --name $name --read-only --cap-drop ALL `
   -e ASPNETCORE_URLS=http://0.0.0.0:8080 -p 127.0.0.1:18080:8080 personaltaskboard:wsl-check
 if ($LASTEXITCODE -ne 0) { throw "WSLC startup failed" }
 try {
-  wslc.exe exec $name id
+  wslc.exe exec $name dotnet --list-runtimes
   curl.exe --retry 5 --retry-connrefused --fail http://127.0.0.1:18080/health/live
   curl.exe -sS -o NUL -w "%{http_code}" http://127.0.0.1:18080/health/ready
 } finally {
@@ -95,7 +95,7 @@ try {
 }
 ```
 
-Expect a non-root UID, liveness 200 and readiness 503 because this instance has no owner or durable configuration. Verify the listener is loopback-only. This HTTP check cannot sign users in.
+Expect Microsoft.AspNetCore.App and Microsoft.NETCore.App at the recorded version. Verify the effective non-root identity separately with the supported runtime inspection tools. The distroless image has no shell or `id` command. Expect liveness 200 and readiness 503 because this instance has no owner or durable configuration. Verify the listener is loopback-only. This HTTP check cannot sign users in.
 
 ## Authenticated development in WSL2
 

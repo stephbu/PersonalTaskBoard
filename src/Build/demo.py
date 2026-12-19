@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from container_context import prepare_context
+from runtime_probe import STACK, check_runtime, probe_mount
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNER_KEY = 'io.personaltaskboard.demo-owner'
@@ -117,7 +118,7 @@ def build():
                '--label', 'org.opencontainers.image.revision=' + revision,
                '--label', 'io.personaltaskboard.source-dirty=' + str(bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))).lower(),
                ]
-        engine('build', *common, '--target', 'build', '-t', PROOF_IMAGE, directory)
+        engine('build', *common, '--target', 'volume-proof', '-t', PROOF_IMAGE, directory)
         engine('build', *common, '-t', IMAGE, directory)
 
 
@@ -167,7 +168,7 @@ chown 1654:1654 /private /data /data/keys
                '--mount', f'type=bind,source={seed},target=/seed,readonly',
                '--mount', f'type=volume,source={name}-private,target=/private',
                '--mount', f'type=volume,source={name}-data,target=/data',
-               '--entrypoint', '/bin/sh', IMAGE, '-ec', script)
+               '--entrypoint', '/bin/sh', STACK['provisionImage'], '-ec', script)
     private_json(directory / 'manifest.json', {'certificate': str(certificate), 'administrator': principal})
 
 
@@ -179,12 +180,12 @@ def verify_volume(name):
     try:
         engine('run', '--rm', '--read-only', '--uid', '0', '--cap-drop', 'ALL', '--cap-add', 'CHOWN',
                '--cpus', '1', '--memory', '256M', '--mount', f'type=volume,source={volume},target=/proof',
-               '--entrypoint', '/bin/sh', IMAGE, '-ec', 'chmod 700 /proof; chown 1654:1654 /proof')
+               '--entrypoint', '/bin/sh', STACK['provisionImage'], '-ec', 'chmod 700 /proof; chown 1654:1654 /proof')
         engine('run', '--rm', '--read-only', '--uid', UID, '--gid', UID, '--cap-drop', 'ALL',
                '--cpus', '2', '--memory', '512M', '--mount', 'type=tmpfs,target=/tmp,size=64M,mode=1777',
                '--mount', f'type=volume,source={volume},target=/proof', '--env', 'TMPDIR=/proof',
                '--entrypoint', 'dotnet', PROOF_IMAGE,
-               '/source/src/Tests/Kanban.Tests/bin/Release/net10.0/Kanban.Tests.dll', '--sqlite-proof')
+               f"/tests/{STACK['targetFramework']}/Kanban.Tests.dll", '--sqlite-proof')
         print('PASS real SQLite concurrency/restart proof on an Apple ext4 named volume; demo data was not mounted')
     finally:
         metadata = inspect('volume', volume)
@@ -231,15 +232,7 @@ def check(name, directory):
     assert config['readOnly'] and config['capDrop'] == ['ALL'] and not config.get('capAdd')
     assert len(config['publishedPorts']) == 1 and config['publishedPorts'][0]['hostAddress'] == '127.0.0.1'
     assert config['resources']['cpus'] == 2 and config['resources']['memoryInBytes'] == 512 * 1024 * 1024
-    assert engine('exec', name, 'id', '-u', capture=True).stdout.strip() == UID
-    marker = '.demo-check-' + os.urandom(4).hex()
-    engine('exec', name, 'sh', '-ec',
-           'for dir in /app /run/ptb-demo; do if touch "$dir/$1" 2>/dev/null; then rm -f "$dir/$1"; exit 1; fi; done; touch "/data/$1"; rm "/data/$1"',
-           'check', marker)
-    assert engine('exec', name, 'stat', '-c', '%a:%u', '/run/ptb-demo/google.json', capture=True).stdout.strip() == '600:' + UID
-    status = engine('exec', name, 'cat', '/proc/1/status', capture=True).stdout
-    fields = dict(line.split(':', 1) for line in status.splitlines() if ':' in line)
-    assert all(int(fields[field].strip(), 16) == 0 for field in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb'))
+    check_runtime(name, 'demo')
     assert probe(directory, '/health/live')[0] == 200
     root_status, root_body = probe(directory, '/')
     assert root_status == 200 and b'PersonalTaskBoard' in root_body
@@ -307,6 +300,7 @@ def main():
             build()
         if engine('image', 'inspect', IMAGE, check=False, capture=True).returncode:
             raise RuntimeError('Build the demo image before using --no-build')
+        mount = probe_mount()
         if metadata:
             engine('stop', args.name, check=False, capture=True)
             engine('delete', args.name)
@@ -326,6 +320,7 @@ def main():
                '--mount', 'type=tmpfs,target=/tmp,size=64M,mode=1777',
                '--mount', f'type=volume,source={args.name}-data,target=/data',
                '--mount', f'type=volume,source={args.name}-private,target=/run/ptb-demo,readonly',
+               '--mount', mount,
                '--env', 'KANBAN_CONFIG_FILE=/run/ptb-demo/settings.json',
                '--publish', '127.0.0.1:7443:7443', IMAGE)
     wait_live(directory)

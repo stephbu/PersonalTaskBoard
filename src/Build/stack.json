@@ -1,12 +1,13 @@
 {
   "source": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json",
-  "resolvedUtc": "2026-12-16T13:26:13.713525+00:00",
+  "resolvedUtc": "2026-12-19T01:15:28.948543+00:00",
   "channel": "10.0",
   "targetFramework": "net10.0",
   "sdk": "10.0.405",
   "runtime": "10.0.16",
-  "sdkImage": "mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da",
-  "runtimeImage": "mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:70aed2775011f119f2f2cca25a498b252db7bd67e6a683fd2b76ac729c21e784",
+  "sdkImage": "mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e",
+  "runtimeImage": "mcr.microsoft.com/dotnet/aspnet:10.0-azurelinux3.0-distroless-extra@sha256:5efca42a75c78c16876e36912483be9152f5b26948a83500c364a2a0c9d61b04",
+  "provisionImage": "mcr.microsoft.com/dotnet/runtime-deps:10.0.16@sha256:77715ec065db6f182bcccc57fe46b35d526b81d31c0bb0ff951ade2d2adcd414",
   "sdkFiles": [
     {
       "name": "dotnet-sdk-linux-arm.tar.gz",
@@ -105,5 +106,5 @@
       "hash": "4f363d3ad87362fb5fafdc24635c18bcd5ba8fe3f52942b76ae394cee0b5c002c7a21822020d55646fdc34f7840cff251396da4dd53e6d690f82b9b374f49177"
     }
   ],
-  "sourceRevision": "d962db44565585f1bccbdd8c75419eea21637dc6"
+  "sourceRevision": "2ea834010d305142cc7710d1bc4a2ec8afb9f7973e2078919b5cd88690656249"
 }

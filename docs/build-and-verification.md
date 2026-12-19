@@ -58,6 +58,12 @@ The latest security audit, fixes and runtime limitations are recorded in [contai
 
 The current empty-database schema is version 2. Existing schema-1 databases are refused until the gated upgrade workflow exists; use disposable proof data. Builds use one MSBuild node with build-server reuse disabled after intermittent host worker startup failures.
 
+## Azure Linux distroless
+
+The final Dockerfile stage uses Microsoft's [Azure Linux ASP.NET image](https://github.com/dotnet/dotnet-docker/blob/main/documentation/azurelinux.md), in the Mariner distribution family. `resolve.py` selects `mcr.microsoft.com/dotnet/aspnet:10.0-azurelinux3.0-distroless-extra` for .NET 10, checks the channel against the patch-specific manifest and records a digest pin in [stack.json](../src/Build/stack.json). The plain `10.0` tag resolves to a different image. The extra variant retains ICU and time-zone data. Builds reuse the recorded digest until the next explicit resolution. SDK, app runtime and one-shot provisioning helper manifests must include Linux amd64 and arm64.
+
+The SDK stage runs the proofs and publishes the service. Only published output enters the distroless runtime. Apple Containers smoke tests and the local demo compile the dependency-free [runtime probe](../src/Tests/RuntimeProbe/Program.cs) with the repository SDK and locked restore. They mount only its DLL read-only and run it with the installed dotnet host. The probe checks PID 1 and its own credentials, caps, mount flags, process limits, write restrictions, ICU, time zones and absence of shell, SDK and package tools. Only the disposable smoke instance exercises scratch exhaustion. The demo also verifies read-only configuration and owner-only permissions. These checks do not certify a package vulnerability scan.
+
 ## Phase 3 human authentication
 
 See [Google local setup](google-local-setup.md) for the private registration/configuration, trusted certificate, identity discovery and explicit owner binding. The full verification runner now includes the actual first-party OIDC/cookie handler with a test backchannel and real SQLite; it runs on both macOS and Apple Containers Linux ARM64. [Phase 3 evidence](phase-3-human-auth.md) records counts, image digest, real Google results and the completed live second-account privacy check. These deterministic proofs do not replace the real account gate. The unconfigured HTTP container smoke now expects private API rejection (400), readiness 503 and MCP 404.
@@ -65,3 +71,11 @@ See [Google local setup](google-local-setup.md) for the private registration/con
 ## User Principal and local demo follow-up
 
 Administrator configuration now accepts `Security.Administrator.UserPrincipal`. Completed validated Google enrollment durably pins issuer/subject in private `keys/administrator-binding.json`; preserve this file across recreation and exclude it from portable exports. Existing state without its required pin fails closed. See [Google setup](google-local-setup.md) and [persistent Apple demo instructions](local-demo.md).
+
+## Azure Linux distroless verification
+
+On Apple container 1.2.0 (Linux ARM64), `python3 src/Build/resolve.py` matched the ASP.NET 10.0 Azure Linux 3.0 distroless-extra channel to 10.0.16. The SDK 10.0.405 and image digests are in `src/Build/stack.json`. Host verification passed with `bash src/Build/verify.sh`.
+
+`python3 src/Build/test-apple-containers.py` passed Linux proofs, HTTP and restart checks on image `sha256:0352d7a5682915ca6115990098c695795a1c90fa66eec41ae4dcbf966f897f82`. The probe confirmed UID/GID 1654, zero effective capabilities, read-only root, bounded scratch, ICU and time zones. NoNewPrivs and Seccomp both reported 0.
+
+With `python3 src/Build/demo.py`, `build` and `verify-volume` passed SQLite concurrency and restart checks on disposable storage. The persistent HTTPS demo passed readiness and anonymous API rejection after `up --no-build --recreate` and `restart`. This run did not repeat Google consent or test Windows.

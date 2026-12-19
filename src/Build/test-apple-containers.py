@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 import uuid
 from container_context import prepare_context
+from runtime_probe import check_runtime, probe_mount
 
 root = pathlib.Path(__file__).resolve().parents[2]
 stack = json.loads((root / 'src/Build/stack.json').read_text())
@@ -123,40 +124,9 @@ def security_checks():
     ports = metadata['publishedPorts']
     assert len(ports) == 1 and ports[0]['hostAddress'] == '127.0.0.1'
     mounts = metadata['mounts']
-    assert len(mounts) == 1 and mounts[0]['destination'] == '/tmp' and 'tmpfs' in mounts[0]['type']
-    uid = capture('exec', name, 'id', '-u').strip()
-    assert uid.isdigit() and uid != '0', uid
-    # Inspect PID 1, rather than assuming the exec process inherited all restrictions.
-    status = capture('exec', name, 'cat', '/proc/1/status')
-    fields = dict(line.split(':', 1) for line in status.splitlines() if ':' in line)
-    for field in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb'):
-        assert int(fields[field].strip(), 16) == 0, field
-    limits = capture('exec', name, 'cat', '/proc/1/limits')
-    for line in limits.splitlines():
-        if line.startswith('Max open files'):
-            assert line.split()[3:5] == ['1024', '1024'], line
-        if line.startswith('Max processes'):
-            assert line.split()[2:4] == ['128', '128'], line
-    # Negative checks fail the test if the forbidden write unexpectedly succeeds.
-    run('exec', name, 'sh', '-ec',
-        'if touch /app/.security-write-probe 2>/dev/null; then exit 1; fi; '
-        'if touch /etc/.security-write-probe 2>/dev/null; then exit 1; fi; '
-        'touch /tmp/.security-write-probe; rm /tmp/.security-write-probe; '
-        'test ! -e /run/secrets; test ! -d /usr/share/dotnet/sdk; '
-        'test ! -e /app/Program.cs; test ! -e /app/.git')
-    assert capture('exec', name, 'stat', '-f', '-c', '%T', '/tmp').strip() == 'tmpfs'
-    # The generic tmpfs mount has an empty source name in /proc/mounts and df;
-    # parse df's fixed trailing columns rather than assuming a source column.
-    scratch_kib = int(capture('exec', name, 'df', '-kP', '/tmp').splitlines()[-1].split()[-5])
-    assert scratch_kib == 64 * 1024, scratch_kib
-    # Exceed the observed mount capacity, without exceeding the 512 MiB VM budget.
-    run('exec', name, 'sh', '-ec',
-        'if dd if=/dev/zero of=/tmp/.size-probe bs=1M count=65 2>/dev/null; '
-        'then rm -f /tmp/.size-probe; exit 1; fi; rm -f /tmp/.size-probe')
-    print('PASS effective security: UID ' + uid + ', zero capabilities, read-only writes denied, '
-          '2 CPUs/512 MiB, nofile 1024/nproc 128, scratch capacity ' + str(scratch_kib) + ' KiB enforced', flush=True)
-    print('Runtime observations: NoNewPrivs=' + fields.get('NoNewPrivs', '').strip()
-          + ', Seccomp=' + fields.get('Seccomp', '').strip(), flush=True)
+    assert len(mounts) == 2 and {m['destination'] for m in mounts} == {'/tmp', '/probe'}
+    assert any(m['destination'] == '/tmp' and 'tmpfs' in m['type'] for m in mounts)
+    check_runtime(name, 'smoke')
 
 try:
     # Mark ownership before invoking run: a partially failed start can leave a created resource.
@@ -165,6 +135,7 @@ try:
         '--cpus', '2', '--memory', '512M',
         '--ulimit', 'nofile=1024:1024', '--ulimit', 'nproc=128:128',
         '--mount', 'type=tmpfs,target=/tmp,size=64M,mode=1777',
+        '--mount', probe_mount(),
         '--env', 'ASPNETCORE_URLS=http://0.0.0.0:8080',
         '--publish', f'127.0.0.1:{port}:8080', image)
     probe()

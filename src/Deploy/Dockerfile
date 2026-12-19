@@ -15,7 +15,14 @@ RUN dotnet restore PersonalTaskBoard.sln --locked-mode \
     && dotnet build PersonalTaskBoard.sln -c Release --no-restore --disable-build-servers -m:1 \
     && dotnet run --project src/Tests/Kanban.Tests -c Release --no-build \
     && dotnet publish src/Kanban.Server -c Release --no-restore --disable-build-servers -m:1 -o /publish
-FROM ${RUNTIME_IMAGE}
+
+# Separate SQLite proof on the same distroless ASP.NET base, without the SDK.
+FROM ${RUNTIME_IMAGE} AS volume-proof
+WORKDIR /tests
+COPY --from=build /source/src/Tests/Kanban.Tests/bin/Release/ ./
+USER $APP_UID
+
+FROM ${RUNTIME_IMAGE} AS runtime
 WORKDIR /app
 COPY --from=build /publish/ ./
 USER $APP_UID
