@@ -197,3 +197,10 @@ body:has(.card-dialog[open]){overflow:hidden}
 .refresh-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:8px}
 .refresh-setting select{width:auto;flex-shrink:0}
 .offline-status{grid-column:1/-1;background:#fff3cd;color:#664d03;padding:6px 10px;border-radius:6px}
+@media (hover:hover) and (pointer:fine){
+ .card[draggable=true]{cursor:grab}
+ .card[draggable=true]:active{cursor:grabbing}
+}
+.card[data-drop]{outline:2px solid #165941;outline-offset:-2px}
+.card[data-drop=before]{box-shadow:0 -4px #165941}
+.card[data-drop=after]{box-shadow:0 4px #165941}

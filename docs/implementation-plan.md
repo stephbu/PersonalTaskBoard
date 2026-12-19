@@ -175,7 +175,7 @@ Status: started with the [authenticated query API slice](phase-5-board-api.md); 
 
 - Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
 - Build board picker, name/URL/QR navigation, compact landscape columns, details/edit forms, create/move, tags and actual owner display. Render the agreed plain text and safe links.
-- Implement anchor-based touch controls and drag using the same command, never numeric partial-list positions. Initially load 50 cards per column and Load more; the server still searches the complete eligible queue for claims.
+- Verify [same-column priority drag and touch controls](phase-5-board-api.md#same-column-priority-r26) with the same anchor-based command, never numeric partial-list positions. Initially load 50 cards per column and Load more; the server still searches the complete eligible queue for claims.
 - Define cursor/order reconciliation when cards are reranked, moved or deleted between pages. Detect stale traversal and reconcile explicitly without silently dropping or duplicating cards; apply the same query contract to API/MCP and browser loading.
 - Add simple case-insensitive board search, tag/column filters, hidden Done controls/counts and the configurable 24-hour inactivity filter.
 - Enforce Done as nonclaimable and support authorized human reopening; agents cannot move an unclaimed Done card to bypass their own-claim rule. Implement the R2.5 inactivity calculation and verify that reads, polling and operational logging never reset it or turn time-based hiding into a mutation.

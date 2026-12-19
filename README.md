@@ -6,10 +6,17 @@ A self-hosted Kanban board for people and software agents. Organize cards by sta
 
 *Screenshot of the built web app with fictional sample cards. New boards start empty.*
 
+## Key features
+
+- **Web UI** — Organize cards in custom states, filter the board in place, and adjust priorities with a mouse, keyboard or touch.
+- **[HTTP API](docs/phase-5-board-api.md)** — Read boards and update cards through `/api/v1`. Revision checks protect concurrent edits.
+- **[MCP server](docs/phase-4-oauth-mcp.md)** — Connect Codex or another MCP client to `/mcp/v2`. Grant board-specific access so agents can find work, claim cards and finish tasks.
+
 ## Use the board
 
 - **Create a card** with **+** in Ready. Enter a title, description, state and optional routing tags, one per line.
 - **Open a card** to edit it, move it, change priority or inspect its dated history. Active claims protect the card’s content and state.
+- **Reorder cards** by dragging onto the upper or lower half of another card in the same column. Clear the filter first. On touch or keyboard, open the card and use the priority arrows. Change state separately in card details.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
 - **Customize the workflow** under the setup cog. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
 - **Set auto-refresh** in Board setup. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
