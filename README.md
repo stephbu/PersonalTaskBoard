@@ -13,6 +13,12 @@ A self-hosted Kanban board for people and software agents. Organize cards by sta
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
 - **Customize the workflow** under the setup cog. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in Setup.
+- **Copy a board link** or display its QR code under **Board setup → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
+- **Connect Codex** under **Board setup → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
+
+## Run locally on Windows
+
+Follow the [Windows, WSL2 and WSLC guide](docs/windows-wslc.md) for the Linux checkout, pinned image build, disposable container check and authenticated development server. Windows runtime acceptance is pending.
 
 ## Run locally on macOS
 

@@ -169,7 +169,7 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls and unified debounced prefix search and shared Done inactivity filtering are implemented; full UI acceptance and remaining command/query contracts are pending.
 
-[Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
+[Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
 **Work**
 

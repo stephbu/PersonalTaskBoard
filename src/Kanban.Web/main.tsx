@@ -14,6 +14,10 @@ type Column={id:string;name:string;kind:string;order:unknown};
 export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;metadata:unknown};
 type Activity={workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
 type Page={cards:Card[];nextCursor:string|null;orderRevision:unknown;hiddenCount:number};
+function linkedBoard(){
+ return /^\/boards\/([a-f0-9]{32})\/?$/i.exec(location.pathname)?.[1];
+}
+
 function App(){
  const principalId=useRef("");
  const [authenticated,setAuthenticated]=useState<boolean|null>(null),[boards,setBoards]=useState<Board[]>([]),[boardId,setBoardId]=useState("");
@@ -100,10 +104,44 @@ function App(){
  const hasDraft=editingDraft||Boolean(creating&&(createTitle||createDescription||createTags));
  useEffect(()=>{const protect=(event:BeforeUnloadEvent)=>{if(hasDraft||boardName||pending.current){event.preventDefault();event.returnValue="";}};window.addEventListener("beforeunload",protect);return()=>window.removeEventListener("beforeunload",protect);},[hasDraft,boardName]);
  useEffect(()=>{loadedCounts.current=Object.fromEntries(Object.entries(pages).map(([id,page])=>[id,page.cards.length]));},[pages]);
+ useEffect(()=>{
+   if(boardId)history.replaceState(null,"","/boards/"+encodeURIComponent(boardId));
+ },[boardId]);
  const pending=useRef<{path:string;input:string;body:string;expired?:boolean;reviewed?:boolean}|null>(null);
  function error(e:unknown){if(e instanceof RequestError&&e.status===401)setAuthenticated(false);setNotice(e instanceof Error?e.message:"Unable to connect. Try again.",failureTone(e));}
- useEffect(()=>{let disposed=false;(async()=>{try{const session=await request<{csrfToken:string;principalId:string}>("/api/v1/session");if(disposed)return;principalId.current=session.principalId;csrf.current=session.csrfToken;setAuthenticated(true);
- const result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v1/boards");if(disposed)return;setCanCreateBoard(result.canCreateBoard);setBoards(result.boards);setBoardCursor(result.nextCursor);setBoardId(result.boards[0]?.id??"");}catch(e){if(!disposed){setAuthenticated(false);error(e);}}})();return()=>{disposed=true;};},[]);
+ useEffect(()=>{
+   let disposed=false;
+   async function openBoard(){
+     const session=await request<{csrfToken:string;principalId:string}>("/api/v1/session");
+     if(disposed)return;
+     principalId.current=session.principalId;
+     csrf.current=session.csrfToken;
+     const result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v1/boards");
+     if(disposed)return;
+     setCanCreateBoard(result.canCreateBoard);
+     setBoards(result.boards);
+     setBoardCursor(result.nextCursor);
+     const target=linkedBoard();
+     // A shared link may point beyond the first page of the picker.
+     if(target&&!result.boards.some(board=>board.id===target)){
+       try{
+         const linked=await request<{board:Board}>(`/api/v1/boards/${target}/states`);
+         if(disposed)return;
+         rememberBoard(linked.board);
+       }catch(e){
+         if(disposed)return;
+         setAuthenticated(true);
+         if(e instanceof RequestError&&e.status===404)setNotice("Board unavailable. Check the link or ask an administrator for access.","warning");
+         else error(e);
+         return;
+       }
+     }
+     setBoardId(target??result.boards[0]?.id??"");
+     setAuthenticated(true);
+   }
+   void openBoard().catch(e=>{if(!disposed){setAuthenticated(false);error(e);}});
+   return()=>{disposed=true;};
+ },[]);
  async function refresh(id:string,epoch:number,quiet=false){
  if(loadingMore.current||(quiet&&readsInFlight.current>0))return;const sequence=++readSequence.current;++readsInFlight.current;
  try{const result=await request<{board:Board;columns:Column[]}>(`/api/v1/boards/${encodeURIComponent(id)}/states`);
@@ -187,7 +225,7 @@ function App(){
  const feedback=( <Notice {...notice} progress={busy?"Working…":refreshing?"Refreshing board…":undefined} onDismiss={()=>setNotice("")}/>);
  return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
  {!(creating||selected)&&feedback}
- {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href="/auth/login?returnUrl=/">Sign in with Google</a></section>:<>
+ {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
  {pending.current&&!pending.current.expired&&<button disabled={busy} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current?.expired&&<section className="editor"><h2>Check unresolved save</h2><p>The previous save may have committed. Check the saved cards before starting another operation.</p><button disabled={busy} onClick={async()=>{setBusy(true);try{if(await refresh(boardId,generation.current)){if(pending.current)pending.current.reviewed=true;setNotice("Board refreshed. Check the saved cards, then discard the expired retry only after reconciling its result.","warning");}}finally{setBusy(false);}}}>Refresh saved cards</button>{pending.current.reviewed&&<button disabled={busy} onClick={()=>{if(window.confirm("Have you checked whether the previous save committed? Discard this expired retry only after reconciling the saved cards.")){pending.current=null;setNotice("Expired retry discarded after reconciliation. Your draft is kept.");}}}>Discard expired retry after checking</button>}</section>}
  <nav aria-label="Board navigation"><h1><Icon name="board"/>PersonalTaskBoard</h1><label className="picker"><select aria-label="Board" disabled={busy||pending.current!==null} value={boardId} onChange={e=>{

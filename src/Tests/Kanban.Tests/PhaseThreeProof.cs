@@ -111,11 +111,15 @@ internal static class PhaseThreeProof {
         var visibleColumns=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/columns")).Content.ReadFromJsonAsync<JsonElement>();
         Check(visibleColumns.GetProperty("columns").GetArrayLength()==3,"owner discovers board columns through HTTP");
         var stateSettings=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        var boardPath="/boards/"+data.Board.Id;
+        Check(stateSettings.GetProperty("boardUrl").GetString()=="https://localhost:7443"+boardPath,"board link uses the configured canonical origin");
+        await new Browser(host).Login("owner",destination:boardPath);
         Check(stateSettings.GetProperty("mcpServerUrl").GetString()==OAuthRules.Resource,"board setup advertises the MCP OAuth resource");
         Check(stateSettings.GetProperty("canOrganize").GetBoolean(),"owner receives state setup controls");
         Check((await stranger.Get("/api/v1/boards/"+data.Board.Id+"/states")).StatusCode==HttpStatusCode.NotFound,"state setup conceals private boards");
         var extra=Data(await owner.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"Second")));
         var original=extra.Board!;
+        var beforeRename=await (await owner.Get("/api/v1/boards/"+original.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
         Check(original.Id!=data.Board.Id && extra.Columns!.Select(c=>c.Name).SequenceEqual(["Ready","Doing","Done"]),"picker creates a separate board with initial states");
         Check(!list.GetProperty("canCreateBoard").GetBoolean() && stateSettings.GetProperty("canRenameBoard").GetBoolean(),"board controls reflect administrator access");
         Check((await stranger.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"Forbidden"))).Outcome==Outcome.PermissionDenied,"non-admin cannot create board");
@@ -124,6 +128,8 @@ internal static class PhaseThreeProof {
         Check((await owner.Post("/api/v1/boards/rename",Rename("bad",Guid.NewGuid().ToString("N")),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"board rename requires CSRF");
         var renamedBoard=Data(await owner.Mutate("/api/v1/boards/rename",Rename)).Board!;
         Check(renamedBoard.Id==original.Id && renamedBoard.Name=="Renamed" && renamedBoard.Administration.Counter==original.Administration.Counter+1,"rename preserves ID and advances board revision");
+        var afterRename=await (await owner.Get("/api/v1/boards/"+renamedBoard.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(afterRename.GetProperty("boardUrl").GetString()==beforeRename.GetProperty("boardUrl").GetString(),"rename preserves board URL");
         Check((await owner.Mutate("/api/v1/boards/rename",Rename)).Outcome==Outcome.StalePrecondition,"stale board rename cannot overwrite newer name");
         var refreshed=await (await owner.Get("/api/v1/boards")).Content.ReadFromJsonAsync<JsonElement>();
         Check(refreshed.GetProperty("canCreateBoard").GetBoolean() && refreshed.GetProperty("boards").EnumerateArray().Any(b=>b.GetProperty("id").GetString()==original.Id && b.GetProperty("name").GetString()=="Renamed"),"picker reads back saved board name");
@@ -227,8 +233,8 @@ internal static class PhaseThreeProof {
         }
         public Task<HttpResponseMessage> Get(string path)=>Send(new(HttpMethod.Get,path));
         public void CorruptSession() {const string name="__Host-Kanban";var value=cookies[name];cookies[name]=(value[0]=='A'?"B":"A")+value[1..];}
-        public async Task<HttpStatusCode> Login(string subject,string? issuer=null,string? audience=null,string? nonceOverride=null,bool tamperState=false,bool expiredToken=false,bool badSignature=false,bool dropCorrelation=false) {
-            var challenge=await Get("/auth/login");
+        public async Task<HttpStatusCode> Login(string subject,string? issuer=null,string? audience=null,string? nonceOverride=null,bool tamperState=false,bool expiredToken=false,bool badSignature=false,bool dropCorrelation=false,string? destination=null) {
+            var challenge=await Get(destination is null?"/auth/login":"/auth/login?returnUrl="+Uri.EscapeDataString(destination));
             var query=QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
             Check((!query.TryGetValue("response_mode",out var responseMode) || responseMode=="query") && CookieHeaders.Where(v=>v.StartsWith(".AspNetCore.Correlation.") || v.StartsWith(".AspNetCore.OpenIdConnect.Nonce.")).All(v=>v.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase) && v.Contains("secure",StringComparison.OrdinalIgnoreCase)),"GET callback uses Secure Lax correlation and nonce cookies");
             host.Backchannel.Subject=subject;host.Backchannel.Issuer=issuer??GoogleIdentity.Issuer;host.Backchannel.Audience=audience??"proof-client";
@@ -237,6 +243,7 @@ internal static class PhaseThreeProof {
             if(dropCorrelation) foreach(var name in cookies.Keys.Where(k=>k.StartsWith(".AspNetCore.Correlation.",StringComparison.Ordinal)).ToArray())cookies.Remove(name);
             var state=query["state"].ToString();if(tamperState)state+="x";
             var callback=await Get("/signin-google?code=proof-code&state="+Uri.EscapeDataString(state));
+            if(destination is not null)Check(callback.Headers.Location?.OriginalString==destination,"OIDC preserves the requested board path");
             return callback.StatusCode;
         }
         public async Task<HttpResponseMessage> Post(string path,object body,bool csrf=true) {

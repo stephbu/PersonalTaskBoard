@@ -6,6 +6,8 @@ Prerequisites: Python 3.12+, curl with a working system TLS trust store, Node 24
 bash src/Build/build.sh
 ```
 
+In SHA-256 Git checkouts, `verify.sh` skips automatic source control queries because the SDK 10.0.405 GitHub Source Link provider rejects 64-character commit IDs. It passes the full HEAD revision to MSBuild for assembly metadata. Source Link navigation is unavailable for those builds.
+
 The entry point resolves the latest stable supported LTS channel once from Microsoft's [release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json), selects the release containing that SDK, obtains its ASP.NET version and content-addressed Microsoft image manifests, and generates global.json, Directory.Build.props and stack.json together. Discovery failure stops the build. No fallback to installed/unsupported SDKs. The SDK archive is verified against Microsoft's SHA-512 before extraction. Installs stay under ignored `.dotnet/`; nothing is installed globally. Do not commit SDK binaries. Re-running verify.sh uses the recorded stack without another resolution; build.sh starts a fresh resolution. Advancing a framework major may require deliberate compatible package/lockfile updates; failure blocks publishing.
 
 ```sh

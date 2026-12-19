@@ -1,3 +1,4 @@
+import {QRCodeSVG} from "qrcode.react";
 import {AgentSetup,copyField,type Registration,type PendingRegistration} from "./AgentSetup";
 import {useEffect,useRef,useState} from "react";
 import {Notice,useNotice,failureTone} from "./Notice";
@@ -6,7 +7,7 @@ import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administration:unknown};
-type Settings={codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
 type Props={pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
@@ -21,6 +22,7 @@ function NameField({label,original,value,onChange,disabled,action}:{
 }
 
 export function BoardSetup({pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+ const boardUrl=useRef<HTMLInputElement>(null);
  const serverUrl=useRef<HTMLInputElement>(null);
  const [settings,setSettings]=useState<Settings|null>(null);
  const [nameConflict,setNameConflict]=useState(false);
@@ -123,6 +125,15 @@ export function BoardSetup({pendingRegistration,onBoard,toolbarLabels,onToolbarL
    {settings?.canRenameBoard&&<form className="rename" onSubmit={e=>{e.preventDefault();void renameBoard();}}>
      <NameField label="Board name" action="Rename board" original={settings.board.name} value={boardName} onChange={setBoardName} disabled={locked||nameConflict}/>
    </form>}
+   {settings?.boardUrl&&<details className="board-link">
+     <summary>Board link and QR code</summary>
+     <div className="name-field">
+       <label>Board URL<input ref={boardUrl} readOnly value={settings.boardUrl} onFocus={e=>e.currentTarget.select()}/></label>
+       <button type="button" title="Copy board URL" aria-label="Copy board URL" onClick={()=>void copyField(boardUrl.current,"Board URL",setStatus)}><Icon name="copy"/></button>
+     </div>
+     <QRCodeSVG value={settings.boardUrl} size={196} marginSize={4} level="M" role="img" aria-label="QR code for the board URL"/>
+     <p>Opening this link requires board access. {new URL(settings.boardUrl).hostname==="localhost"&&"This localhost link works only on the machine running the demo."}</p>
+   </details>}
    {nameConflict&&<p role="alert">The board was renamed elsewhere. Copy your draft and reload setup to review the current name.</p>}
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}
    {settings?.columns.map(state=>state.kind==="Intermediate"&&settings.canOrganize?

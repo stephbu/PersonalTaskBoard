@@ -2,11 +2,11 @@ using Kanban.Application;
 namespace Kanban.Server;
 
 internal static class BoardQueryEndpoints {
-    public static void MapBoardQueries(this WebApplication app) {
+    public static void MapBoardQueries(this WebApplication app,string origin) {
         app.MapGet("/api/v1/boards/{id}/states",async(string id,bool? includeClients,HttpContext c,BoardApplication boards)=> {
             var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted,includeClients==true);
             return settings is null?Results.NotFound():Results.Json(new {
-                settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CodexClients,
+                boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CodexClients,
                 mcpServerUrl=OAuthRules.Resource,codexCallback=OAuthRules.CodexCallback
             });
         }).RequireAuthorization();

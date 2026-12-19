@@ -96,7 +96,8 @@ def probe():
             time.sleep(.2)
     else:
         raise RuntimeError('container liveness timeout')
-    for path, status in [('/health/ready', 503), ('/api/v1/cards', 400), ('/mcp', 404)]:
+    for path, status in [('/health/ready', 503), ('/api/v1/cards', 400), ('/mcp', 404),
+                         ('/boards/invalid', 404), ('/boards/' + 'a' * 32 + '/extra', 404)]:
         try:
             http.open(f'http://127.0.0.1:{port}' + path, timeout=3)
         except urllib.error.HTTPError as error:
@@ -104,7 +105,13 @@ def probe():
         else:
             raise AssertionError(path)
     with http.open(f'http://127.0.0.1:{port}/', timeout=3) as response:
-        assert b'PersonalTaskBoard' in response.read()
+        shell = response.read()
+        assert b'PersonalTaskBoard' in shell
+    with http.open(f'http://127.0.0.1:{port}/boards/' + 'a' * 32, timeout=3) as response:
+        assert response.read() == shell
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.headers['Referrer-Policy'] == 'no-referrer'
+    print('PASS board links serve only the public shell and reject malformed paths', flush=True)
 
 def security_checks():
     metadata = json.loads(capture('inspect', name))[0]['configuration']

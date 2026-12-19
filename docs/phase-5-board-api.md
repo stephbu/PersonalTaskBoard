@@ -148,3 +148,17 @@ With the same image and a fresh isolated demo, created two boards and registered
 After review, the host suite also checks Reader registration denial and registration-list privacy. An isolated 360 px Chromium fixture interrupted the first provisioning request, reloaded setup, retried with an identical request body and checked manual clipboard fallback. Live runs used the pre-review image. Desktop integration remains untested.
 
 Post-review verification passed with `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0. Runtime manifest list `sha256:43aaacb7e0ee7e3d8b0fb59c7288056b109894589f98bbc4d82f9a55f82340ed`.
+
+### Board links and QR codes (R1.7)
+
+Board setup offers the canonical URL and a locally generated QR code. The public shell at `/boards/{boardId}` contains no board data. The picker updates the address using the stable ID. A direct visit checks board access even when the board is outside the first picker page. An inaccessible link leaves the picker unselected. Sign-in carries only the local board path. A localhost QR code is useful only on the machine serving the demo.
+
+- SDK 10.0.405 host tests cover canonical origin, unchanged links after rename and the OIDC return destination using the test backchannel. `qrcode.react` 4.2.0 is pinned. npm audit reported zero vulnerabilities.
+- Chromium with synthetic responses exercised a signed-out link, denial, a board outside the first page, picker changes and copy at 360 px width. Apple Core Image decoded the rendered QR screenshot to the exact expected URL.
+- Apple container 1.2.0 with the pinned stack passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py`. Manifest list `sha256:fd90e52aba25e45032a4b98cd445664a3fce61db60e42f5792828b7227a16e37`. Malformed board paths returned 404 before and after restart. The regular HTTPS demo served the same shell at a well-formed board link, and unauthenticated board data returned 401. The final adjustment that delays the picker until an off-page link resolves was verified on the host only.
+
+### Board link review and rebuild
+
+Aligned browser and server route-prefix matching after review. Isolated Chromium verified `/Boards/{id}` survives the sign-in link, resolves the correct board outside the first picker page and normalizes to the lowercase route. Core Image decoded its QR code. On Apple container 1.2.0, removing only the previous `personaltaskboard:phase0` and `personaltaskboard:demo-proof` tags reclaimed 50.74 GB. The regular demo volumes were retained.
+
+`bash src/Build/verify.sh`, `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` passed on the reviewed tree, including the picker timing change. Runtime digest `sha256:d6ae397916b1d717ef78517c24dc3819d99287922dec99ee66326d5752253bd8`. The Windows guide's Bash examples were syntax checked on macOS. No Windows execution is claimed.

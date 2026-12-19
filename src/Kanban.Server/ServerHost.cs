@@ -199,7 +199,7 @@ public static class ServerHost {
         app.MapPost("/api/v1/operation-contexts",async(ContextRequest request,HttpContext c,MutationPipeline pipeline)=>request.WorkerName is not null || request.SessionHandle is not null?Results.BadRequest():Results.Json(new {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
-        app.MapBoardQueries();
+        app.MapBoardQueries(settings.Origin);
         MapMutation<AddStatesMutation>(app,"/api/v1/states/add");
         MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
@@ -212,6 +212,15 @@ public static class ServerHost {
             app.MapOAuthFoundation();app.MapOAuthConsent();app.MapAgentSetup();
             app.MapMcp("/mcp/v2").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
         }
+        // The shell is public. Board data always goes through the authenticated API.
+        app.MapGet("/boards/{id}",(string id,HttpContext context)=> {
+            if(!Guid.TryParseExact(id,"N",out var parsed) || parsed.ToString("N")!=id)return Results.NotFound();
+            var shell=app.Environment.WebRootFileProvider.GetFileInfo("index.html");
+            if(!shell.Exists)return Results.NotFound();
+            context.Response.Headers.CacheControl="no-store";
+            context.Response.Headers["Referrer-Policy"]="no-referrer";
+            return Results.Stream(shell.CreateReadStream(),"text/html; charset=utf-8");
+        });
         app.UseDefaultFiles();
         app.UseStaticFiles(new StaticFileOptions {
             OnPrepareResponse = response => {
