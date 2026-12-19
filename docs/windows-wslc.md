@@ -35,23 +35,46 @@ Expect `sha256` and a passing host suite. The installer validates the recorded L
 
 ## Build with WSLC
 
-Enable normal WSL interoperability so Windows executables are available from Bash. The following subshell stages only allowlisted files, supplies the pinned image references and deletes only its temporary context. Check that your CLI supports `--build-arg` and `-f` before running it.
+Stage only allowlisted inputs in Ubuntu. The temporary Containerfile uses the two pinned build arguments as defaults so this also works with builders that lack command-line build arguments. The tracked Dockerfile stays unchanged.
 
 ```bash
-(
-  set -eu
-  stage=$(mktemp -d)
-  trap 'rm -rf -- "$stage"' EXIT
-  python3 src/Build/container_context.py "$stage/context"
-  sdk=$(python3 -c 'import json; print(json.load(open("src/Build/stack.json"))["sdkImage"])')
-  runtime=$(python3 -c 'import json; print(json.load(open("src/Build/stack.json"))["runtimeImage"])')
-  cd "$stage/context"
-  wslc.exe build -f Dockerfile --build-arg "SDK_IMAGE=$sdk" \
-    --build-arg "RUNTIME_IMAGE=$runtime" -t personaltaskboard:wsl-check .
-)
+stage=$(mktemp -d)
+python3 src/Build/container_context.py "$stage/context" &&
+python3 - "$stage/context" <<'PYTHON'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+stack = json.loads(pathlib.Path('src/Build/stack.json').read_text())
+dockerfile = root / 'Dockerfile'
+text = dockerfile.read_text()
+for arg, key in [('SDK_IMAGE','sdkImage'), ('RUNTIME_IMAGE','runtimeImage')]:
+    line = 'ARG ' + arg + '\n'
+    image = stack[key]
+    if text.count(line) != 1 or '@sha256:' not in image:
+        raise SystemExit('Check Dockerfile and recorded image pins')
+    text = text.replace(line, 'ARG ' + arg + '=' + image + '\n')
+(root / 'Containerfile').write_text(text)
+dockerfile.unlink()
+PYTHON
 ```
 
-The Dockerfile runs the Linux proofs before publishing. If WSLC cannot read the WSL working directory, resolve the interop issue before continuing. Never submit the full checkout as context. A WSL path such as `/home/alex/src` is visible to Windows as `\\wsl.localhost\Ubuntu\home\alex\src`. Inside the image the application is under `/app`.
+After both commands succeed, run `wslpath -w "$stage/context"` in the same Bash session. It prints a Windows path similar to `\\wsl.localhost\Ubuntu\tmp\tmp.ABC123\context`. Keep Ubuntu running. In **Windows PowerShell**, copy only this temporary context to a fresh local directory. This avoids depending on WSLC access to Linux working directories or cross-VM bind mounts. See [Microsoft's WSL interoperability discussion](https://github.com/microsoft/vscode-remote-release/issues/11750).
+
+```powershell
+$source = Read-Host "Paste the staged Windows context path"
+if (-not (Test-Path -LiteralPath (Join-Path $source 'Containerfile'))) { throw "Missing staged Containerfile" }
+$work = Join-Path $env:TEMP ("ptb-" + [guid]::NewGuid().ToString("N"))
+Copy-Item -LiteralPath $source -Destination $work -Recurse -ErrorAction Stop
+Push-Location -LiteralPath $work -ErrorAction Stop
+try {
+  wslc.exe build -t personaltaskboard:wsl-check .
+  if ($LASTEXITCODE -ne 0) { throw "WSLC build failed" }
+} finally {
+  Pop-Location
+  Remove-Item -LiteralPath $work -Recurse -Force
+}
+```
+
+The image build runs Linux proofs before publishing. Never submit the full checkout. Inside the image the application is under `/app`. Remove the temporary Ubuntu directory after checking that `$stage` still names the directory created above.
 
 ## Disposable WSLC check
 
