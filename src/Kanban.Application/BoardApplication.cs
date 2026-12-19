@@ -271,10 +271,11 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var card = tx.ReadCard(id)?.Card;
         return card is not null && (!card.Deleted || includeDeleted) && tx.CanAccess(actor, new(card.BoardId, card.ColumnId, id), BoardRole.Reader) ? card : null;
     }, ct);
-    public Task<BoardStateSettings?> ReadStateSettingsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default)=>store.TransactAsync(tx=> {
+    public Task<BoardStateSettings?> ReadStateSettingsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default,bool includeClients=false)=>store.TransactAsync(tx=> {
         if(!tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
         var organize=actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
-        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),tx.IsHumanAdministrator(actor));
+        var admin=tx.IsHumanAdministrator(actor);
+        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
     },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);

@@ -1,3 +1,4 @@
+import {AgentSetup,copyField,type Registration,type PendingRegistration} from "./AgentSetup";
 import {useEffect,useRef,useState} from "react";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {Icon} from "./Icon";
@@ -5,8 +6,8 @@ import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administration:unknown};
-type Settings={board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Settings={codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Props={pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -19,7 +20,8 @@ function NameField({label,original,value,onChange,disabled,action}:{
  </div>;
 }
 
-export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+export function BoardSetup({pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+ const serverUrl=useRef<HTMLInputElement>(null);
  const [settings,setSettings]=useState<Settings|null>(null);
  const [nameConflict,setNameConflict]=useState(false);
  const [boardName,setBoardName]=useState("");
@@ -46,7 +48,7 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
  },[dirty]);
  useEffect(()=>{
    let disposed=false;
-   request<Settings>(`/api/v1/boards/${encodeURIComponent(boardId)}/states`).then(result=>{
+   request<Settings>(`/api/v1/boards/${encodeURIComponent(boardId)}/states?includeClients=true`).then(result=>{
      if(disposed)return;
      setNameConflict(false);setSettings(result);setBoardName(result.board.name);onBoard(result.board);
      setNames(Object.fromEntries(result.columns.map(c=>[c.id,c.name])));
@@ -144,6 +146,15 @@ export function BoardSetup({onBoard,toolbarLabels,onToolbarLabels,boardId,disabl
      {input&&<p>{additions.some(n=>!n)?"Enter a name between each comma.":additions.join(" → ")}</p>}
      <button disabled={locked||additions.some(n=>!n)}>Add states</button>
    </form>}
+   {settings?.mcpServerUrl&&<div>
+     <div className="name-field">
+       <label>MCP server URL<input ref={serverUrl} readOnly value={settings.mcpServerUrl} onFocus={e=>e.currentTarget.select()}/></label>
+       <button type="button" title="Copy MCP server URL" aria-label="Copy MCP server URL" onClick={()=>void copyField(serverUrl.current,"MCP server URL",setStatus)}><Icon name="copy"/></button>
+     </div>
+     <p>All boards share this URL. Each agent needs OAuth authorization and access to this board.</p>
+   </div>}
+   {settings?.codexClients&&<AgentSetup board={settings.board} url={settings.mcpServerUrl} initial={settings.codexClients} callback={settings.codexCallback} pending={pendingRegistration}
+     locked={locked} saving={setSaving} notify={setStatus} mutate={mutate}/>}
    </section>
    <Notice {...status} progress={saving?"Saving…":undefined} onDismiss={()=>setStatus("")}/>
  </dialog>;

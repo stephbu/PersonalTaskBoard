@@ -123,3 +123,28 @@ Host verification (`bash src/Build/verify.sh`) passed, including same-time event
 The board now filters in place and both New card and Card details use modal dialogs. New card keeps a setup cog for editing states without losing the draft. Status messages use light green for success, blue for progress, amber for warnings and red for errors. Warnings and errors include words and distinct symbols.
 
 Host `bash src/Build/verify.sh` passed. An isolated Playwright 1.58.2 Chromium check with synthetic responses verified three matching cards across five retained columns, clear restoring all 16 cards, both dialogs, and the rendered warning, success and server-error colors. The README screenshot uses the built frontend and only fictional data. The fixture did not exercise authentication. Apple container 1.2.0 with the pinned stack passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` including HTTPS demo readiness and the separate HTTP isolation and restart checks. Runtime manifest `sha256:57126d03dfa98f77f2b10fe856dc2658708087b76727bca46106bdcf65e36f2f`.
+
+### MCP server URL in Board setup
+
+The authorized states response includes `mcpServerUrl` from `OAuthRules.Resource`. Copying it grants no access. Agent authorization and board permissions still apply.
+
+With SDK 10.0.405, Source Link rejected the repository’s 64-character Git revision. `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` passed, including the endpoint assertion. Isolated Chromium with synthetic data and a simulated clipboard verified copying, manual selection on denial and 360 px layout. No new OAuth connection was made.
+
+Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` with the pinned stack. The demo manifest was `sha256:7adf8e96b4a0a8a11111eec2cf7c6d77f277e41811fed8208bacda4f98e8545d`.
+
+### Connect AI Agent
+
+[Setup instructions](codex-cli-setup.md). Board setup requests active Codex registrations with `includeClients=true` for human installation Admins. Ordinary polling omits this query. The UI uses the existing explicit provisioning and client status mutations. An unchanged retry retains the generated ID and operation envelope. Disabling a client affects all its boards.
+
+- Host verification with `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` passed the public Reader registration query. The final frontend built during demo recreation. Isolated Chromium at 360 px verified Reader defaults, configuration and login copy with a simulated clipboard, and the revocation UI. Codex parsed the sample TOML.
+- Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py`. Runtime image manifest list `sha256:be37b8395a989368d076a3e8b3e3130d619a11684911a65787882741833cf876`. The smoke runtime reported NoNewPrivs and Seccomp both zero.
+- On a separate named demo with fresh volumes, a Google-authenticated Admin created a test board and registered a Contributor from Board setup. Codex CLI 0.153.0 in a temporary home used the generated configuration and browser consent. Codex app-server tool calls read the contract, sole board and columns, started a worker, created and found a Ready card, and ended the session. The UI showed the card and recovered the registration after reopening. Revoking the client caused the next Codex handshake to report `Auth required`. Logged out, removed the disposable volumes and verified the regular demo was ready.
+- This live run covered one Contributor board. It did not exercise live Reader write denial, a second ungranted board or Codex Desktop.
+
+### Reader validation and review
+
+With the same image and a fresh isolated demo, created two boards and registered a Reader through Board setup. Codex CLI 0.153.0 requested only `kanban.read`. Google-backed consent offered only Read on the selected board. Codex discovered just that board and its columns. A direct `cards_search` on the other board returned `permission_denied`. A named session obtained a valid operation context and `card_create` returned `permission_denied`. Searches before and after confirmed zero cards. The session ended successfully. Logged out, removed both temporary volumes and restored the regular demo with readiness verified.
+
+After review, the host suite also checks Reader registration denial and registration-list privacy. An isolated 360 px Chromium fixture interrupted the first provisioning request, reloaded setup, retried with an identical request body and checked manual clipboard fallback. Live runs used the pre-review image. Desktop integration remains untested.
+
+Post-review verification passed with `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0. Runtime manifest list `sha256:43aaacb7e0ee7e3d8b0fb59c7288056b109894589f98bbc4d82f9a55f82340ed`.

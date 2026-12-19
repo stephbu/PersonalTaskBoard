@@ -110,7 +110,8 @@ public sealed record MoveCardMutation(string OperationContext, string OperationN
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,CodexRegistration[]? CodexClients);
+public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration);
 
 public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RemoveStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string DestinationId,

@@ -147,6 +147,9 @@ function App(){
  setBusy(true);try{const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
  const result=await mutate("/api/v1/cards/move",{cardId:selected.id,destinationColumnId:destination,expectedContent:selected.contentState,expectedSourceOrder:source.order,expectedDestinationOrder:target.order});setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(null);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
  async function retryPending(){const original=pending.current;if(!original||busy)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body:original.body});pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
+   setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
+ }
  if(confirmed.data.board){
    if(original.path==="/api/v1/boards"){
      if(original.input===JSON.stringify({name:boardName.trim()}))createdBoard(confirmed.data.board);
@@ -214,7 +217,7 @@ function App(){
      <button className="primary" disabled={busy||!boardName.trim()}><Icon name="plus"/>Create board</button></div>
    </form>
  </dialog>}
- {setupOpen&&boardId&&<BoardSetup onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body)=>{setBusy(true);try{return await mutate(path,body);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {setupOpen&&boardId&&<BoardSetup pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body)=>{setBusy(true);try{return await mutate(path,body);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>

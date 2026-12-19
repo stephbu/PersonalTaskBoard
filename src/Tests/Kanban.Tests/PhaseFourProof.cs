@@ -222,12 +222,16 @@ internal static class PhaseFourProof {
         var principal=Data(await owner.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"transport agent"))).Security!.PrincipalId!;
         var registered=Data(await owner.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"transport-client","transport client",principal,true,[]))).Security!;
         var board=Data(await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"transport board")));
-        var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"public-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
+        var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
         var bundleData=Data(bundle);
+        var setup=await (await owner.Get("/api/v1/boards/"+board.Board!.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
+        var connection=setup.GetProperty("codexClients").EnumerateArray().Single();
+        Check(connection.GetProperty("id").GetString()=="codex-bundle" && connection.GetProperty("role").GetInt32()==1 &&
+            !connection.TryGetProperty("secret",out _),"setup lists the public Codex registration with Reader access");
         Check(bundle.Outcome==Outcome.Success && bundleData.Security!.Client is {Confidential:false} && bundleData.Grant!.Role==BoardRole.Reader,"human Admin atomically provisions a public client, separate identity and bounded board grant");
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
         var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        var authorize=QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{{"client_id","public-bundle"},{"redirect_uri","http://127.0.0.1:7444/callback"},{"response_type","code"},
+        var authorize=QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{{"client_id","codex-bundle"},{"redirect_uri","http://127.0.0.1:7444/callback"},{"response_type","code"},
             {"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read"},{"code_challenge",pkce},{"code_challenge_method","S256"},{"state","http-state"}});
         var pending=await owner.Get(authorize);
         Check(pending.StatusCode==HttpStatusCode.Redirect && pending.Headers.Location!.OriginalString.StartsWith("/oauth/consent?id=",StringComparison.Ordinal),"HTTP authorization keeps downstream state in a separate pending transaction");
@@ -242,14 +246,14 @@ internal static class PhaseFourProof {
         var approval=await owner.PostForm("/oauth/consent",selection);
         var callbackQuery=QueryHelpers.ParseQuery(approval.Headers.Location!.Query);
         Check(approval.StatusCode==HttpStatusCode.Redirect && callbackQuery["state"]=="http-state" && callbackQuery["iss"]=="https://localhost:7443","authorization response preserves client state and identifies the issuer");
-        var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","public-bundle"},{"code",callbackQuery["code"].ToString()},
+        var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","codex-bundle"},{"code",callbackQuery["code"].ToString()},
             {"redirect_uri","http://127.0.0.1:7444/callback"},{"resource","https://localhost:7443/mcp/v2"},{"code_verifier",verifier}}));
         var delegatedAccess=await exchange.Content.ReadFromJsonAsync<JsonElement>();
         Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && delegatedAccess.TryGetProperty("refresh_token",out _)==refreshEnabled,"public code exchange respects renewable consent and the active issuance profile");
         if(refreshEnabled) {
             Check(consentHtml.Contains("inactive for 30 days",StringComparison.Ordinal),"production consent discloses the renewable idle window");
             var originalRefresh=delegatedAccess.GetProperty("refresh_token").GetString()!;
-            async Task<HttpResponseMessage> Rotate(string value)=>await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","refresh_token"},{"client_id","public-bundle"},{"refresh_token",value},{"resource",OAuthRules.Resource}}));
+            async Task<HttpResponseMessage> Rotate(string value)=>await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","refresh_token"},{"client_id","codex-bundle"},{"refresh_token",value},{"resource",OAuthRules.Resource}}));
             var rotated=await Rotate(originalRefresh);var replacement=await rotated.Content.ReadFromJsonAsync<JsonElement>();
             Check(rotated.StatusCode==HttpStatusCode.OK && replacement.GetProperty("refresh_token").GetString()!=originalRefresh && replacement.GetProperty("expires_in").GetInt32()==3600,"production HTTP refresh rotates and preserves the default one-hour access lifetime");
             Check((await Rotate(originalRefresh)).StatusCode==HttpStatusCode.BadRequest,"production HTTP spent refresh is rejected");
@@ -332,6 +336,9 @@ internal static class PhaseFourProof {
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
+        var readerSettings=await (await stranger.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.PermissionDenied,"Reader cannot provision a public client");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
         using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))){
             db.Open();using var mark=db.CreateCommand();

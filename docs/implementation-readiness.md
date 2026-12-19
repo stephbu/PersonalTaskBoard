@@ -76,7 +76,7 @@ For performance tests choose concrete fixtures representing the agreed tens of w
 
 Azure service and SQLite-compatible durable local disk; public domain/canonical issuer/resource and OAuth callback re-registration; ACME helper/challenge/certificate reload; M365 tenant, packaging and public connectivity. Keep localhost and public deployments' identity/issuer changes explicit rather than silently reusing callbacks/tokens. These do not block the initial local milestone.
 
-Owner transfer, whole-board deletion/archive, history archive tiering, other storage providers, dynamic client registration, stdio, offline writes and multiple replicas remain deferred. Do not accidentally implement them while closing local gaps.
+Owner transfer, whole-board deletion/archive, history archive tiering, other storage providers, stdio, offline writes and multiple replicas remain deferred. Do not accidentally implement them while closing local gaps.
 
 The executable phase breakdown and acceptance gates are in the [implementation plan](implementation-plan.md).
 
@@ -89,3 +89,5 @@ The executable phase breakdown and acceptance gates are in the [implementation p
 5. **Client and internet rollout:** Codex desktop and GitHub surfaces; then public TLS/Azure and M365 proof. Record supported versions and unsupported combinations.
 
 Each phase has inspectable outputs and focused tests. No scaffolding, packages, OAuth implementation, migrations or deployment have been created by this documentation review.
+
+Dynamic client registration is excluded. Phase 5 simplifies explicit registration through Connect AI Agent. Phase 8 assesses CIMD compatibility with hosted clients.

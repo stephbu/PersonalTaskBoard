@@ -1,4 +1,5 @@
 const paths = {
+  copy:"M9 9h12v12H9z M15 6V3H3v12h3",
   history:"M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2",
   warning:"M12 3 2 21h20Z M12 10v4m0 3v.2",
   error:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 7v6m0 4v.1",

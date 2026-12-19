@@ -169,6 +169,8 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls and unified debounced prefix search and shared Done inactivity filtering are implemented; full UI acceptance and remaining command/query contracts are pending.
 
+[Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
+
 **Work**
 
 - Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
@@ -179,10 +181,14 @@ Status: started with the [authenticated query API slice](phase-5-board-api.md); 
 - Enforce Done as nonclaimable and support authorized human reopening; agents cannot move an unclaimed Done card to bypass their own-claim rule. Implement the R2.5 inactivity calculation and verify that reads, polling and operational logging never reset it or turn time-based hiding into a mutation.
 - Add 5-second polling/manual refresh preserving scroll, selection and unsaved edits. Conflicts keep drafts and require deliberate reread/reconciliation. Offline state never queues a write.
 - Complete human administration: board membership/invitations, user/registered-identity status, explicit client/credential management, human-only recovery/override, intermediate columns, global defaults/board overrides, soft delete/restore and immutable history pages of 50.
+- Add **Board Setup → Connect AI Agent** for human installation Admins. Start with a Codex CLI profile, agent name, current board, Reader by default and optional Contributor. Confirm the exact loopback callback and grant before saving. Reuse explicit provisioning, CSRF protection, audit and operation replay handling. Generate a unique public client ID once per registration and return the same result on retry.
+- After success, show a selectable, copyable [Codex configuration](codex-cli-setup.md) with a safe unique server key, canonical URL, public client ID, callback URL and port. Provide a matching login command with role-appropriate scopes. Support manual copy, reopening configuration and revoking access. Keep secrets, tokens and approval overrides out of the snippet.
 - Implement intermediate-column removal as one transaction: reject active claims, require a same-board destination, migrate cards/order, clean obsolete grants, remove the column, revise and audit without broadening selected allowlists. Preserve deleted-card references and require a valid destination on later restore. Restrict deleted-card history to Admins independently of ordinary board-history access.
 - Keep global security/bootstrap deployment-controlled. Admin-only snapshot screens are delivered with phase 6. Do not build a squad manager or whole-board deletion/archive.
 
 **Exit evidence**
+
+For Connect AI Agent, test keyboard and touch, clipboard denial, duplicate submission and server-side denial for non-Admins and agents. Use the generated configuration in a clean Codex profile with real OAuth consent. Verify `contract_info`, `boards_list` and `columns_list`, denial on an ungranted board, Reader write denial and a permitted Contributor action on disposable data. Verify callback mismatch rejection and immediate access loss after revocation. Record the CLI version and outcomes without credentials.
 
 Chrome/Edge verification at 1920 × 720, touch without drag, keyboard/focus and on-screen keyboard. Exercise adding cards, moving/reprioritizing, conflicts, filters and editing while polling. Verify Reader/Contributor/Admin behavior, invitations bound to verified identity, claimed-field protection, column removal/grant cleanup, deleted-card restoration and immutable history. All human-only APIs deny bot credentials independently of UI controls.
 
@@ -230,6 +236,7 @@ Clean first setup and subsequent one-command Compose startup, host and WSL2; rea
 - Select Azure hosting with SQLite-compatible durable local storage; one instance only. Verify mounted filesystem locking/durability and data preservation under replacement, not just nominal volume availability.
 - Configure public domain and canonical base URL, OAuth callbacks/resource/issuer, credential separation and intentional migration from localhost. Do not silently accept old audience/callback assumptions.
 - Choose one workable ACME helper/challenge path or optional platform-managed TLS. Direct Kestrel is supported; no required reverse proxy. Keep helper state/certificates outside snapshots and test renewal/activation/reload or controlled restart.
+- Assess Client ID Metadata Documents (CIMD) against actual hosted client requirements and the [OAuth contract](oauth-contract.md). Record compatibility gaps and security review before deciding whether to implement CIMD. Keep DCR excluded.
 - Package and test Microsoft 365 Copilot's actual supported OAuth/MCP integration in the target tenant. Validate permissions, refresh, named-session tool use, public reachability and the human/bot split.
 - Apply the per-client refresh gate to the selected M365 host/tenant integration and rerun contract compatibility checks before public release. Record unsupported combinations explicitly.
 

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 namespace Kanban.Application;
 
 public static partial class OAuthRules {
+    public const string CodexCallback="http://127.0.0.1:7444/callback";
     public const string Issuer="https://localhost:7443",Resource=Issuer+"/mcp/v2";
     public const string ReadScope="kanban.read",WriteScope="kanban.write";
     public static string RandomSecret()=>Encode(RandomNumberGenerator.GetBytes(32));

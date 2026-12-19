@@ -111,6 +111,7 @@ internal static class PhaseThreeProof {
         var visibleColumns=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/columns")).Content.ReadFromJsonAsync<JsonElement>();
         Check(visibleColumns.GetProperty("columns").GetArrayLength()==3,"owner discovers board columns through HTTP");
         var stateSettings=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(stateSettings.GetProperty("mcpServerUrl").GetString()==OAuthRules.Resource,"board setup advertises the MCP OAuth resource");
         Check(stateSettings.GetProperty("canOrganize").GetBoolean(),"owner receives state setup controls");
         Check((await stranger.Get("/api/v1/boards/"+data.Board.Id+"/states")).StatusCode==HttpStatusCode.NotFound,"state setup conceals private boards");
         var extra=Data(await owner.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"Second")));

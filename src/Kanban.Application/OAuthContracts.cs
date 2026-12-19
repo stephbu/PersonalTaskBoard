@@ -23,6 +23,7 @@ public interface IOAuthTransaction {
     AgentInfo SetAgentStatus(string id,bool enabled);
     OAuthClient SetClientStatus(string id,bool enabled);
     string RegisterAgent(string name);
+    CodexRegistration[] ListCodexClients(string boardId);
     OAuthClient? ReadOAuthClient(string id);
     OAuthClient RegisterOAuthClient(string id,string name,string principalId,bool confidential,RegisteredRedirect[] redirects);
     IssuedCredential IssueCredential(OAuthClient client);
