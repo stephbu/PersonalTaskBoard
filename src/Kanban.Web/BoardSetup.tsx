@@ -1,3 +1,4 @@
+import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
 import {QRCodeSVG} from "qrcode.react";
 import {AgentSetup,copyField,type Registration,type PendingRegistration} from "./AgentSetup";
 import {useEffect,useRef,useState} from "react";
@@ -8,7 +9,7 @@ import {request,RequestError} from "./api";
 type State={id:string;name:string;kind:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administration:unknown};
 type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Props={intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -21,7 +22,7 @@ function NameField({label,original,value,onChange,disabled,action}:{
  </div>;
 }
 
-export function BoardSetup({pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+export function BoardSetup({intervalSeconds,onIntervalChange,pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
  const boardUrl=useRef<HTMLInputElement>(null);
  const serverUrl=useRef<HTMLInputElement>(null);
  const [settings,setSettings]=useState<Settings|null>(null);
@@ -122,6 +123,16 @@ export function BoardSetup({pendingRegistration,onBoard,toolbarLabels,onToolbarL
    <label className="visibility-toggle"><input type="checkbox" checked={toolbarLabels}
      onChange={event=>onToolbarLabels(event.target.checked)}/>Show toolbar labels on this device</label>
 
+   <label className="refresh-setting">Auto-refresh on this device
+     <select value={intervalSeconds} onChange={event=>{
+       const seconds=refreshSeconds(event.target.value);
+       onIntervalChange(seconds);
+       try{saveRefresh(seconds);}
+       catch{setStatus("Refresh interval applies only to this tab.","warning");}
+     }}>
+       {refreshOptions.map(seconds=><option key={seconds} value={seconds}>{seconds} seconds</option>)}
+     </select>
+   </label>
    {settings?.canRenameBoard&&<form className="rename" onSubmit={e=>{e.preventDefault();void renameBoard();}}>
      <NameField label="Board name" action="Rename board" original={settings.board.name} value={boardName} onChange={setBoardName} disabled={locked||nameConflict}/>
    </form>}

@@ -12,6 +12,7 @@ export DOTNET_ROOT="$PWD/.dotnet" DOTNET_CLI_HOME="${TMPDIR:-/tmp}/ptb-dotnet-ho
 "$DOTNET_ROOT/dotnet" run --project src/Tests/Kanban.Tests --configuration Release --no-build
 python3 src/Build/check-contracts.py
 npm ci --prefix src/Kanban.Web --ignore-scripts
+node --test src/Tests/Web/*.test.mjs
 npm run build --prefix src/Kanban.Web
 mkdir -p src/Kanban.Server/wwwroot
 cp -R src/Kanban.Web/dist/. src/Kanban.Server/wwwroot/

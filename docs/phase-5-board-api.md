@@ -162,3 +162,13 @@ Board setup offers the canonical URL and a locally generated QR code. The public
 Aligned browser and server route-prefix matching after review. Isolated Chromium verified `/Boards/{id}` survives the sign-in link, resolves the correct board outside the first picker page and normalizes to the lowercase route. Core Image decoded its QR code. On Apple container 1.2.0, removing only the previous `personaltaskboard:phase0` and `personaltaskboard:demo-proof` tags reclaimed 50.74 GB. The regular demo volumes were retained.
 
 `bash src/Build/verify.sh`, `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` passed on the reviewed tree, including the picker timing change. Runtime digest `sha256:d6ae397916b1d717ef78517c24dc3819d99287922dec99ee66326d5752253bd8`. The Windows guide's Bash examples were syntax checked on macOS. No Windows execution is claimed.
+
+### Device refresh interval (R5.3)
+
+Board setup offers 5 (default), 10, 30 and 60 seconds. The preference stays in the browser. Board and card activity polling pause offline or hidden and resume on reconnect or visibility change. Switching timers is independent of choosing a board, so it does not reset the New card draft.
+
+`bash src/Build/verify.sh` passed including Node tests for preference validation, non-overlapping ticks, hidden/offline behavior and listener cleanup. Isolated Chromium with synthetic board responses and a controlled clock verified the default, a change to 30 seconds during New card, draft preservation, reconnect and persistence through reload. The [Windows guide](windows-wslc.md) also produced a temporary Containerfile with both pinned digests in the host staging check.
+
+Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py`. The demo runtime digest was `sha256:1299f338035f5c46c82d8d0b302aec91fa906b9594d53db667aedf36586c3f41`. The smoke image digest was `sha256:fe32bc99dd777e90809bfb31acb584bb55e7824383ac3e0daf5b2dc2d7abcb26`. The HTTPS mixed-case board route matched the built shell, readiness returned 200 and `python3 src/Build/demo.py check` passed after deleting the disposable smoke image.
+
+Refresh review fixed overlapping initial ownership reads, distinguished failed checks from loading and separated the offline warning from dismissible notices. Node regression checks and isolated Chromium covered delayed initial reads, reconnect during polling, draft preservation, ownership failure and recovery. The reviewed tree passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 including restart, digest `sha256:419350d6a2ad024507fd1edc70397fd1ab9522fa6552ab31fa13f33d4acf5f9d`.
