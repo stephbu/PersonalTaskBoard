@@ -184,3 +184,11 @@ Node tests exercise the payload, self and cross-boundary rejection and missing r
 A mid-drag poll changed the fixture's order revision. Chromium sent the original revision once and reported the conflict. Host verification (`bash src/Build/verify.sh`), demo recreation (`python3 src/Build/demo.py up --recreate`) and Apple container 1.2.0 checks (`python3 src/Build/test-apple-containers.py`) passed, including restart. Runtime digest `sha256:8c2ae564fad52f010df95944ad2f7b661392a9c3187c9d5da74102fc103a4b44`. The HTTPS demo served the built index and returned readiness 200.
 
 After review, a separate Chromium fixture changed card metadata during keyboard ranking. The editor kept the unsaved description, advised copying drafts before Reload and sent no automatic retry. The reviewed build passed host verification and Apple ARM64 restart checks on Azure Linux distroless-extra (image `sha256:4ee6ca72570b0e94c5393a192666caacdcd3df7185445275bd426c95a1957ee5`). The recreated demo passed trusted HTTPS readiness and authentication boundary checks.
+
+### Stale column continuations
+
+If Load more returns HTTP 409, the UI discards the rejected cursor and refreshes the board once to its previously loaded depth. It warns the user after a successful refresh and waits for another explicit Load more. A failed refresh keeps its own error.
+
+A synthetic Chromium fixture returned 50 cards, rejected the continuation, then replaced the first card on refresh. The obsolete cursor was requested once. The next explicit Load more appended card 51 to the refreshed order. This was a browser fixture, separate from the SQLite cursor invalidation proof.
+
+Review added a 100-card Chromium fixture. Both automatic recovery and a 409 followed by 503 and manual Refresh rebuilt two pages. The failed refresh retained the 100 visible cards, showed the error and removed Load more. An explicit third page then produced 150 distinct cards in the expected order. Host verification and Apple ARM64 restart checks passed with `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` (image `sha256:ca2639be4b63790760a8db464b279d4dc5eb451a24a27d479a2fab95f10cf26a`).

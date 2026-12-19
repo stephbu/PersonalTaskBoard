@@ -170,10 +170,29 @@ function App(){
    return()=>{stop();window.removeEventListener("offline",offline);};
  },[boardId,intervalSeconds]);
  useEffect(()=>{if(boardId)void refresh(boardId,generation.current);},[includeInactiveDone]);
- async function loadMore(column:Column){const page=pages[column.id];if(!page?.nextCursor||busy)return;const epoch=generation.current;loadingMore.current=true;++readSequence.current;setBusy(true);
- try{const next=await request<Page>(`/api/v1/columns/${encodeURIComponent(column.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);if(epoch!==generation.current)return;
- setPages(p=>({...p,[column.id]:{...next,cards:[...page.cards,...next.cards.filter(c=>!page.cards.some(old=>old.id===c.id))]}}));}
- catch(e){error(e);if(e instanceof RequestError&&e.status===409)setNotice("Card order changed. Refresh the board before continuing.","warning");}finally{loadingMore.current=false;setBusy(false);}}
+ async function loadMore(column:Column){
+   const page=pages[column.id];
+   if(!page?.nextCursor||busy||loadingMore.current)return;
+   const epoch=generation.current;
+   loadingMore.current=true;
+   ++readSequence.current;
+   setBusy(true);
+   try{
+     const next=await request<Page>(`/api/v1/columns/${encodeURIComponent(column.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);
+     if(epoch!==generation.current)return;
+     const seen=new Set(page.cards.map(card=>card.id));
+     setPages(p=>({...p,[column.id]:{...next,cards:[...page.cards,...next.cards.filter(card=>!seen.has(card.id))]}}));
+   }catch(e){
+     if(epoch!==generation.current)return;
+     if(e instanceof RequestError&&e.status===409){
+       // Discard the expired cursor. Rebuild the loaded range once, without replaying Load more.
+       setPages(current=>({...current,[column.id]:{...page,nextCursor:null}}));
+       loadingMore.current=false;
+       if(await refresh(boardId,epoch))
+         setNotice("Card order changed. Board refreshed. Review the order before loading more.","warning");
+     }else error(e);
+   }finally{loadingMore.current=false;setBusy(false);}
+ }
  function open(card:Card,trigger:HTMLButtonElement){if(hasDraft&&!window.confirm("Discard your unsaved changes?"))return;lastCard.current=trigger;resetCreate();showCard(card);}
  function resetCreate(){setCreating(false);setCreateTitle("");setCreateDescription("");setCreateTags("");}
  function showCard(card:Card){requestAnimationFrame(()=>details.current?.focus());setSelected(card);setTitle(card.title);setDescription(card.description??"");setTags(card.tags.join("\n"));setDestination("");setCreating(false);}
