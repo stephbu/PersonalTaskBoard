@@ -235,6 +235,23 @@ internal static class PhaseTwoProof {
         var destOrder=(await f.App.ReadColumnAsync(f.Owner,done))!.Order;
         var completedAgain=Data(await Call(app,invalidWorker,(e,n)=>new FinishClaimMutation(e,n,invalidWorker.Handle,activeClaim.Claim.Id,bound.Id,done,bound.ContentState,"summary only")));
         Check(completedAgain.Worker!.Completion!.Summary=="summary only" && completedAgain.Worker.Completion.Links.Length==0 && completedAgain.Columns!.Single(c=>c.Id==column.Id).Order.Counter==sourceOrder.Counter+1 && completedAgain.Columns!.Single(c=>c.Id==done).Order.Counter==destOrder.Counter+1,"summary-only finish atomically advances both column orders");
+        async Task<HistoryEntry[]> Finished() => (await f.App.CardHistoryAsync(f.Owner,card.Id)).Entries.Where(h=>h.EventType=="card.finished").ToArray();
+        Check((await Finished()).Single().Completion is {Summary:null,Links:["https://example.org/result"]} &&
+            (await f.App.CardHistoryAsync(f.Owner,bound.Id)).Entries.Single(h=>h.EventType=="card.finished").Completion is {Summary:"summary only",Links:[]},
+            "independent links and summaries remain attached to their own card history");
+        // Simulate a legacy finish at the same millisecond with a random result ID.
+        var legacy=$"""
+            INSERT INTO CardCompletions SELECT lower(hex(randomblob(16))),CardId,PrincipalId,WorkerName,SessionInstanceId,'legacy','[]',At
+            FROM CardCompletions WHERE CardId='{card.Id}' LIMIT 1;
+            """;
+        f.Sql(legacy + $"""
+            INSERT INTO History(Generation,ChangeNumber,EventIndex,BoardId,ResourceId,ActorId,EventType,At,WorkerName,SessionInstanceId)
+            SELECT Generation,99999,99,BoardId,ResourceId,ActorId,EventType,At,WorkerName,SessionInstanceId
+            FROM History WHERE ResourceId='{card.Id}' AND EventType='card.finished';
+            """);
+        Check((await Finished()) is [{Completion.Summary:"legacy"},{Completion.Links:["https://example.org/result"]}],"legacy results do not displace an exact finish");
+        f.Sql(legacy);
+        Check((await Finished()) is [{Completion:null},{Completion.Links:["https://example.org/result"]}],"ambiguous legacy results are not attributed by timestamp");
     }
     static async Task TerminalRaces() {
         using var f=new Fixture();var app=App(f);var (board,column)=await f.Board();var principal=Principal(f);await Grant(f,principal,board.Id);

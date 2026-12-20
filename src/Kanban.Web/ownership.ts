@@ -1,4 +1,5 @@
-export type Activity={adminLease?:unknown;card?:{id:string;contentState:unknown};workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
+export type Recovery={claimId:string;ifMatch:string};
+export type Activity={adminRecovery?:Recovery;adminLease?:unknown;card?:{id:string;contentState:unknown};workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
 
 function liveOwner(activity:Activity){
  if(!activity.principalId||!activity.claimExpiresAt||!Number.isFinite(Date.parse(activity.claimExpiresAt)))return null;
@@ -21,9 +22,15 @@ export function reviewableClaim(activity:Activity|null|undefined,cardId:string){
  if(!activity?.adminLease||activity.card?.id!==cardId||!activity.card.contentState)return null;
  const owner=liveOwner(activity);
  if(!owner)return null;
- return {lease:activity.adminLease,content:activity.card.contentState,owner:owner.name};
+ const recovery=activity.adminRecovery;
+ return {lease:activity.adminLease,content:activity.card.contentState,owner:owner.name,
+   recovery:recovery?.claimId&&recovery.ifMatch?recovery:undefined};
 }
 
 export function sameRevision(a:unknown,b:unknown){
  return a!=null&&b!=null&&JSON.stringify(a)===JSON.stringify(b);
+}
+
+export function sameRecovery(reviewed:Recovery,current?:Recovery){
+ return !!current&&reviewed.claimId===current.claimId&&reviewed.ifMatch===current.ifMatch;
 }

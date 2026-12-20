@@ -89,6 +89,7 @@ reads={
 }
 writes={
     'operation-contexts':('ContextRequest',()),
+    'admin/claims/{claimId}/recover':('RecoverClaim',()),
     'cards':('CreateCard',()),
     'cards/edit':('EditCard',('expectedContent',)),
     'cards/tags':('TagCard',('expectedMetadata',)),
@@ -110,6 +111,9 @@ for route,(command,revisions) in writes.items():
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'
     assert schema_name(op['responses']['200'])==result,route
+    if command=='RecoverClaim':
+        assert any(p['in']=='header' and p['name']=='If-Match' and p['required'] for p in op['parameters'])
+        assert 'reason' in schemas[command]['required']
     if command!='ContextRequest':
         assert {'operationContext','operationNonce',*revisions}<=set(schemas[command]['required']),route
         for field in revisions:

@@ -246,12 +246,13 @@ internal static class PhaseThreeProof {
             if(destination is not null)Check(callback.Headers.Location?.OriginalString==destination,"OIDC preserves the requested board path");
             return callback.StatusCode;
         }
-        public async Task<HttpResponseMessage> Post(string path,object body,bool csrf=true) {
+        public async Task<HttpResponseMessage> Post(string path,object body,bool csrf=true,string? ifMatch=null) {
             if(csrf && csrfToken is null) {
                 var session=await (await Get("/auth/session")).Content.ReadFromJsonAsync<JsonElement>();
                 csrfToken=session.GetProperty("csrfToken").GetString();
             }
             var request=new HttpRequestMessage(HttpMethod.Post,path){Content=JsonContent.Create(body,body.GetType())};
+            if(ifMatch is not null)request.Headers.Add("If-Match",ifMatch);
             if(csrf)request.Headers.Add("X-CSRF-TOKEN",csrfToken);
             return await Send(request);
         }

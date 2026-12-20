@@ -266,8 +266,9 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var card=tx.ReadCard(id)?.Card;
         if(card is null || card.Deleted || !tx.CanAccess(actor,new(card.BoardId,card.ColumnId,id),BoardRole.Reader))return null;
         var claim=tx.ReadLiveClaim(id);
+        var adminClaim=claim is not null && tx.IsHumanAdministrator(actor)?claim:null;
         return new CardActivity(card,claim is null?null:tx.ReadSession(claim.Owner.SessionInstance)?.DisplayName,claim?.Owner.PrincipalId,claim?.ExpiresAt,claim is null?null:tx.ReadAgent(claim.Owner.PrincipalId)?.Name,
-            claim is not null && tx.IsHumanAdministrator(actor) ? claim.Lease : null);
+            adminClaim?.Lease,adminClaim is null?null:new ClaimRecovery(adminClaim.Id,$"\"{RevisionCodec.Encode(adminClaim.Lease)}\""));
     },ct);
     public Task<Card?> ReadCardAsync(IAuthenticatedActor actor, string id, bool includeDeleted = false, CancellationToken ct = default) => store.TransactAsync(tx => {
         var card = tx.ReadCard(id)?.Card;

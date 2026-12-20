@@ -26,7 +26,9 @@ Open a card and select **Save changes** after editing the title or description. 
 
 ![Card details for Map the water stops with an edited description, Save changes, priority arrows and a state picker](docs/images/edit-card.png)
 
-Readers can inspect cards and open **History**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
+Readers can open **Card details → History** to see worker summaries and reference links under **Work finished**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
+
+A human installation Admin can choose **Recover claim…** to release work in place, or **Override claim…** to end the claim and save edits together. Both require a reason recorded in history. Recovery preserves priority and leaves the card available for another worker. See the [claim recovery API](docs/phase-5-board-api.md#release-a-claim-without-editing-the-card).
 
 ### Organize and share
 

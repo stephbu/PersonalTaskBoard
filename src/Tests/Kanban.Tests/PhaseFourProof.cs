@@ -324,7 +324,7 @@ internal static class PhaseFourProof {
         var renewed=await Call("claim_renew",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"expectedLeaseRevision",claim.GetProperty("lease").GetString()}});
         Check(renewed.GetProperty("outcome").GetString()=="success","real HTTP MCP renews the original lease");
         var done=board.Columns!.Single(c=>c.Kind=="Done");
-        var finished=await Call("claim_finish",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"cardId",card.GetProperty("id").GetString()},{"destinationColumnId",done.Id},{"expectedContentRevision",card.GetProperty("contentState").GetString()},{"summary","transport complete"}});
+        var finished=await Call("claim_finish",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"claimId",claim.GetProperty("id").GetString()},{"cardId",card.GetProperty("id").GetString()},{"destinationColumnId",done.Id},{"expectedContentRevision",card.GetProperty("contentState").GetString()},{"summary","transport complete"},{"links",new[]{"https://example.org/report"}}});
         Check(finished.GetProperty("outcome").GetString()=="success","real HTTP MCP finishes atomically without lease/meta/order predicates");
         var historyId=card.GetProperty("id").GetString()!;
         var historyPath="/api/v1/cards/"+historyId+"/history";
@@ -333,6 +333,11 @@ internal static class PhaseFourProof {
         Check(history.GetProperty("entries").GetArrayLength()==browserHistory.GetProperty("entries").GetArrayLength() &&
             history.GetProperty("entries").EnumerateArray().Any(h=>h.GetProperty("eventType").GetString()=="card.finished" &&
                 h.GetProperty("workerName").GetString()=="Quality-1"),"MCP and HTTP return attributed card history");
+        foreach(var historyResponse in new[]{history,browserHistory}) {
+            var completion=historyResponse.GetProperty("entries").EnumerateArray().Single(h=>h.GetProperty("eventType").GetString()=="card.finished").GetProperty("completion");
+            Check(completion.GetProperty("summary").GetString()=="transport complete" &&
+                completion.GetProperty("links")[0].GetString()=="https://example.org/report","history exposes the finished worker result through MCP and HTTP");
+        }
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
@@ -373,6 +378,37 @@ internal static class PhaseFourProof {
         Check((await Override(owner,lease,"correction")).Outcome==Outcome.Success &&
             !(await ActivityFor(owner)).TryGetProperty("adminLease",out _),
             "HTTP Admin override consumes the activity lease and clears ownership");
+        var reclaimed=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
+        Check(reclaimed.GetProperty("outcome").GetString()=="success","worker reclaims the corrected card normally");
+        var beforeRecovery=await ActivityFor(owner);
+        var recovery=beforeRecovery.GetProperty("adminRecovery");
+        var path=$"/api/v1/admin/claims/{recovery.GetProperty("claimId").GetGuid()}/recover";
+        var match=recovery.GetProperty("ifMatch").GetString()!;
+        var prior=live.GetProperty("adminRecovery").GetProperty("ifMatch").GetString()!;
+        var contextJson=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var recoveryRequest=new {operationContext=contextJson.GetProperty("operationContext").GetString(),operationNonce=Guid.NewGuid().ToString("N"),reason="Stopped worker"};
+        var memberContext=await (await stranger.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        Check(!(await ActivityFor(stranger)).TryGetProperty("adminRecovery",out _) &&
+            (await stranger.Post(path,recoveryRequest with {operationContext=memberContext.GetProperty("operationContext").GetString()},ifMatch:match)).StatusCode==HttpStatusCode.Forbidden,
+            "Contributor cannot read recovery metadata or recover a claim");
+        Check((await owner.Post(path,recoveryRequest,csrf:false,ifMatch:match)).StatusCode==HttpStatusCode.BadRequest &&
+            (int)(await owner.Post(path,recoveryRequest)).StatusCode==428 &&
+            (await owner.Post(path,recoveryRequest,ifMatch:"*")).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.Post(path,recoveryRequest with {reason=" "},ifMatch:match)).StatusCode==HttpStatusCode.BadRequest,
+            "recovery requires CSRF, a specific lease and nonblank reason");
+        Check((await owner.Post(path,recoveryRequest with {operationNonce=Guid.NewGuid().ToString("N")},ifMatch:prior)).StatusCode==HttpStatusCode.PreconditionFailed,
+            "a prior claim revision cannot recover a replacement");
+        var recovered=await (await owner.Post(path,recoveryRequest,ifMatch:match)).Content.ReadFromJsonAsync<JsonElement>();
+        var replayed=await (await owner.Post(path,recoveryRequest,ifMatch:match)).Content.ReadFromJsonAsync<JsonElement>();
+        var afterRecovery=await ActivityFor(owner);
+        Check(recovered.GetProperty("outcome").GetString()=="success" && replayed.GetProperty("replayed").GetBoolean() &&
+            replayed.GetProperty("data").GetProperty("worker").ValueKind==JsonValueKind.Null &&
+            !afterRecovery.TryGetProperty("adminRecovery",out _) &&
+            beforeRecovery.GetProperty("card").GetRawText()==afterRecovery.GetProperty("card").GetRawText(),
+            "recovery preserves the card and replay omits worker data");
+        var recoveryHistory=await (await owner.Get($"/api/v1/cards/{protectedCard.Id}/history")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(recoveryHistory.GetProperty("entries").EnumerateArray().Count(h=>h.GetProperty("eventType").GetString()=="claim.recovered" &&
+            h.GetProperty("reason").GetString()=="Stopped worker")==1,"recovery records the reason exactly once");
         var deniedHistory=await Call("card_history",new(){{"cardId",historyId}});
         Check(deniedHistory.GetProperty("outcome").GetString()=="permission_denied" && deniedHistory.GetProperty("entries").GetArrayLength()==0 &&
             (await owner.Get(historyPath)).StatusCode==HttpStatusCode.OK,"deleted history is denied to MCP Contributor and retained for human Admin");

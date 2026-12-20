@@ -84,7 +84,8 @@ WHERE c.Id=$card AND c.Deleted=0 AND col.Kind!='Done' AND NOT EXISTS(SELECT 1 FR
         Execute("UPDATE Columns SET OrderRevision=OrderRevision+1 WHERE Id=$source OR Id=$dest",("source",card.ColumnId),("dest",destination));
         EndClaim(claim,"Finished");
         Execute("INSERT INTO CardCompletions VALUES($id,$card,$p,$n,$session,$summary,$links,$now)",
-            ("id",NewId()),("card",card.Id),("p",claim.Claim.Owner.PrincipalId),("n",claim.Claim.Owner.NormalizedName),("session",claim.Claim.Owner.SessionInstance.ToString()),("summary",summary),("links",JsonSerializer.Serialize(links)),("now",Now.ToUnixTimeMilliseconds()));
+            // One finish per mutation. Bind its result to the immutable change, even at identical timestamps.
+            ("id",FormattableString.Invariant($"{Generation}:{EnsureChange()}")),("card",card.Id),("p",claim.Claim.Owner.PrincipalId),("n",claim.Claim.Owner.NormalizedName),("session",claim.Claim.Owner.SessionInstance.ToString()),("summary",summary),("links",JsonSerializer.Serialize(links)),("now",Now.ToUnixTimeMilliseconds()));
         return ReadCard(card.Id)!.Card;
     }
     public SessionInfo[] ExpireIdleSessions(int limit) {

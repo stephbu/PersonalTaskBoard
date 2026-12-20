@@ -167,6 +167,8 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 ## Phase 5 — Complete board API and touch UI
 
+The human Admin [override](phase-5-board-api.md#human-admin-override-of-a-claimed-card) and [claim recovery](phase-5-board-api.md#release-a-claim-without-editing-the-card) actions are implemented. [Worker results](phase-5-board-api.md#worker-results-in-card-history-r33) are available in card history through the UI, HTTP and MCP.
+
 Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls and unified debounced prefix search and shared Done inactivity filtering are implemented; full UI acceptance and remaining command/query contracts are pending.
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.

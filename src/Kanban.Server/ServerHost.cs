@@ -200,6 +200,7 @@ public static class ServerHost {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
         app.MapBoardQueries(settings.Origin);
+        app.MapPost("/api/v1/admin/claims/{claimId:guid}/recover", RecoverClaim).RequireAuthorization();
         MapMutation<AddStatesMutation>(app,"/api/v1/states/add");
         MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
@@ -229,6 +230,24 @@ public static class ServerHost {
         });
         return app;
     }
+    public sealed record RecoveryRequest(string OperationContext,string OperationNonce,string Reason);
+
+    static async Task<IResult> RecoverClaim(Guid claimId,RecoveryRequest request,HttpContext context,WorkerApplication workers) {
+        var tag=context.Request.Headers.IfMatch;
+        if(tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
+        if(tag.Count!=1 || tag[0] is not { Length: >=3 and <=512 } value ||
+            value[0]!='"' || value[^1]!='"' || RevisionCodec.Decode(value[1..^1]) is not {Domain:RevisionDomain.Lease} lease)
+            return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
+        var mutation=new RecoverClaimMutation(request.OperationContext,request.OperationNonce,claimId,lease,request.Reason);
+        var result=await workers.ExecuteAsync(GoogleIdentity.Actor(context.User)!,mutation,context.RequestAborted);
+        // Keep worker session details out of the human response, including replays.
+        if(result.Payload is not null){
+            var data=JsonSerializer.Deserialize<MutationData>(result.Payload)!;
+            result=result with {Payload=JsonSerializer.Serialize(new MutationData(Card:data.Card))};
+        }
+        return Reply(result);
+    }
+
     static void MapMutation<T>(WebApplication app,string path) where T:BoardMutation => app.MapPost(path,async(T request,HttpContext c,BoardApplication boards)=>
         Reply(await boards.ExecuteAsync(GoogleIdentity.Actor(c.User)!,request,c.RequestAborted))).RequireAuthorization();
     public sealed record ContextRequest(string? WorkerName=null,string? SessionHandle=null);

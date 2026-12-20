@@ -8,7 +8,10 @@ public sealed record BoardInfo(string Id, string Name, Revision Administration);
 public sealed record ColumnInfo(string Id, string BoardId, string Name, string Kind, Revision Administration, Revision Order);
 public sealed record CardActivity(Card Card,string? WorkerName,string? PrincipalId,DateTimeOffset? ClaimExpiresAt,string? PrincipalName,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    Revision? AdminLease = null);
+    Revision? AdminLease = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ClaimRecovery? AdminRecovery = null);
+public sealed record ClaimRecovery(Guid ClaimId,string IfMatch);
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
@@ -19,7 +22,8 @@ public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, 
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
 public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor, bool CanCreateBoard=false);
 public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision,long HiddenCount=0);
-public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName, Guid? SessionInstanceId, DateTimeOffset At);
+public sealed record CompletionResult(string? Summary, string[] Links);
+public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName, Guid? SessionInstanceId, DateTimeOffset At, CompletionResult? Completion = null);
 public sealed record CardHistoryPage(Outcome Outcome, HistoryEntry[] Entries, string? NextCursor);
 public sealed class StorageContentionException : Exception;
 public sealed class ServerClockException : Exception;

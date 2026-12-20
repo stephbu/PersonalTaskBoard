@@ -1,6 +1,6 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 16 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership and five card mutations. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 17 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five card mutations and Admin claim recovery. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -268,3 +268,25 @@ A fresh Linux ARM64 build with `python3 src/Build/test-apple-containers.py` on A
 The UI build passed `bash src/Build/verify.sh` including ten frontend tests and `python3 src/Build/test-apple-containers.py` including Linux ARM64 restart and isolation (image `sha256:95ab02c24eae49db5f32a74e6a3b0c298c0dce07e4fe8093a8f80c3c6bbe5f16`). Chromium with synthetic responses covered blank reasons, confirmation cancellation, successful submission, changed lease, failed ownership read, HTTP 412, draft retention and Reader downgrade. At 360 × 420, emulated touch also passed confirmation and changed ownership checks. No live claim was modified.
 
 Review added retry and reconciliation inside Card details. A Chromium fixture dropped the override response, then verified that an explicit retry sent the original body and nonce, preserving a newer title and unsaved tags. Touch, conflict, Reader and offline checks passed. The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 including isolation and restart (image `sha256:bc88fb5c9928cebc0b15169daa6d3b21fd41d854b759ce41cb70486db8c5b5d9`).
+
+### Release a claim without editing the card
+
+In **Card details**, a human installation Admin can select **Recover claim…**, enter a reason and confirm **Release claim**. This releases the worker’s claim in place. It preserves card content and priority, leaves the work unassigned and records the reason in history. Use **Override claim…** when the same transaction should also save edits.
+
+For an active claim, an Admin’s activity response includes `adminRecovery`. Send its `ifMatch` value verbatim, including the quotes, in the `If-Match` header of `POST /api/v1/admin/claims/{claimId}/recover`. Use the human session and CSRF token. The JSON body contains `operationContext`, `operationNonce` and `reason`. On HTTP 412, review ownership again. If the response was lost, retry the identical request with the original nonce and header.
+
+The isolated HTTP proof uses an MCP worker and checks Contributor denial, CSRF, missing and wildcard validators, blank reasons, replacement claims, unchanged card data and one history entry across replay. Synthetic Chromium checks covered cancellation, changed ownership, successful release and identical retry after a dropped response. No live worker was interrupted.
+
+`bash src/Build/verify.sh` passed, including 11 frontend tests. The human draft passed OpenAPI 3.1 validation. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` with Linux ARM64 image `sha256:8b669539fdc54411446d1834716ff2e65b7ce4a88505d1fc7e6e902afd5f08fa`, including isolation and stop/start checks. The disposable smoke test does not exercise live sign-in.
+
+### Worker results in card history (R3.3)
+
+Open **Card details → History** to see the summary and references under **Work finished**. The HTTP history endpoint and MCP `card_history` return the same optional `completion` object with a nullable `summary` and an array of `links`. Either can be supplied independently. The browser renders summaries as plain text and displays the same canonical HTTP(S) URL it opens in a new tab. It skips malformed and credential-bearing destinations. The server never fetches references.
+
+A finish records one result per transaction using the generation and change number as its internal text ID. Reading history also checks the card, principal and session. Existing random IDs need no rewrite. For those records only, the reader looks for a single completion matching the card, session and millisecond and checks the principal. Ambiguous older results stay in storage and appear as a null completion. Event order and paging still use the immutable ordinal.
+
+Host verification with `bash src/Build/verify.sh` passed, including 12 frontend tests, rollback, replay, independent summaries and links, same-time legacy results and matching HTTP/MCP responses. The human contract passed OpenAPI 3.1 validation. A synthetic Chromium touch check at 360 × 520 verified literal markup, rejected unsafe destinations, a long wrapping link with a 44-pixel minimum target and no horizontal overflow.
+
+Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` on Linux ARM64, including application proofs, restricted writes and restart checks. Image digest `sha256:86bdc7a693e96448a65322ca385656326e402560c8dfcca22edfcfc509221708`.
+
+Review made pending recovery requests explicit in the frontend so a conditional write to another endpoint cannot trigger recovery-specific handling. After this change, the frontend build, 12 Node tests, contract checks and OpenAPI validation passed. Synthetic Chromium checks passed for recovery, changed ownership, dropped responses, override and offline retry, Reader access and touch history.

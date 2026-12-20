@@ -876,6 +876,90 @@
           }
         }
       }
+    },
+    "/api/v1/admin/claims/{claimId}/recover": {
+      "post": {
+        "operationId": "human_claim_recover",
+        "summary": "End a live claim in place without changing the card",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Claim ended or operation conflict"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "description": "Direct human Admin only. Review current ownership before submitting a reason. Recovery preserves state and rank and does not assign the card to another worker.",
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Use adminRecovery.ifMatch from the card activity response. Wildcards and weak tags are rejected."
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1054,6 +1138,33 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "completion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Worker result on a finished card. Treat summary as plain text and links as untrusted references.",
+            "properties": {
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "links": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 2048
+                }
+              }
+            },
+            "required": [
+              "summary",
+              "links"
+            ]
           }
         },
         "required": [
@@ -1310,6 +1421,24 @@
           "adminLease": {
             "$ref": "#/components/schemas/Revision",
             "description": "Only returned to the direct human installation Admin while a claim is live. Pass unchanged as expectedLease for an explicit override."
+          },
+          "adminRecovery": {
+            "type": "object",
+            "description": "Only returned for the direct human installation Admin and a live claim. Use both values from this same read.",
+            "required": [
+              "claimId",
+              "ifMatch"
+            ],
+            "properties": {
+              "claimId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ifMatch": {
+                "type": "string",
+                "description": "Quoted strong lease tag. Supply verbatim as If-Match."
+              }
+            }
           }
         },
         "required": [
@@ -1603,6 +1732,30 @@
           "retainUntil",
           "data"
         ]
+      },
+      "RecoverClaim": {
+        "type": "object",
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "reason"
+        ],
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000,
+            "pattern": "\\S"
+          }
+        }
       }
     }
   }

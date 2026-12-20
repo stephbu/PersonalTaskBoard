@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {ownership,reviewableClaim,sameRevision} from "../../Kanban.Web/ownership.ts";
+import {ownership,reviewableClaim,sameRecovery,sameRevision} from "../../Kanban.Web/ownership.ts";
 
 test("only an explicit unclaimed response unlocks protected content",()=>{
  const free={principalId:null,principalName:null,workerName:null,claimExpiresAt:null};
@@ -29,4 +29,11 @@ test("override review needs an active owner and both revisions for this exact ca
    assert.equal(reviewableClaim({...activity,[missing]:null},"a"),null);
  assert.equal(reviewableClaim({...activity,card:{id:"a"}},"a"),null);
  assert.ok(ownership({...activity,principalId:null,workerName:null,principalName:null,claimExpiresAt:null}).locked);
+});
+
+test("recovery requires the same claim and lease validator",()=>{
+ const reviewed={claimId:"one",ifMatch:'"v1"'};
+ assert.ok(sameRecovery(reviewed,{...reviewed}));
+ for(const current of [undefined,{...reviewed,claimId:"two"},{...reviewed,ifMatch:'"v2"'}])
+   assert.equal(sameRecovery(reviewed,current),false);
 });

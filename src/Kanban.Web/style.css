@@ -213,3 +213,5 @@ body:has(.card-dialog[open]){overflow:hidden}
 .claim-override{display:grid;gap:8px;padding:12px;border:1px solid #e0b547;border-radius:8px;background:#fff3cd;color:#664d03}
 .claim-override button{justify-self:start}
 .end-claim:enabled{background:#9e2733;color:white;border-color:#842029}
+.card-history li{overflow-wrap:anywhere}
+.card-history li a{display:flex;align-items:center;min-height:44px;color:#075f52;text-decoration:underline}

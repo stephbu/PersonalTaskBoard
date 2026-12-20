@@ -2,7 +2,10 @@ import {useEffect,useRef,useState} from "react";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
 
+import {referenceUrl} from "./referenceUrl";
+
 type Entry={
+ completion?:{summary:string|null;links:string[]}|null;
  generation:string;change:number;eventIndex:number;eventType:string;at:string;
  actorId:string;workerName:string|null;reason:string|null;
 };
@@ -57,6 +60,13 @@ export function CardHistory({cardId,title,principalId}:{cardId:string;title:stri
        <time dateTime={entry.at}>{localTime.format(new Date(entry.at))}</time>
        <div>{entry.actorId===principalId?"You":entry.actorId}{entry.workerName&&" · "+entry.workerName}</div>
        {entry.reason&&<p>{entry.reason}</p>}
+       {entry.completion?.summary&&<p dir="auto">{entry.completion.summary}</p>}
+       {entry.completion?.links.map((link,index)=>{
+         const href=referenceUrl(link);
+         return href?<a key={index} href={href} dir="ltr" target="_blank" rel="noopener noreferrer">
+           {href}<span className="sr-only"> (opens in a new tab)</span>
+         </a>:null;
+       })}
      </li>)}</ol>
      <p role="status">{loading?"Loading history…":error||(page?.entries.length===0?"No history yet.":"")}</p>
      {(page?.nextCursor||error)&&<button disabled={loading} onClick={()=>void load(page?.nextCursor??undefined)}>

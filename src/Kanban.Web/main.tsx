@@ -12,7 +12,7 @@ import {usePriorityDrag} from "./usePriorityDrag";
 import {BoardSetup} from "./BoardSetup";
 import {CardDialog} from "./CardDialog";
 import {SearchPanel,useBoardFilter} from "./SearchPanel";
-import {ownership,reviewableClaim,sameRevision,type Activity} from "./ownership";
+import {ownership,reviewableClaim,sameRecovery,sameRevision,type Recovery,type Activity} from "./ownership";
 type Board={id:string;name:string};
 type Column={id:string;name:string;kind:string;order:unknown};
 export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;metadata:unknown};
@@ -123,12 +123,14 @@ function App(){
  const loadedCounts=useRef<Record<string,number>>({}),readSequence=useRef(0),loadingMore=useRef(false),readsInFlight=useRef(0);
  const contentDirty=Boolean(selected&&(title!==selected.title||description!==(selected.description??"")));
  const tagsDirty=Boolean(selected&&tags!==selected.tags.join("\n"));
- const [override,setOverride]=useState<{lease:unknown;reason:string}|null>(null);
+ const [override,setOverride]=useState<{lease:unknown;reason:string;recovery?:Recovery}|null>(null);
  const [activityVersion,refreshActivity]=useState(0);
  const claimStatus=ownership(activity);
  const review=selected&&canEditCards?reviewableClaim(activity,selected.id):null;
  const currentClaim=review&&sameRevision(review.content,selected?.contentState)?review:null;
- const overrideReady=Boolean(override&&currentClaim&&sameRevision(override.lease,currentClaim.lease));
+ const recovery=override?.recovery;
+ const overrideReady=Boolean(override&&currentClaim&&sameRevision(override.lease,currentClaim.lease)&&
+   (!recovery||sameRecovery(recovery,currentClaim.recovery)));
  const contentReadOnly=!canEditCards||claimStatus.locked;
  const editingDraft=contentDirty||tagsDirty||Boolean(override?.reason);
  const hasDraft=editingDraft||Boolean(creating&&(createTitle||createDescription||createTags));
@@ -137,7 +139,7 @@ function App(){
  useEffect(()=>{
    if(boardId)history.replaceState(null,"","/boards/"+encodeURIComponent(boardId));
  },[boardId]);
- const pending=useRef<{path:string;input:string;body:string;expired?:boolean;reviewed?:boolean}|null>(null);
+ const pending=useRef<{path:string;input:string;body:string;recovery?:Recovery;expired?:boolean;reviewed?:boolean}|null>(null);
  function error(e:unknown){if(e instanceof RequestError&&e.status===401)setAuthenticated(false);setNotice(e instanceof Error?e.message:"Unable to connect. Try again.",failureTone(e));}
  useEffect(()=>{
    let disposed=false;
@@ -219,17 +221,17 @@ function App(){
  function open(card:Card,trigger:HTMLButtonElement){if(hasDraft&&!window.confirm("Discard your unsaved changes?"))return;lastCard.current=trigger;resetCreate();showCard(card);}
  function resetCreate(){setCreating(false);setCreateTitle("");setCreateDescription("");setCreateTags("");}
  function showCard(card:Card){setOverride(null);setActivity(undefined);requestAnimationFrame(()=>details.current?.focus());setSelected(card);setTitle(card.title);setDescription(card.description??"");setTags(card.tags.join("\n"));setDestination("");setCreating(false);}
- function jsonPost(body:string):RequestInit{
-   return {method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body};
+ function jsonPost(body:string,ifMatch?:string):RequestInit{
+   return {method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current,...(ifMatch?{"If-Match":ifMatch}:{})},body};
  }
  function requireConnection(start:number){
    if(!navigator.onLine||start!==disconnects.current)
      throw new ActionWarning("Connection interrupted. This change was not sent. Check your draft before trying again.");
  }
- async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current){
+ async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current,recoveryRequest?:Recovery){
  requireConnection(start);
  const input=JSON.stringify(body);
- if(pending.current&&(pending.current.path!==path||pending.current.input!==input))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
+ if(pending.current&&(pending.current.path!==path||pending.current.input!==input||pending.current.recovery?.ifMatch!==recoveryRequest?.ifMatch))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
  if(!pending.current){
  let context:{operationContext:string};
  try{context=await request<{operationContext:string}>("/api/v1/operation-contexts",jsonPost("{}"));}
@@ -238,8 +240,8 @@ function App(){
    throw new ActionWarning("Could not prepare the save. This change was not sent. Please try again.");
  }
  requireConnection(start);
- pending.current={path,input,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
- try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body));pending.current=null;return result;}
+ pending.current={path,input,recovery:recoveryRequest,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
+ try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body,pending.current.recovery?.ifMatch));pending.current=null;return result;}
  catch(e){if(e instanceof RequestError&&e.status===410){if(pending.current)pending.current.expired=true;throw new ActionWarning("The retry window expired. Refresh and check the saved cards before discarding this unresolved retry.");}
  if(e instanceof RequestError&&e.status<500)pending.current=null;
  if(!(e instanceof RequestError))throw new Error("Connection interrupted. Your draft is kept. Retry it unchanged to check the same save safely.");throw e;}}
@@ -307,8 +309,12 @@ function App(){
  const start=disconnects.current;
  setBusy(true);try{requireConnection(start);const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
  const result=await mutate("/api/v1/cards/move",{cardId:selected.id,destinationColumnId:destination,expectedContent:selected.contentState,expectedSourceOrder:source.order,expectedDestinationOrder:target.order},start);setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
- const cardRetryBlocked=!canEditCards&&Boolean(pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ const cardRetryBlocked=!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body,original.recovery?.ifMatch));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ if(original.recovery){
+   await recoverySaved();
+   return;
+ }
  if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }
@@ -339,8 +345,14 @@ function App(){
  if(sameCreate)finishCreate(confirmed.data.card);
  await refresh(boardId,generation.current);
  setNotice(sameCreate?"Card created.":"The original save is confirmed. Your current draft is kept; load the current card before editing further.");}catch(e){if(e instanceof RequestError&&e.status===410){original.expired=true;setNotice("The retry window expired. Refresh and check the saved cards before discarding this retry.","warning");}else{if(e instanceof RequestError&&e.status<500)pending.current=null;error(e);}}finally{setBusy(false);}}
+ async function recoverySaved(){
+   setOverride(null);
+   setActivity(undefined);
+   refreshActivity(n=>n+1);
+   if(await refresh(boardId,generation.current))setNotice("Claim recovered. Card content and priority are unchanged.");
+ }
  async function save(){
-   if(!selected||busy||!canEditCards||!title.trim())return;
+   if(!selected||busy||!canEditCards||(!recovery&&!title.trim()))return;
    if(override?(!overrideReady||!override.reason.trim()||pending.current):contentReadOnly)return;
    const original=selected,start=disconnects.current;
    setBusy(true);
@@ -363,6 +375,15 @@ function App(){
          setNotice("Ownership or content changed. Review the card again. Your edits are kept.","warning");
          return;
        }
+       if(recovery){
+         if(!sameRecovery(recovery,checked.recovery))
+           throw new ActionWarning("Recovery details changed. Review the claim again.");
+         if(!window.confirm(`Release “${original.title}” from ${checked.owner}? Another worker can claim it. No card edits will be saved.`))return;
+         await mutate(`/api/v1/admin/claims/${encodeURIComponent(recovery.claimId)}/recover`,
+           {reason:override.reason.trim()},start,recovery);
+         await recoverySaved();
+         return;
+       }
        if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
      }
      const result=await mutate("/api/v1/cards/edit",override?
@@ -379,7 +400,7 @@ function App(){
      }
      if(await refresh(boardId,generation.current))setNotice(override?"Claim ended and card saved.":"Card saved.");
    }catch(e){
-     if(e instanceof RequestError&&e.status===412){
+     if(e instanceof RequestError&&(e.status===412||(recovery&&e.status===409))){
        setActivity(undefined);
        refreshActivity(n=>n+1);
        setNotice("This card or claim changed. Your draft is kept. Review the current card before trying again.","warning");
@@ -483,19 +504,22 @@ function App(){
    if(creating){createField.current?.focus();return;}
    setCreateColumn(column.id);setCreating(true);
  }}><Icon name={creating?"edit":"plus"}/></button>}</h2>{!filter.active&&Boolean(pages[column.id]?.hiddenCount)&&<p className="search-hint">{pages[column.id].hiddenCount} inactive Done cards{includeInactiveDone?" included":" hidden"}</p>}<div className="cards">{cards.map(card=><button {...dragProps(card,pages[column.id]?.orderRevision)} disabled={busy||(filter.active&&!filter.settled)} aria-haspopup="dialog" className="card" key={card.id} onClick={event=>open(card,event.currentTarget)} aria-pressed={selected?.id===card.id}>{selected?.id===card.id&&<Icon name="check"/>}<strong>{card.title}</strong>{card.description&&<p>{card.description.slice(0,160)}</p>}<div className="tags">{card.tags.map(t=><span key={t}>{t}</span>)}</div></button>)}{!filter.active&&pages[column.id]?.nextCursor&&<button disabled={busy} onClick={()=>void loadMore(column)}>Load more</button>}{cards.length===0&&<p className="empty">{filter.active?"—":"No cards here."}</p>}</div></section>})}</div>
- {selected&&<CardDialog label="Card details" busy={busy} onClose={closeDetails}><section className="editor details" aria-label="Card details"><div className="detail-head"><h2 data-initial-focus tabIndex={-1} ref={details}>Card details</h2><CardHistory key={selected.id} cardId={selected.id} title={selected.title} principalId={principalId.current}/><button aria-label="Close card details" title="Close card details" disabled={busy} onClick={closeDetails}><Icon name="close"/></button></div><p className="ownership" role="status">{overrideReady?`Editing under Admin override · ${currentClaim?.owner}`:claimStatus.message}</p>
+ {selected&&<CardDialog label="Card details" busy={busy} onClose={closeDetails}><section className="editor details" aria-label="Card details"><div className="detail-head"><h2 data-initial-focus tabIndex={-1} ref={details}>Card details</h2><CardHistory key={selected.id} cardId={selected.id} title={selected.title} principalId={principalId.current}/><button aria-label="Close card details" title="Close card details" disabled={busy} onClick={closeDetails}><Icon name="close"/></button></div><p className="ownership" role="status">{overrideReady?`${recovery?"Reviewing claim recovery":"Editing under Admin override"} · ${currentClaim?.owner}`:claimStatus.message}</p>
  {retryControls}
+ {review?.recovery&&!override&&<button type="button" disabled={busy||!currentClaim||!!pending.current}
+   onClick={()=>setOverride({lease:review.lease,reason:"",recovery:review.recovery})}>Recover claim…</button>}
  {review&&!override&&<button type="button" disabled={busy||!currentClaim||!!pending.current}
    onClick={()=>setOverride({lease:review.lease,reason:""})}>Override claim…</button>}
  {review&&!currentClaim&&<p>The saved content changed. Copy any drafts and reload the card before overriding.</p>}
- {override&&<section className="claim-override" aria-label="Admin override">
-   <strong>Admin override</strong>
-   <p>{overrideReady?"Saving ends the worker’s claim. Your reason will be visible in card history.":"The reviewed claim is no longer confirmed. Cancel the override to review current ownership. Your card edits will be kept."}</p>
-   <label>Reason for override<textarea autoFocus disabled={busy||!overrideReady||!!pending.current} required maxLength={10000} rows={2}
+ {override&&<section className="claim-override" aria-label={recovery?"Claim recovery":"Admin override"}>
+   <strong>{recovery?"Claim recovery":"Admin override"}</strong>
+   <p>{overrideReady?recovery?"Release the claim in place without editing the card or assigning a new worker. The reason appears in history.":"Saving ends the worker’s claim. Your reason will be visible in card history.":"The reviewed claim is no longer confirmed. Cancel to review current ownership. Your card edits will be kept."}</p>
+   <label>{recovery?"Reason for recovery":"Reason for override"}<textarea autoFocus disabled={busy||!overrideReady||!!pending.current} required maxLength={10000} rows={2}
      value={override.reason} onChange={e=>setOverride({...override,reason:e.target.value})}/></label>
-   <button type="button" disabled={busy||!!pending.current} onClick={()=>{setOverride(null);details.current?.focus();}}>Cancel override</button>
+   {recovery&&<button type="button" className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!!pending.current} onClick={()=>void save()}>Release claim</button>}
+   <button type="button" disabled={busy||!!pending.current} onClick={()=>{setOverride(null);details.current?.focus();}}>{recovery?"Cancel recovery":"Cancel override"}</button>
  </section>}{!canEditCards&&<p role="status">{editingDraft?"Read-only access. Copy your edits before closing.":"Read-only access"}</p>}
- <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&(override?
+ <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&!recovery&&(override?
  <button className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!title.trim()||!!pending.current}>End claim and save</button>:
  <button disabled={busy||!contentDirty||!title.trim()||contentReadOnly}>Save changes</button>)}<button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button></form><form onSubmit={e=>{e.preventDefault();void saveTags();}}><label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!tagsDirty}>Save tags</button>}</form>
  {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}</section>{feedback}</CardDialog>}
