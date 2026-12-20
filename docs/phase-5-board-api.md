@@ -202,3 +202,15 @@ The frontend build and four Node tests passed. Synthetic Chromium checks covered
 A Reader downgrade takes effect when the current board settings arrive, even if a column subsequently fails. A pending card write can then be reconciled through Refresh saved cards and explicit confirmation, without resending it. In separate Chromium fixtures a column returned 503 during a downgrade with a draft, and a ranking request returned 503 before a downgrade. The draft stayed readable, the rank POST count stayed at one, and reconciliation restored board navigation.
 
 The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0, including Linux ARM64 startup, isolation and restart (image `sha256:58f4cafab577dbeffbbc21a90cecae78206b9ae4a67656c9132a73129b2f7b2c`).
+
+### Ownership checks in card details
+
+An explicit unclaimed activity response enables protected edits for Contributors. Pending, incomplete or failed ownership checks keep content and moves locked while leaving the draft visible. A claim without a worker display name falls back to the principal. Updating tags or priority remains independent of the claim. Moving a card triggers a fresh activity read. The server remains authoritative for every write.
+
+The frontend build and nine Node tests passed. Simulated Chromium activity responses covered a 503, recovery to unclaimed, a new claim without a worker display name, and another failed read. The draft survived and tag and priority controls stayed available. No live agent was used.
+
+Ownership review added a contradictory principal-name case and a Chromium disconnect test. A delayed unclaimed response was held across offline and online events. A fresh check returned a live claim before the delayed response was released. The draft stayed intact and protected editing remained locked.
+
+The first host verification stopped in the OAuth proof when an operation-context request returned a non-JSON response. The root cause was not established. A complete rerun of `bash src/Build/verify.sh` passed without changes, including nine frontend tests.
+
+Apple container 1.2.0 passed Linux ARM64 proofs, isolation and restart checks with `python3 src/Build/test-apple-containers.py` on image `sha256:f552645fc92e59de245c170c1cc89660be2a5991db2642407b16c357d81ce17f`.
