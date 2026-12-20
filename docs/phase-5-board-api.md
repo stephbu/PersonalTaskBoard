@@ -1,5 +1,11 @@
 # Phase 5 — Board API and touch UI
 
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 16 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership and five card mutations. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+
+Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
+
+The draft passed OpenAPI 3.1 structural validation with `openapi-spec-validator 0.7.2`. Run `python3 src/Build/check-contracts.py` to check local references, session and CSRF requirements and revision preconditions. These checks do not establish full runtime conformance.
+
 In progress after the reviewed Phase 4 checkpoint `fae9a50`. Phase 4 production refresh was enabled only after the completed proof and explicit operator approval.
 
 The first query slice moves human board reads into `BoardQueryEndpoints`, retaining the shared application authorization and cursor rules. Google browser sessions authenticate these APIs; agent bearer credentials remain restricted to MCP.
@@ -230,3 +236,11 @@ Reverse tabbing could put the title or Save changes behind the sticky header. Ne
 The frontend build and nine Node tests passed. Chromium opened New card at 1920 × 720, then resized to 360 CSS pixels wide at heights of 255, 310, 500 and 720. Both Tab and Shift+Tab traversed the create and edit dialogs with focused controls fully inside the dialog and their centers unobscured. The edit draft survived. Touch scrolling, offline retry and ownership reconnect fixtures passed, and all three README screenshots remained byte-identical. Reduced viewport height simulates limited space. Physical on-screen keyboards and Edge remain unverified.
 
 The reviewed accessibility and search build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0, Linux ARM64 isolation and restart on image `sha256:6e46c11b06b72433e0266c3238d3ad24b68ed4028078d39b7514bc13cc8327ba`. Chromium repeated the eight keyboard checks, touch ranking, reconnect and offline retry. The three README images still matched byte for byte.
+
+### Right-aligned notifications and demo verification
+
+Board notifications share a bottom-right stack, including success messages. Dialog messages align inside their own form. Text stays left-aligned. Chromium measured a 12 CSS pixel right inset for information, warning and error messages at widths of 360 and 1440. Dismissal, timeout, polling and keyboard checks passed.
+
+The first `python3 src/Build/demo.py up --recreate` stopped at the OAuth credential rotation race assertion. The unchanged rerun passed the assertion and completed the Apple container build. The first failure remains unexplained. Runtime manifest list `sha256:d2313c977a5bc3d864a57c6247c409b9bc25bd99a9f57add27e0a3c826fe416f` passed trusted HTTPS, UID, isolation and resource checks. The served HTML, JS and CSS matched the local build byte for byte. Readiness returned 200 and anonymous board access returned 401.
+
+Review verification passed on the host with `bash src/Build/verify.sh`, including credential rotation. Apple container 1.2.0 reused cached build layers for the same runtime digest. Fresh `python3 src/Build/test-apple-containers.py` isolation and restart checks passed. Chromium reconfirmed notification alignment, keyboard dismissal and all README images. The revised contract checker rejected a removed edit route and a tag schema substituted for the edit request. OpenAPI validation passed again after adding nonblank text constraints.

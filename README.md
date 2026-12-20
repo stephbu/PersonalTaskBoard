@@ -109,7 +109,7 @@ const updated = await post("/cards/edit", edit);
 console.log(updated.outcome);
 ```
 
-If a response is lost, retry the same POST with the original prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) for more endpoints.
+If a response is lost, retry the same POST with the original prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v1.openapi.json) for more endpoints.
 
 ## Run locally on Windows
 

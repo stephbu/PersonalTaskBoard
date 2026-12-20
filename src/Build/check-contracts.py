@@ -49,3 +49,69 @@ if live_path.exists():
     digest=hashlib.sha256(json.dumps(live,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     assert ('SchemaSha256 = "'+digest+'"') in (root/'src/Kanban.Server/ContractManifest.cs').read_text()
     print('PASS live v2 tool allowlist, required handles and embedded schema digest')
+
+# The human browser surface is separate from the frozen worker draft and MCP.
+human=json.loads((root/'docs/contracts/human-v1.openapi.json').read_text())
+assert human['openapi']=='3.1.0'
+assert human['security']==[{'SessionCookie':[]}]
+schemes=human['components']['securitySchemes']
+for key,location,name in [('SessionCookie','cookie','__Host-Kanban'),
+                          ('CsrfCookie','cookie','__Host-Kanban-CSRF'),
+                          ('CsrfHeader','header','X-CSRF-TOKEN')]:
+    assert schemes[key]=={'type':'apiKey','in':location,'name':name},key
+
+def check_refs(value):
+    if isinstance(value,list):
+        for item in value: check_refs(item)
+    elif isinstance(value,dict):
+        if '$ref' in value:
+            target=human
+            assert value['$ref'].startswith('#/')
+            for key in value['$ref'][2:].split('/'): target=target[key]
+        for item in value.values(): check_refs(item)
+
+check_refs(human)
+schemas=human['components']['schemas']
+for path,methods in human['paths'].items():
+    assert path.startswith('/api/v1/'),path
+    for method,op in methods.items():
+        assert '200' in op['responses'] and '401' in op['responses'],path
+        if method=='get':
+            assert 'security' not in op,path
+            continue
+        assert method=='post' and op['security']==[{'SessionCookie':[],'CsrfCookie':[],'CsrfHeader':[]}],path
+
+reads={
+    'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
+    'boards/{id}/states':'Settings', 'boards/{id}/search':'SearchPage',
+    'columns/{id}':'Column', 'columns/{id}/cards':'ColumnPage',
+    'cards/{id}':'Card', 'cards/{id}/activity':'Activity', 'cards/{id}/history':'HistoryPage',
+}
+writes={
+    'operation-contexts':('ContextRequest',()),
+    'cards':('CreateCard',()),
+    'cards/edit':('EditCard',('expectedContent',)),
+    'cards/tags':('TagCard',('expectedMetadata',)),
+    'cards/rank':('RankCard',('expectedMetadata','expectedOrder')),
+    'cards/move':('MoveCard',('expectedContent','expectedSourceOrder','expectedDestinationOrder')),
+}
+
+def schema_name(body):
+    ref=body['content']['application/json']['schema']['$ref']
+    assert ref.startswith('#/components/schemas/'),ref
+    return ref.split('/')[-1]
+
+for route,result in reads.items():
+    op=human['paths']['/api/v1/'+route]['get']
+    assert schema_name(op['responses']['200'])==result,route
+for route,(command,revisions) in writes.items():
+    op=human['paths']['/api/v1/'+route]['post']
+    body=op['requestBody']
+    assert body['required'] and schema_name(body)==command,route
+    result='OperationContext' if command=='ContextRequest' else 'CardResult'
+    assert schema_name(op['responses']['200'])==result,route
+    if command!='ContextRequest':
+        assert {'operationContext','operationNonce',*revisions}<=set(schemas[command]['required']),route
+        for field in revisions:
+            assert schemas[command]['properties'][field]['$ref']=='#/components/schemas/Revision',field
+print('PASS human HTTP routes, request and response schemas, session, CSRF and card revision predicates')

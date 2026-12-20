@@ -1,0 +1,1605 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PersonalTaskBoard human board and card API",
+    "version": "1.0.0-draft",
+    "description": "Phase 5 browser subset. Use same-origin HTTPS with a Google-authenticated session. GET /api/v1/session sets the CSRF cookie and returns the matching header token. Prepare a fresh context and nonce for each mutation. Retry an uncertain result with the exact original body within its retention window. Agents use MCP separately."
+  },
+  "security": [
+    {
+      "SessionCookie": []
+    }
+  ],
+  "paths": {
+    "/api/v1/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "Get the signed-in principal and CSRF request token",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/operation-contexts": {
+      "post": {
+        "operationId": "issueContext",
+        "summary": "Prepare one human operation with an empty JSON object",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/boards": {
+      "get": {
+        "operationId": "listBoards",
+        "summary": "List accessible boards",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/boards/{id}/columns": {
+      "get": {
+        "operationId": "listColumns",
+        "summary": "Read visible columns in board order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Columns"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/boards/{id}/states": {
+      "get": {
+        "operationId": "getSettings",
+        "summary": "Read workflow permissions and optional Admin client registrations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeClients",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/boards/{id}/search": {
+      "get": {
+        "operationId": "searchCards",
+        "summary": "Filter cards in column and priority order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "column",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "includeDone",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/columns/{id}": {
+      "get": {
+        "operationId": "getColumn",
+        "summary": "Read a column and its order revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Column"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/columns/{id}/cards": {
+      "get": {
+        "operationId": "listCards",
+        "summary": "List visible cards in priority order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeHidden",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/{id}": {
+      "get": {
+        "operationId": "getCard",
+        "summary": "Read a card and its current revisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/{id}/activity": {
+      "get": {
+        "operationId": "getActivity",
+        "summary": "Read live ownership separately from routing tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/{id}/history": {
+      "get": {
+        "operationId": "listHistory",
+        "summary": "Read up to 50 history entries, newest first",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards": {
+      "post": {
+        "operationId": "createCard",
+        "summary": "Create a card in an authorized column",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/edit": {
+      "post": {
+        "operationId": "editCard",
+        "summary": "Replace title and description",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "description": "Only a human installation Admin may override an active claim. Supply a nonblank overrideReason and the current expectedLease. This subset does not yet expose a lease revision for that workflow."
+      }
+    },
+    "/api/v1/cards/tags": {
+      "post": {
+        "operationId": "tagCard",
+        "summary": "Replace routing tags without changing ownership",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/rank": {
+      "post": {
+        "operationId": "rankCard",
+        "summary": "Rank relative to an anchor in the same column",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    },
+    "/api/v1/cards/move": {
+      "post": {
+        "operationId": "moveCard",
+        "summary": "Move an unclaimed card using both column revisions",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-Kanban"
+      },
+      "CsrfCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-Kanban-CSRF"
+      },
+      "CsrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-TOKEN"
+      }
+    },
+    "schemas": {
+      "Revision": {
+        "type": "object",
+        "description": "Opaque revision object. Return it unchanged for the same resource and revision domain."
+      },
+      "Board": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "administration": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "administration"
+        ]
+      },
+      "Column": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "administration": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "order": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "id",
+          "boardId",
+          "name",
+          "kind",
+          "administration",
+          "order"
+        ]
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "columnId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "contentState": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "id",
+          "boardId",
+          "columnId",
+          "title",
+          "description",
+          "tags",
+          "deleted",
+          "contentState",
+          "metadata"
+        ]
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "change": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "eventIndex": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessionInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ordinal",
+          "generation",
+          "change",
+          "eventIndex",
+          "resourceId",
+          "actorId",
+          "eventType",
+          "reason",
+          "workerName",
+          "sessionInstanceId",
+          "at"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "principalId": {
+            "type": "string"
+          },
+          "csrfToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "principalId",
+          "csrfToken"
+        ]
+      },
+      "OperationContext": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationContext"
+        ]
+      },
+      "ContextRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "example": {}
+      },
+      "BoardPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "boards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Board"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canCreateBoard": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outcome",
+          "boards",
+          "nextCursor",
+          "canCreateBoard"
+        ]
+      },
+      "Columns": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            }
+          }
+        },
+        "required": [
+          "columns"
+        ]
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "boardUrl": {
+            "type": "string"
+          },
+          "board": {
+            "$ref": "#/components/schemas/Board"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            }
+          },
+          "canOrganize": {
+            "type": "boolean"
+          },
+          "canChangeList": {
+            "type": "boolean"
+          },
+          "canRenameBoard": {
+            "type": "boolean"
+          },
+          "mcpServerUrl": {
+            "type": "string"
+          },
+          "codexCallback": {
+            "type": "string"
+          },
+          "codexClients": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "administration": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "role",
+                "administration"
+              ]
+            }
+          }
+        },
+        "required": [
+          "boardUrl",
+          "board",
+          "columns",
+          "canOrganize",
+          "canChangeList",
+          "canRenameBoard",
+          "mcpServerUrl",
+          "codexCallback",
+          "codexClients"
+        ]
+      },
+      "SearchPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "cards",
+          "nextCursor"
+        ]
+      },
+      "ColumnPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "orderRevision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "hiddenCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "outcome",
+          "cards",
+          "nextCursor",
+          "orderRevision",
+          "hiddenCount"
+        ]
+      },
+      "Activity": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "workerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principalName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claimExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "card",
+          "workerName",
+          "principalName",
+          "principalId",
+          "claimExpiresAt"
+        ]
+      },
+      "HistoryPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "entries",
+          "nextCursor"
+        ]
+      },
+      "CreateCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "columnId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "boardId",
+          "columnId",
+          "title"
+        ]
+      },
+      "EditCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "expectedContent": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "overrideReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "\\S",
+            "maxLength": 10000
+          },
+          "expectedLease": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Revision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "title",
+          "description",
+          "expectedContent"
+        ]
+      },
+      "TagCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 50
+          },
+          "expectedMetadata": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "tags",
+          "expectedMetadata"
+        ]
+      },
+      "RankCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "anchorId": {
+            "type": "string"
+          },
+          "before": {
+            "type": "boolean"
+          },
+          "expectedMetadata": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedOrder": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "anchorId",
+          "before",
+          "expectedMetadata",
+          "expectedOrder"
+        ]
+      },
+      "MoveCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "destinationColumnId": {
+            "type": "string"
+          },
+          "expectedContent": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedSourceOrder": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedDestinationOrder": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "destinationColumnId",
+          "expectedContent",
+          "expectedSourceOrder",
+          "expectedDestinationOrder"
+        ]
+      },
+      "CardResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "card": {
+                "$ref": "#/components/schemas/Card"
+              }
+            },
+            "required": [
+              "card"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil",
+          "data"
+        ]
+      }
+    }
+  }
+}
