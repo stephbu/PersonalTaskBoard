@@ -29,6 +29,8 @@ Frontend direct dependencies are exact pins in package.json and full resolved in
 
 ## Image scaffold
 
+Build the frontend before staging. The staging script copies the current Vite output from `src/Kanban.Web/dist` into `src/Kanban.Server/wwwroot` **inside the build context**. It rejects missing frontend output and excludes old hashed bundles accumulated in the host webroot. Run `python3 src/Build/test_container_context.py` to check the allowlist, symlink rejection, missing-build failure and permissions. The local Google sign-in script still uses the host webroot populated by `verify.sh`.
+
 After a successful build, stage the explicit source allowlist before handing inputs to any engine. Use a new directory under ignored `work/` (Apple Containers 1.2.0 omitted nested inputs from system-temporary staging in this environment). Do not pass the entire repository as the context. Supply both references from stack.json:
 
 ```sh
@@ -57,6 +59,18 @@ The script uses the recorded digest-pinned Linux ARM64 stack. The image build re
 The latest security audit, fixes and runtime limitations are recorded in [container-security-review.md](container-security-review.md). The runner labels the image with the current Git revision and dirty-state indicator; uncommitted test images are not release provenance.
 
 The current empty-database schema is version 2. Existing schema-1 databases are refused until the gated upgrade workflow exists; use disposable proof data. Builds use one MSBuild node with build-server reuse disabled after intermittent host worker startup failures.
+
+### Distinguishing runtime size from build storage
+
+On Apple container 1.2.0, use `container image list --verbose` for individual image sizes and `container system df` for aggregate engine storage. The runtime stage copies only published output onto the pinned ASP.NET image. For demo revision `52977d6`, the ARM64 distroless extra base was 75.8 MB and the finished image was 107 MB. Repeated builds also store SDK layers, test output, build cache and older content.
+
+Inspect `container list --all` before retiring images. When the Apple builder is already running, preview this project's cache with the following read-only command.
+
+```sh
+container exec buildkit buildctl du --verbose --filter 'description~=PersonalTaskBoard[.]sln|Kanban[.]Server/wwwroot|Tests/Kanban[.]Tests'
+```
+
+Verify every match against the Dockerfile before using an equivalent scoped filter with `buildctl prune` and an age threshold. Preserve the current stack, running images, demo proof image, shared builder and volumes. Remove only identified obsolete image references. Compare host free space before and after with `df -h .`. Engine and builder figures can overlap, and guest file removal may not immediately return host disk space.
 
 ## Azure Linux distroless
 

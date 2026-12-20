@@ -29,7 +29,12 @@ def prepare_context(root, destination):
                 continue
             if source.suffix in ('.cs', '.csproj') or source.name == 'packages.lock.json':
                 copy(source, source.relative_to(root))
-    assets = root / 'src/Kanban.Server/wwwroot'
+    # Vite cleans dist for each build. The host webroot may contain older hashed bundles.
+    assets = root / 'src/Kanban.Web/dist'
+    if assets.parent.is_symlink() or assets.is_symlink():
+        raise ValueError('symlink not allowed in frontend output path')
+    if not (assets / 'index.html').is_file():
+        raise ValueError('Missing frontend output. Run npm run build --prefix src/Kanban.Web first.')
     for source in assets.rglob('*'):
         relative = source.relative_to(assets)
         if source.is_symlink():
@@ -43,7 +48,7 @@ def prepare_context(root, destination):
         # Vite output only; arbitrary local documents/configuration are not image inputs.
         if source.suffix not in ('.html', '.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.ico', '.woff', '.woff2'):
             continue
-        copy(source, source.relative_to(root))
+        copy(source, pathlib.Path('src/Kanban.Server/wwwroot') / relative)
 
     # These are allowlisted public build inputs, never operational secrets.
     # Do not let an operator's private umask make published static assets root-only.

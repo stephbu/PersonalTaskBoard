@@ -105,7 +105,6 @@ def source_settings(args):
 def build():
     subprocess.run(['npm', 'ci', '--prefix', 'src/Kanban.Web', '--ignore-scripts'], cwd=ROOT, check=True)
     subprocess.run(['npm', 'run', 'build', '--prefix', 'src/Kanban.Web'], cwd=ROOT, check=True)
-    shutil.copytree(ROOT / 'src/Kanban.Web/dist', ROOT / 'src/Kanban.Server/wwwroot', dirs_exist_ok=True)
     subprocess.run([sys.executable, str(ROOT / 'src/Build/test_container_context.py')], cwd=ROOT, check=True)
     stack = json.loads((ROOT / 'src/Build/stack.json').read_text())
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
