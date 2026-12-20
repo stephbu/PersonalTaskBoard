@@ -14,8 +14,8 @@ export function useNotice(initial=""){
  return [notice,show] as const;
 }
 
-type Props={message:string;tone:Tone;progress?:string;onDismiss:()=>void};
-export function Notice({message,tone,progress,onDismiss}:Props){
+type Props={message:string;tone:Tone;progress?:string;onDismiss:(keyboard:boolean)=>void;onFocusChange?:(focused:boolean)=>void};
+export function Notice({message,tone,progress,onDismiss,onFocusChange}:Props){
  const kind=progress?"info":tone;
  const prefix=kind==="warning"?"Warning: ":kind==="error"?"Error: ":"";
  const text=prefix+(progress||message);
@@ -24,7 +24,8 @@ export function Notice({message,tone,progress,onDismiss}:Props){
    <div className="sr-only" role="alert" aria-atomic="true">{kind==="error"&&text}</div>
    {text&&<div className={`notice ${kind}`}>
      {progress?<span aria-hidden="true">{progress}</span>:
-       <button type="button" aria-label={`Dismiss notification: ${text}`} onClick={onDismiss}>
+       <button type="button" aria-label={`Dismiss notification: ${text}`} onFocus={()=>onFocusChange?.(true)}
+         onBlur={()=>onFocusChange?.(false)} onClick={event=>onDismiss(event.detail===0)}>
          <Icon name={kind==="warning"?"warning":kind==="error"?"error":kind==="success"?"check":"info"}/>
          <span><strong>{prefix}</strong>{message}</span><Icon name="close"/>
        </button>}

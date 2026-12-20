@@ -222,3 +222,11 @@ The browser checks for disconnects while obtaining column revisions for a move a
 The frontend build and nine Node tests passed. Controlled Chromium checks held an operation-context response across a disconnect and observed zero ranking writes. A separate simulated 503 after submission produced no automatic retry on reconnect. Explicit retry sent the original body, including the operation nonce. Ownership reconnect, Reader reconciliation and drag regression checks also passed.
 
 The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 including Linux ARM64 isolation and restart (image `sha256:1464a87ca58351fa6cceaaacebbecfa00916d5a8a9af4460689b284ee825a036`). Fresh Chromium captures matched all three README images byte for byte. The API snippets ran against simulated responses and refused a write after switching boards.
+
+### Keyboard focus in short card dialogs
+
+Reverse tabbing could put the title or Save changes behind the sticky header. New card and Card details now scroll focused controls into view when focus or dialog size changes. At 400 CSS pixels of viewport height or less, the header and notifications scroll with the form.
+
+The frontend build and nine Node tests passed. Chromium opened New card at 1920 × 720, then resized to 360 CSS pixels wide at heights of 255, 310, 500 and 720. Both Tab and Shift+Tab traversed the create and edit dialogs with focused controls fully inside the dialog and their centers unobscured. The edit draft survived. Touch scrolling, offline retry and ownership reconnect fixtures passed, and all three README screenshots remained byte-identical. Reduced viewport height simulates limited space. Physical on-screen keyboards and Edge remain unverified.
+
+The reviewed accessibility and search build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0, Linux ARM64 isolation and restart on image `sha256:6e46c11b06b72433e0266c3238d3ad24b68ed4028078d39b7514bc13cc8327ba`. Chromium repeated the eight keyboard checks, touch ranking, reconnect and offline retry. The three README images still matched byte for byte.

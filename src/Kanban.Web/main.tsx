@@ -104,6 +104,7 @@ function App(){
    return()=>{observer.disconnect();el.removeEventListener("scroll",measure);};
  },[authenticated,columns.length]);
  async function manualRefresh(){
+   filter.allowFailureNotice();
    setRefreshing(true);
    try{if(await refresh(boardId,generation.current))setNotice("Board refreshed.");}
    finally{setRefreshing(false);}
@@ -340,9 +341,13 @@ function App(){
      setNotice(editingDraft?"Card created. Your other card draft is still open.":"Card created.");
    }catch(e){error(e);}finally{setBusy(false);}
  }
+ const boardNotice=<Notice {...notice} progress={busy?"Working…":refreshing?"Refreshing board…":undefined} onDismiss={()=>setNotice("")}/>;
  const feedback=<>
    {offlineWarning&&<p className="offline-status" role="status">Connection interrupted. The board may be out of date. Your drafts are kept.</p>}
-   <Notice {...notice} progress={busy?"Working…":refreshing?"Refreshing board…":undefined} onDismiss={()=>setNotice("")}/>
+   {creating||selected?boardNotice:<div className="board-notices">
+     {boardNotice}
+     <Notice {...filter.notice} onDismiss={filter.dismiss} onFocusChange={filter.setFocused}/>
+   </div>}
  </>;
  return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
  {!(creating||selected)&&feedback}
@@ -401,9 +406,6 @@ function App(){
  <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>setSetupOpen(true)}><Icon name="settings"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
  <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={createTags} onChange={e=>setCreateTags(e.target.value)} rows={3}/></label>
  <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
- {filter.active&&<div className="filter-summary"><span role="status">{filter.status}</span>
-   {filter.more&&<button disabled={filter.loading||!filter.settled} onClick={filter.more}>Load more matches</button>}
- </div>}
  <div className="workspace"><div ref={lanes} className="board" aria-label="Board columns">{columns.map(column=>{
  const cards=filter.active?(filter.groups.get(column.id)??[]):pages[column.id]?.cards??[];
  return <section className="column" key={column.id} aria-label={column.name}><h2><strong>{column.name}</strong><span>{cards.length}</span>
