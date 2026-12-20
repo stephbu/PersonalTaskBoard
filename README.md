@@ -1,10 +1,6 @@
 # PersonalTaskBoard
 
-A self-hosted Kanban board for people and software agents. Organize cards by state, set priorities by touch, and see which worker has claimed a task. Each installation runs one ASP.NET Core service backed by SQLite.
-
-![Trail guide launch board with cards in Ready, Writing, Field check, Review and Done](docs/images/board.png)
-
-*Screenshot of the built web app with fictional sample cards. New boards start empty.*
+A self-hosted Kanban board for people and software agents. Plan work in the browser, integrate with the HTTP API, or let an AI agent claim and finish tasks through MCP.
 
 ## Key features
 
@@ -14,8 +10,26 @@ A self-hosted Kanban board for people and software agents. Organize cards by sta
 
 ## Use the board
 
-- **Create a card** with **+** in Ready. Enter a title, description, state and optional routing tags, one per line.
-- **Open a card** to edit it, move it, change priority or inspect its dated history. Active claims protect the card’s content and state.
+Each task is a card. Columns show its state, and cards higher in a column have higher priority. This example uses a fictional trail guide project. New boards start empty.
+
+![Trail guide launch board with cards in Ready, Writing, Field check, Review and Done](docs/images/board.png)
+
+### Create a task
+
+Select **+** in **Ready**. Give the card a title, add an optional description and enter each routing tag on a separate line. Choose the starting state and select **Create card**.
+
+![New card dialog for Map the water stops, with a description, MAPS and FIELD tags, and Ready selected](docs/images/create-card.png)
+
+### Edit a task
+
+Open a card and select **Save changes** after editing the title or description. Use **Save tags** for routing changes. To move a card, save your edits first, choose a destination and select **Move**.
+
+![Card details for Map the water stops with an edited description, Save changes, priority arrows and a state picker](docs/images/edit-card.png)
+
+Readers can inspect cards and open **History**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
+
+### Organize and share
+
 - **Reorder cards** by dragging onto the upper or lower half of another card in the same column. Clear the filter first. On touch or keyboard, open the card and use the priority arrows. Change state separately in card details.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
 - **Customize the workflow** under the setup cog. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
@@ -23,6 +37,79 @@ A self-hosted Kanban board for people and software agents. Organize cards by sta
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in Setup.
 - **Copy a board link** or display its QR code under **Board setup → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
 - **Connect Codex** under **Board setup → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
+
+## HTTP API examples
+
+Run these JavaScript snippets in order in the browser console on a signed-in `/boards/{boardId}` page. The browser sends the Google-authenticated app session. Keep cookies and CSRF tokens private. For agent integrations use the [OAuth-protected MCP server](docs/codex-cli-setup.md).
+
+### Find tasks on the current board
+
+This read-only example uses the same filter syntax as the board. It returns up to 50 matches. Pass the returned `nextCursor` as the `cursor` query parameter to continue with the same filter.
+
+```js
+const currentBoard = () => location.pathname.match(/^\/boards\/([a-f0-9]{32})\/?$/i)?.[1];
+const boardId = currentBoard();
+if (!boardId) throw new Error("Open a board first.");
+
+async function api(path, options) {
+  const response = await fetch("/api/v1" + path, options);
+  if (!response.ok) throw new Error(`HTTP ${response.status} on ${path.split("?")[0]}`);
+  return response.json();
+}
+
+const query = new URLSearchParams({ q: "tag:MAPS", limit: "50" });
+const matches = await api(`/boards/${boardId}/search?${query}`);
+console.log(matches.cards.length, "matches on this page");
+```
+
+### Create a task in Ready
+
+**The next two examples write to the open board.** Use a test board with Contributor access and permission to create cards in Ready. Stay on that board throughout. Each new change needs a fresh operation context and nonce.
+
+```js
+const { csrfToken } = await api("/session");
+function post(path, body) {
+  if (currentBoard() !== boardId) throw new Error("Return to the original test board.");
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": csrfToken },
+    body: JSON.stringify(body)
+  });
+}
+
+async function prepare(fields) {
+  const { operationContext } = await post("/operation-contexts", {});
+  return { ...fields, operationContext, operationNonce: crypto.randomUUID().replaceAll("-", "") };
+}
+
+const { columns } = await api(`/boards/${boardId}/columns`);
+const ready = columns.find(column => column.kind === "Ready");
+if (!ready) throw new Error("Ready is unavailable on this board.");
+
+const creation = await prepare({
+  boardId, columnId: ready.id, title: "Map the water stops",
+  description: "Mark both fountains on the lake loop map.",
+  tags: ["MAPS", "FIELD"]
+});
+const created = await post("/cards", creation);
+const card = created.data.card;
+```
+
+### Edit the task you just created
+
+Send the card's `contentState` unchanged as `expectedContent`. The server checks that revision before applying the edit.
+
+```js
+const edit = await prepare({
+  cardId: card.id, title: card.title,
+  description: "Mark both fountains on the lake loop map. Add the refill station at the north gate.",
+  expectedContent: card.contentState
+});
+const updated = await post("/cards/edit", edit);
+console.log(updated.outcome);
+```
+
+If a response is lost, retry the same POST with the original prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) for more endpoints.
 
 ## Run locally on Windows
 
@@ -40,7 +127,7 @@ For subsequent checks with the recorded stack, run `bash src/Build/verify.sh`. A
 
 ## Architecture and status
 
-The React and TypeScript frontend uses a Google-authenticated HTTP API. Agents connect to `/mcp/v2` using OAuth and explicit board grants. A worker can claim, renew, release and finish work. Human and agent requests use shared application policies.
+One ASP.NET Core service stores board data in SQLite. The React and TypeScript frontend uses a Google-authenticated HTTP API. Agents connect to `/mcp/v2` using OAuth and explicit board grants. A worker can claim, renew, release and finish work. Human and agent requests use shared application policies.
 
 Phase 5 is in progress. The project is still under development. Review the [implementation plan](docs/implementation-plan.md) and [operations guide](docs/operations.md) before deploying.
 
