@@ -50,6 +50,42 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         return id is null ? null : ReadBoard(id);
     }
     public void SetInitialBoard(string id) => Execute("INSERT INTO OwnerSetup(Id,BoardId) VALUES(1,$id)",("id",id));
+    public long DeletedCardsVersion(string boardId) => Convert.ToInt64(Scalar($"""
+        SELECT COALESCE(MAX(Ordinal),0) FROM History WHERE BoardId=$board
+        AND EventType IN {DeletionEvents}
+        """,("board",boardId)));
+
+    // Only a removal in the latest deletion cycle requires a replacement state.
+    const string DeletionEvents = "('card.deleted','card.restored','card.deleted_state_removed')";
+    public DeletedCard[] ListDeletedCards(string boardId,string afterId,int take) => Rows($"""
+        WITH page AS (
+            SELECT Id FROM Cards WHERE BoardId=$board AND Deleted=1 AND Id>$after ORDER BY Id LIMIT $take
+        ), latest AS (
+            SELECT ResourceId,MAX(Ordinal) AS LastEvent FROM History WHERE BoardId=$board
+            AND EventType IN {DeletionEvents} AND ResourceId IN (SELECT Id FROM page) GROUP BY ResourceId
+        )
+        SELECT page.Id,h.EventType FROM page LEFT JOIN latest ON page.Id=latest.ResourceId
+        LEFT JOIN History h ON h.Ordinal=latest.LastEvent ORDER BY page.Id
+        """,("board",boardId),("after",afterId),("take",take))
+        .Select(row=>new DeletedCard(ReadCard((string)row[0])!.Card,row[1] as string=="card.deleted_state_removed")).ToArray();
+
+    public bool FormerStateRemoved(string cardId) => Scalar($"""
+        SELECT EventType FROM History WHERE ResourceId=$id AND EventType IN {DeletionEvents}
+        ORDER BY Ordinal DESC LIMIT 1
+        """,("id",cardId)) as string=="card.deleted_state_removed";
+
+    public bool SetDeleted(Card current,bool deleted,ColumnInfo column) {
+        if(Execute("""
+            UPDATE Cards SET Deleted=$deleted,ColumnId=$column,Rank=COALESCE($rank,Rank),ChangedAt=$now,
+                ContentRevision=ContentRevision+1,MetadataRevision=MetadataRevision+1
+            WHERE Id=$id AND BoardId=$board AND Deleted<>$deleted AND ColumnId=$source
+                AND ContentRevision=$content AND MetadataRevision=$metadata
+            """,("deleted",deleted?1:0),("column",column.Id),("rank",deleted?null:AppendRank(column.Id)),
+            ("now",Now.ToUnixTimeMilliseconds()),("id",current.Id),("board",column.BoardId),("source",current.ColumnId),
+            ("content",current.ContentState.Counter),("metadata",current.Metadata.Counter))!=1)return false;
+        return Execute("UPDATE Columns SET OrderRevision=OrderRevision+1 WHERE Id=$id AND OrderRevision=$version",
+            ("id",column.Id),("version",column.Order.Counter))==1;
+    }
     public bool MoveCard(Card card,string destination,Revision content,Revision sourceOrder,Revision destinationOrder) {
         if(ReadColumn(card.ColumnId)?.Order!=sourceOrder || ReadColumn(destination)?.Order!=destinationOrder || card.ContentState!=content) return false;
         var rank=AppendRank(destination);
@@ -157,7 +193,7 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
         // The foreign key must remain valid. Preserve the removed ID separately for explicit restore.
         foreach(var row in Rows("SELECT Id FROM Cards WHERE ColumnId=$id AND Deleted=1 ORDER BY Id",("id",source.Id)))
             AppendEvents(actor,[new(source.BoardId,source.Id,(string)row[0])],["card.deleted_state_removed"],source.Id);
-        Execute("UPDATE Cards SET ColumnId=$to WHERE ColumnId=$id AND Deleted=1",("to",destination.Id),("id",source.Id));
+        Execute("UPDATE Cards SET ColumnId=$to,ContentRevision=ContentRevision+1 WHERE ColumnId=$id AND Deleted=1",("to",destination.Id),("id",source.Id));
         Execute("""
             UPDATE BoardGrants SET Revision=Revision+1 WHERE BoardId=$board AND PrincipalId IN (
                 SELECT PrincipalId FROM ColumnGrants WHERE ColumnId=$id UNION

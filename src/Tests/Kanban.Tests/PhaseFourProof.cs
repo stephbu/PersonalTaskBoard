@@ -225,6 +225,7 @@ internal static class PhaseFourProof {
         var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
         var bundleData=Data(bundle);
         var setup=await (await owner.Get("/api/v1/boards/"+board.Board!.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(setup.GetProperty("canManageDeletedCards").GetBoolean(),"Admin receives deleted-card controls");
         var connection=setup.GetProperty("codexClients").EnumerateArray().Single();
         Check(connection.GetProperty("id").GetString()=="codex-bundle" && connection.GetProperty("role").GetInt32()==1 &&
             !connection.TryGetProperty("secret",out _),"setup lists the public Codex registration with Reader access");
@@ -342,6 +343,7 @@ internal static class PhaseFourProof {
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
         var readerSettings=await (await stranger.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(!readerSettings.GetProperty("canManageDeletedCards").GetBoolean(),"Reader has no deleted-card controls");
         Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
         Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.PermissionDenied,"Reader cannot provision a public client");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
@@ -357,11 +359,36 @@ internal static class PhaseFourProof {
         var lease=live.GetProperty("adminLease").Deserialize<Revision>(JsonSerializerOptions.Web)!;
         Check(lease.Domain==RevisionDomain.Lease && !(await ActivityFor(stranger)).TryGetProperty("adminLease",out _),
             "only the human Admin receives the active lease, not a Reader");
-        using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))){
-            db.Open();using var mark=db.CreateCommand();
-            mark.CommandText="UPDATE Cards SET Deleted=1 WHERE Id=$id";
-            mark.Parameters.AddWithValue("$id",historyId);mark.ExecuteNonQuery();
-        }
+        const string deletePath="/api/v1/admin/cards/delete",restorePath="/api/v1/admin/cards/restore";
+        var finishedCard=(await (await owner.Get("/api/v1/cards/"+historyId)).Content.ReadFromJsonAsync<Card>())!;
+        async Task<Revision> OrderOf(string id)=>(await (await owner.Get("/api/v1/columns/"+id)).Content.ReadFromJsonAsync<ColumnInfo>())!.Order;
+        var doneOrder=await OrderOf(done.Id);
+        var readyOrder=await OrderOf(ready.Id);
+        DeleteCardMutation Delete(string e,string n)=>new(e,n,historyId,finishedCard.ContentState,finishedCard.Metadata,doneOrder);
+        var deleteProbe=Delete("unused",Guid.NewGuid().ToString("N"));
+        var deleteActivity=await (await owner.Get("/api/v1/cards/"+historyId+"/activity")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(deleteActivity.GetProperty("contentIfMatch").GetString()==RevisionCodec.StrongTag(finishedCard.ContentState) &&
+            (int)(await owner.Post(deletePath,deleteProbe)).StatusCode==428 &&
+            (await owner.Post(deletePath,deleteProbe,ifMatch:"*")).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.Post(deletePath,deleteProbe,ifMatch:RevisionCodec.StrongTag(protectedCard.ContentState))).StatusCode==HttpStatusCode.PreconditionFailed,
+            "delete requires the matching strong content validator");
+        Check((await stranger.Mutate(deletePath,Delete)).Outcome==Outcome.PermissionDenied,"Reader cannot delete cards");
+        Check((await owner.Mutate(deletePath,(e,n)=>new DeleteCardMutation(e,n,protectedCard.Id,protectedCard.ContentState,protectedCard.Metadata,readyOrder))).Outcome==Outcome.OwnershipLost,
+            "Admin must recover active claim before deleting");
+        Check((await owner.Mutate(deletePath,(e,n)=>Delete(e,n) with {ExpectedMetadata=null})).Outcome==Outcome.MissingPrecondition &&
+            (await owner.Mutate(deletePath,(e,n)=>Delete(e,n) with {ExpectedOrder=readyOrder})).Outcome==Outcome.StalePrecondition,
+            "delete requires current metadata and column order");
+        var removed=Data(await owner.Mutate(deletePath,Delete));
+        var deletedPath=$"/api/v1/admin/boards/{board.Board.Id}/deleted-cards";
+        var deletedPage=await (await owner.Get(deletedPath)).Content.ReadFromJsonAsync<JsonElement>();
+        var entry=deletedPage.GetProperty("entries").EnumerateArray().Single();
+        Check(entry.GetProperty("card").GetProperty("id").GetString()==historyId && !entry.GetProperty("formerStateRemoved").GetBoolean()
+            && (await stranger.Get(deletedPath)).StatusCode==HttpStatusCode.NotFound,"only Admin can browse deleted cards");
+        var tombstone=removed.Card!;
+        Check(entry.GetProperty("contentIfMatch").GetString()==RevisionCodec.StrongTag(tombstone.ContentState),
+            "restore receives a fresh validator from the deleted page");
+        Check(tombstone.Deleted && (await owner.Get("/api/v1/cards/"+historyId)).StatusCode==HttpStatusCode.NotFound,
+            "delete hides the card even from ordinary Admin reads");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Reader");
         var promoted=await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration));
         Check(promoted.Outcome==Outcome.Success && (await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Contributor");
@@ -412,6 +439,21 @@ internal static class PhaseFourProof {
         var deniedHistory=await Call("card_history",new(){{"cardId",historyId}});
         Check(deniedHistory.GetProperty("outcome").GetString()=="permission_denied" && deniedHistory.GetProperty("entries").GetArrayLength()==0 &&
             (await owner.Get(historyPath)).StatusCode==HttpStatusCode.OK,"deleted history is denied to MCP Contributor and retained for human Admin");
+        RestoreCardMutation Restore(string e,string n)=>new(e,n,historyId,done.Id,tombstone.ContentState,tombstone.Metadata,removed.Columns!.Single().Order);
+        Check((await stranger.Mutate(restorePath,Restore)).Outcome==Outcome.PermissionDenied &&
+            (await stranger.Mutate(deletePath,Delete)).Outcome==Outcome.PermissionDenied,"Contributor cannot restore or delete");
+        Check((await owner.Mutate(restorePath,(e,n)=>Restore(e,n) with {DestinationColumnId=ready.Id})).Outcome==Outcome.InvalidInput &&
+            (await owner.Mutate(restorePath,(e,n)=>Restore(e,n) with {ExpectedOrder=doneOrder})).Outcome==Outcome.StalePrecondition,
+            "restore requires former state and fresh destination order");
+        var restored=Data(await owner.Mutate(restorePath,Restore)).Card!;
+        Check(!restored.Deleted && restored.Id==historyId && restored.ColumnId==done.Id && restored.Title==finishedCard.Title &&
+            restored.Description==finishedCard.Description && restored.Tags.SequenceEqual(finishedCard.Tags) &&
+            (await owner.Mutate(deletePath,Delete)).Outcome==Outcome.StalePrecondition,"restore preserves content and rejects pre-delete revisions");
+        Check((await (await owner.Get(deletedPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("entries").GetArrayLength()==0,
+            "restored card leaves deleted view");
+        var restoredHistory=await (await stranger.Get(historyPath)).Content.ReadFromJsonAsync<JsonElement>();
+        Check(restoredHistory.GetProperty("entries").EnumerateArray().Take(2).Select(h=>h.GetProperty("eventType").GetString())
+            .SequenceEqual(["card.restored","card.deleted"]),"restored card exposes both attributed lifecycle events");
         var revoke=await owner.Mutate("/api/v1/admin/credentials/revoke",(e,n)=>new RevokeCredentialMutation(e,n,registered.IssuedCredential!.Credential.Id,registered.IssuedCredential.Credential.Administration));
         Check(revoke.Outcome==Outcome.Success,"human Admin revokes workload lineage through the shared HTTP service");
         var bundleAgent=bundleData.Security!.Agent!;

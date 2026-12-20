@@ -10,6 +10,8 @@ import {initialRefresh,scheduleRefresh} from "./refresh";
 import {priorityChange,type PriorityChange} from "./priority";
 import {usePriorityDrag} from "./usePriorityDrag";
 import {BoardSetup} from "./BoardSetup";
+import {DeletedCards} from "./DeletedCards";
+import {deletePath,restorePath,lifecycleInput} from "./cardLifecycle";
 import {CardDialog} from "./CardDialog";
 import {SearchPanel,useBoardFilter} from "./SearchPanel";
 import {ownership,reviewableClaim,sameRecovery,sameRevision,type Recovery,type Activity} from "./ownership";
@@ -24,6 +26,9 @@ function linkedBoard(){
 function App(){
  const principalId=useRef("");
  const [authenticated,setAuthenticated]=useState<boolean|null>(null),[boards,setBoards]=useState<Board[]>([]),[boardId,setBoardId]=useState("");
+ const [canManageDeleted,setCanManageDeleted]=useState(false);
+ const [deletedVersion,refreshDeleted]=useState(0);
+ const [restoreNotice,notifyRestore]=useNotice();
  const [canCreateBoard,setCanCreateBoard]=useState(false);
  const newBoard=useRef<HTMLDialogElement>(null);
  const [boardName,setBoardName]=useState(""),[boardError,setBoardError]=useNotice();
@@ -139,7 +144,7 @@ function App(){
  useEffect(()=>{
    if(boardId)history.replaceState(null,"","/boards/"+encodeURIComponent(boardId));
  },[boardId]);
- const pending=useRef<{path:string;input:string;body:string;recovery?:Recovery;expired?:boolean;reviewed?:boolean}|null>(null);
+ const pending=useRef<{path:string;input:string;body:string;ifMatch?:string;recovery?:Recovery;expired?:boolean;reviewed?:boolean}|null>(null);
  function error(e:unknown){if(e instanceof RequestError&&e.status===401)setAuthenticated(false);setNotice(e instanceof Error?e.message:"Unable to connect. Try again.",failureTone(e));}
  useEffect(()=>{
    let disposed=false;
@@ -176,8 +181,9 @@ function App(){
  },[]);
  async function refresh(id:string,epoch:number,quiet=false){
  if(loadingMore.current||(quiet&&readsInFlight.current>0))return;const sequence=++readSequence.current;++readsInFlight.current;
- try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean}>(`/api/v1/boards/${encodeURIComponent(id)}/states`);
+ try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean;canManageDeletedCards:boolean}>(`/api/v1/boards/${encodeURIComponent(id)}/states`);
  if(epoch!==generation.current||sequence!==readSequence.current)return;
+ setCanManageDeleted(result.canManageDeletedCards===true);
  if(!result.canOrganize)setCanEditCards(false);
  const loaded=await Promise.all(result.columns.map(async c=>{
  let page=await request<Page>(`/api/v1/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}`);
@@ -186,7 +192,7 @@ function App(){
  return [c.id,page] as const;}));
  if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
  }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
- useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setCanEditCards(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
+ useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setCanEditCards(false);setCanManageDeleted(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
  void refresh(boardId,epoch);
  },[boardId]);
  useEffect(()=>{
@@ -228,10 +234,10 @@ function App(){
    if(!navigator.onLine||start!==disconnects.current)
      throw new ActionWarning("Connection interrupted. This change was not sent. Check your draft before trying again.");
  }
- async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current,recoveryRequest?:Recovery){
+ async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current,recoveryRequest?:Recovery,ifMatch=recoveryRequest?.ifMatch){
  requireConnection(start);
  const input=JSON.stringify(body);
- if(pending.current&&(pending.current.path!==path||pending.current.input!==input||pending.current.recovery?.ifMatch!==recoveryRequest?.ifMatch))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
+ if(pending.current&&(pending.current.path!==path||pending.current.input!==input||pending.current.ifMatch!==ifMatch))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
  if(!pending.current){
  let context:{operationContext:string};
  try{context=await request<{operationContext:string}>("/api/v1/operation-contexts",jsonPost("{}"));}
@@ -240,8 +246,8 @@ function App(){
    throw new ActionWarning("Could not prepare the save. This change was not sent. Please try again.");
  }
  requireConnection(start);
- pending.current={path,input,recovery:recoveryRequest,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
- try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body,pending.current.recovery?.ifMatch));pending.current=null;return result;}
+ pending.current={path,input,ifMatch,recovery:recoveryRequest,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
+ try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body,pending.current.ifMatch));pending.current=null;return result;}
  catch(e){if(e instanceof RequestError&&e.status===410){if(pending.current)pending.current.expired=true;throw new ActionWarning("The retry window expired. Refresh and check the saved cards before discarding this unresolved retry.");}
  if(e instanceof RequestError&&e.status<500)pending.current=null;
  if(!(e instanceof RequestError))throw new Error("Connection interrupted. Your draft is kept. Retry it unchanged to check the same save safely.");throw e;}}
@@ -309,8 +315,49 @@ function App(){
  const start=disconnects.current;
  setBusy(true);try{requireConnection(start);const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
  const result=await mutate("/api/v1/cards/move",{cardId:selected.id,destinationColumnId:destination,expectedContent:selected.contentState,expectedSourceOrder:source.order,expectedDestinationOrder:target.order},start);setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
- const cardRetryBlocked=!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body,original.recovery?.ifMatch));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ const canDelete=!!activity?.contentIfMatch&&canManageDeleted&&canEditCards&&!claimStatus.locked&&!override&&!editingDraft&&!busy&&!offline&&!pending.current;
+ async function lifecycleSaved(path:string,card:Card){
+   const deleting=path===deletePath;
+   if(deleting&&selected?.id===card.id&&!editingDraft){
+     setSelected(null);setOverride(null);setActivity(undefined);
+     requestAnimationFrame(()=>cog.current?.focus());
+   }
+   refreshDeleted(v=>v+1);
+   const refreshed=await refresh(boardId,generation.current);
+   const message=deleting?"Card deleted. Restore it from Board setup.":"Card restored at lowest priority.";
+   const notify=setupOpen?notifyRestore:setNotice;
+   notify(refreshed?message:message+" Refresh the board to see the change.",refreshed?"success":"warning");
+ }
+ async function changeDeletion(card:Card,stateId:string,deleting:boolean,ifMatch:string|undefined,formerStateRemoved=false){
+   if(!canManageDeleted||!canEditCards||busy||offline||pending.current||(deleting&&(!canDelete||selected?.id!==card.id)))return;
+   const notify=deleting?setNotice:notifyRestore;
+   const state=columns.find(c=>c.id===stateId);
+   const input=state&&lifecycleInput(boardId,card,state,deleting?"delete":"restore",formerStateRemoved);
+   if(!state||!input||!ifMatch){notify("Refresh the board and review the card again.","warning");return;}
+   const prompt=deleting?`Delete “${card.title}”? You can restore it from Board setup.`:
+     `Restore “${card.title}” to the bottom of ${state.name} without a claim?`;
+   if(!window.confirm(prompt))return;
+   const path=deleting?deletePath:restorePath;
+   setBusy(true);
+   try{
+     const result=await mutate(path,input,disconnects.current,undefined,ifMatch);
+     await lifecycleSaved(path,result.data.card);
+   }catch(e){
+     if(e instanceof RequestError&&[404,409,412].includes(e.status)){
+       refreshActivity(v=>v+1);refreshDeleted(v=>v+1);
+       await refresh(boardId,generation.current);
+       notify(deleting?"The card, claim or order changed. Reload the card before deleting.":"The card or destination changed. Review the refreshed list.","warning");
+     }else if(pending.current)notify("Change unconfirmed. Retry the original save to check it safely.","warning");
+     else notify(e instanceof Error?e.message:"Could not update the card.",failureTone(e));
+   }finally{setBusy(false);}
+ }
+ const lifecyclePending=pending.current?.path===deletePath||pending.current?.path===restorePath;
+ const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body,original.ifMatch));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ if(original.path===deletePath||original.path===restorePath){
+   await lifecycleSaved(original.path,confirmed.data.card);
+   return;
+ }
  if(original.recovery){
    await recoverySaved();
    return;
@@ -344,7 +391,8 @@ function App(){
  }
  if(sameCreate)finishCreate(confirmed.data.card);
  await refresh(boardId,generation.current);
- setNotice(sameCreate?"Card created.":"The original save is confirmed. Your current draft is kept; load the current card before editing further.");}catch(e){if(e instanceof RequestError&&e.status===410){original.expired=true;setNotice("The retry window expired. Refresh and check the saved cards before discarding this retry.","warning");}else{if(e instanceof RequestError&&e.status<500)pending.current=null;error(e);}}finally{setBusy(false);}}
+ setNotice(sameCreate?"Card created.":"The original save is confirmed. Your current draft is kept; load the current card before editing further.");}catch(e){if(e instanceof RequestError&&e.status===410){original.expired=true;notifyRetry("The retry window expired. Refresh and check the saved cards before discarding this retry.","warning");}else{if(e instanceof RequestError&&e.status<500)pending.current=null;
+ if(lifecyclePending&&setupOpen){refreshDeleted(v=>v+1);notifyRestore("Retry failed. Review the deleted cards and current board.",failureTone(e));}else error(e);}}finally{setBusy(false);}}
  async function recoverySaved(){
    setOverride(null);
    setActivity(undefined);
@@ -429,6 +477,7 @@ function App(){
      setNotice(editingDraft?"Card created. Your other card draft is still open.":"Card created.");
    }catch(e){error(e);}finally{setBusy(false);}
  }
+ const notifyRetry=setupOpen&&lifecyclePending?notifyRestore:setNotice;
  const retryControls=<>
  {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
@@ -439,14 +488,15 @@ function App(){
      try{
        if(await refresh(boardId,generation.current)){
          if(pending.current)pending.current.reviewed=true;
-         setNotice("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
+         if(lifecyclePending)refreshDeleted(v=>v+1);
+         notifyRetry("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
        }
      }finally{setBusy(false);}
    }}>Refresh saved cards</button>
    {pending.current.reviewed&&<button disabled={busy} onClick={()=>{
      if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved cards.")){
        pending.current=null;
-       setNotice("Retry discarded after reconciliation. Your draft is kept.");
+       notifyRetry("Retry discarded after reconciliation. Your draft is kept.");
      }
    }}>{pending.current.expired?"Discard expired retry after checking":"Discard retry after checking"}</button>}
  </section>}
@@ -479,7 +529,7 @@ function App(){
      }}><Icon name={dir<0?"left":"right"}/></button>;
    })}</div>}
  {boardId&&<button title="Refresh" aria-label="Refresh" aria-busy={refreshing} disabled={busy||refreshing} onClick={()=>void manualRefresh()}><Icon name="refresh"/>{toolbarLabels&&"Refresh"}</button>}
-{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>setSetupOpen(true)}><Icon name="settings"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}</nav>
+{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}</nav>
  {canCreateBoard&&<dialog className="new-board" ref={newBoard} aria-labelledby="new-board-heading" onCancel={e=>{if(busy)e.preventDefault();}}>
    <form className="editor" onSubmit={e=>{e.preventDefault();void createBoard();}}>
      <h2 id="new-board-heading">New board</h2>
@@ -490,11 +540,17 @@ function App(){
      <button className="primary" disabled={busy||!boardName.trim()}><Icon name="plus"/>Create board</button></div>
    </form>
  </dialog>}
- {setupOpen&&boardId&&<BoardSetup intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body)=>{setBusy(true);try{return await mutate(path,body);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {setupOpen&&boardId&&<BoardSetup deletedCards={canManageDeleted&&<>
+   <DeletedCards boardId={boardId} principalId={principalId.current} columns={columns} version={deletedVersion}
+     locked={busy||offline||!!pending.current||!canEditCards||!canManageDeleted}
+     restore={({card,formerStateRemoved,contentIfMatch},id)=>changeDeletion(card,id,false,contentIfMatch,formerStateRemoved)}/>
+   {lifecyclePending&&retryControls}
+   <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
+ </>} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body)=>{setBusy(true);try{return await mutate(path,body);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>
- <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>setSetupOpen(true)}><Icon name="settings"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
+ <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
  <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={createTags} onChange={e=>setCreateTags(e.target.value)} rows={3}/></label>
  <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
  <div className="workspace"><div ref={lanes} className="board" aria-label="Board columns">{columns.map(column=>{
@@ -522,7 +578,10 @@ function App(){
  <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&!recovery&&(override?
  <button className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!title.trim()||!!pending.current}>End claim and save</button>:
  <button disabled={busy||!contentDirty||!title.trim()||contentReadOnly}>Save changes</button>)}<button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button></form><form onSubmit={e=>{e.preventDefault();void saveTags();}}><label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!tagsDirty}>Save tags</button>}</form>
- {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}</section>{feedback}</CardDialog>}
+ {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}
+ {canManageDeleted&&canEditCards&&!override&&<button type="button" className="delete-card" disabled={!canDelete}
+   onClick={()=>void changeDeletion(selected,selected.columnId,true,activity?.contentIfMatch)}><Icon name="trash"/>Delete card</button>}
+ </section>{feedback}</CardDialog>}
  </div></>}
  </main>;
 }

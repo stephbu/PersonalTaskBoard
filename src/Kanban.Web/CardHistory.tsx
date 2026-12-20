@@ -11,6 +11,7 @@ type Entry={
 };
 type Page={entries:Entry[];nextCursor:string|null};
 const labels:Record<string,string>={
+ "card.deleted":"Card deleted","card.restored":"Card restored",
  "card.created":"Card created","card.moved":"State changed","card.reranked":"Priority changed",
  "card.tags_changed":"Tags changed","card.content_changed":"Card edited","card.finished":"Work finished",
  "claim.acquired":"Claimed","claim.released":"Claim released","claim.finished":"Claim finished",

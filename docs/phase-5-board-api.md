@@ -1,6 +1,6 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 17 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five card mutations and Admin claim recovery. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 20 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -120,7 +120,7 @@ Verified with `bash src/Build/verify.sh`, `python3 src/Build/demo.py up --recrea
 
 ### Card history
 
-Open History from card details. The authenticated `GET /api/v1/cards/{id}/history` and read-only MCP v2 `card_history` tool share a transaction that checks current card access, including deleted-card restrictions. Pages return at most 50 entries ordered by descending immutable event ordinal. Pass the returned nextCursor for older entries. It binds the card, restore generation and exclusive ordinal. Timestamps are display values only. The dialog reloads on open and supports Load older. Deleted-card navigation remains pending.
+Open History from card details. The authenticated `GET /api/v1/cards/{id}/history` and read-only MCP v2 `card_history` tool share a transaction that checks current card access, including deleted-card restrictions. Pages return at most 50 entries ordered by descending immutable event ordinal. Pass the returned nextCursor for older entries. It binds the card, restore generation and exclusive ordinal. Timestamps are display values only. The dialog reloads on open and supports Load older. Admins can also open History from **Board setup → Deleted cards**.
 
 Host verification (`bash src/Build/verify.sh`) passed, including same-time events, concurrent appends, malformed, mismatched and previous-generation cursors, and deleted-history denial through Reader and Contributor HTTP and Contributor MCP. The official SDK's exported tool list matched the updated schema. A fixture marked a card deleted directly in disposable SQLite. This does not prove a delete or restore command. Apple container 1.2.0 with the recorded stack passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` (manifest `sha256:156c88d7a76057177a827457da4ce91574d2bdd892a7832e1c7f567779165fef`). A signed-in browser displayed the creation event and its date on an existing demo card.
 
@@ -290,3 +290,25 @@ Host verification with `bash src/Build/verify.sh` passed, including 12 frontend 
 Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` on Linux ARM64, including application proofs, restricted writes and restart checks. Image digest `sha256:86bdc7a693e96448a65322ca385656326e402560c8dfcca22edfcfc509221708`.
 
 Review made pending recovery requests explicit in the frontend so a conditional write to another endpoint cannot trigger recovery-specific handling. After this change, the frontend build, 12 Node tests, contract checks and OpenAPI validation passed. Synthetic Chromium checks passed for recovery, changed ownership, dropped responses, override and offline retry, Reader access and touch history.
+
+### Soft delete and restore API (R2.8)
+
+Only a signed-in human installation Admin can use these routes. No worker tool grants this authority. The browser checks the `canManageDeletedCards` capability returned by board settings. The server independently verifies the caller on each request.
+
+In **Card details**, save or discard drafts and recover any active claim before selecting **Delete card**. Confirm the title. In **Board setup → Deleted cards**, select a title to review the description, tags and **History**. Select **Restore card** and confirm the destination. If the former state was removed, choose a replacement first. A stale page requires a reload. An interrupted write offers **Retry original save** with the same nonce and revisions.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /api/v1/admin/cards/delete` | Hide an unclaimed card. Recover a live claim separately before deleting. |
+| `GET /api/v1/admin/boards/{id}/deleted-cards` | Return up to 50 deleted cards in ID order with `formerStateRemoved` on each entry. Pass `nextCursor` as `cursor`. Restart after HTTP 409 if the set, former state or generation changed. |
+| `POST /api/v1/admin/cards/restore` | Restore the same ID, content, tags and history, unclaimed and last in the destination state. |
+
+Both writes require a CSRF token, a strong `If-Match` header and a body with `operationContext`, `operationNonce`, `cardId`, `expectedContent`, `expectedMetadata` and `expectedOrder`. Take the card revisions from `contentState` and `metadata`. Copy `contentIfMatch` verbatim, including quotes, from the activity response for deletion or the deleted-card entry for restoration. It must identify the same revision as `expectedContent`. A missing header returns 428, a wildcard returns 400 and a mismatch returns 412. For deletion use the current source order. For restoration read the deleted entry and send `destinationColumnId` and the destination order from `GET /api/v1/columns/{id}`. When `formerStateRemoved` is false, the destination must equal the former column. Otherwise the stored column ID is only a foreign-key placeholder. Require an explicit choice from the same board.
+
+Each transition advances both card revisions and the affected column order, and records an attributed history event in the transaction. Pre-delete edits cannot overwrite a restored card. On a stale revision, reread and review. After a lost response retry the original request unchanged. There is no permanent purge.
+
+`bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed on the host and in Apple container 1.2.0 (Linux ARM64 image `sha256:ea4966d8c0cd8e4d224c90864e08450bc33e9dfbe480cc5f809ef86110b21e65`). The proofs used disposable SQLite and isolated HTTP identities. They covered claim protection, Reader and Contributor denial, stale revisions, replay, restoration after state removal, history visibility and a 51-card traversal interrupted by restoration. The human OpenAPI 3.1 document passed validation. No demo cards were modified.
+
+With the UI added, `bash src/Build/verify.sh` passed including 14 frontend tests. The final permission visibility guard also passed a frontend rebuild and synthetic Chromium touch checks at 375 × 620 covering cancellation, draft and live-claim locks, member restrictions, deleted history, destination choice, stale pages, conflict and dropped-response retries. `python3 src/Build/test_container_context.py` passed five checks. `python3 src/Build/test-apple-containers.py` passed with Apple container 1.2.0 image `sha256:0cd9b3fc2497f61b11a5eb88bffbd888a92e7a71beccbe9faf75a7837c2b9e72` (95 MB) and three staged frontend files totaling 308,267 bytes. The existing 107 MB demo passed `python3 src/Build/demo.py check` without redeployment.
+
+Review added strong content validators to both lifecycle requests and shared the bounded history and deleted-page cursor decoder. Host verification, OpenAPI validation and synthetic Chromium touch checks passed, including the original validator on retries. The HTTP proof checked missing, wildcard and mismatched validators. Apple container 1.2.0 passed the Linux ARM64 suite, isolation and stop/start checks with image `sha256:0de27e9728029b4897c22dcfe80c160be4f373cb22636b10193d830994588a1a`.

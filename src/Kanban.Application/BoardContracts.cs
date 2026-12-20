@@ -10,8 +10,14 @@ public sealed record CardActivity(Card Card,string? WorkerName,string? Principal
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     Revision? AdminLease = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    ClaimRecovery? AdminRecovery = null);
+    ClaimRecovery? AdminRecovery = null) {
+    public string ContentIfMatch => RevisionCodec.StrongTag(Card.ContentState);
+}
 public sealed record ClaimRecovery(Guid ClaimId,string IfMatch);
+public sealed record DeletedCard(Card Card,bool FormerStateRemoved) {
+    public string ContentIfMatch => RevisionCodec.StrongTag(Card.ContentState);
+}
+public sealed record DeletedCardPage(Outcome Outcome,DeletedCard[] Entries,string? NextCursor);
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
@@ -37,6 +43,10 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     bool RegisterHuman(string principalId, string issuer, string subject);
     BoardInfo? ReadInitialBoard();
     void SetInitialBoard(string boardId);
+    long DeletedCardsVersion(string boardId);
+    DeletedCard[] ListDeletedCards(string boardId,string afterId,int take);
+    bool FormerStateRemoved(string cardId);
+    bool SetDeleted(Card current, bool deleted, ColumnInfo column);
     bool MoveCard(Card current, string destination, Revision content, Revision sourceOrder, Revision destinationOrder);
     Guid Generation { get; }
     DateTimeOffset Now { get; }
@@ -96,6 +106,7 @@ public sealed record GrantBoardMutation(string OperationContext, string Operatio
     BoardRole Role, string[]? Columns, Revision? ExpectedAdministration = null, ColumnSelection? ClaimSources = null, ColumnSelection? MoveDestinations = null) : BoardMutation(OperationContext, OperationNonce);
 
 public static class RevisionCodec {
+    public static string StrongTag(Revision revision) => '"' + Encode(revision) + '"';
     public static string Encode(Revision revision) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new WireRevision(1, revision)))
         .TrimEnd('=').Replace('+', '-').Replace('/', '_');
     public static Revision? Decode(string token) {
@@ -110,13 +121,17 @@ public static class RevisionCodec {
 }
 
 public sealed record SetupBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
+public sealed record DeleteCardMutation(string OperationContext,string OperationNonce,string CardId,
+    Revision? ExpectedContent,Revision? ExpectedMetadata,Revision? ExpectedOrder):BoardMutation(OperationContext,OperationNonce);
+public sealed record RestoreCardMutation(string OperationContext,string OperationNonce,string CardId,string DestinationColumnId,
+    Revision? ExpectedContent,Revision? ExpectedMetadata,Revision? ExpectedOrder):BoardMutation(OperationContext,OperationNonce);
 public sealed record MoveCardMutation(string OperationContext, string OperationNonce, string CardId, string DestinationColumnId,
     Revision? ExpectedContent, Revision? ExpectedSourceOrder, Revision? ExpectedDestinationOrder) : BoardMutation(OperationContext, OperationNonce);
 
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,CodexRegistration[]? CodexClients);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,CodexRegistration[]? CodexClients);
 public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration);
 
 public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);

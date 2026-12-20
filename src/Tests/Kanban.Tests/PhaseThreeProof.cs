@@ -267,7 +267,9 @@ internal static class PhaseThreeProof {
         }
         public async Task<CommandResult> Mutate(string path,Func<string,string,BoardMutation> make) {
             var context=await (await Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
-            var response=await Post(path,make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N")));
+            var mutation=make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
+            var content=mutation switch { DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent, _=>null };
+            var response=await Post(path,mutation,ifMatch:content is null?null:RevisionCodec.StrongTag(content));
             var wire=await response.Content.ReadFromJsonAsync<JsonElement>();
             var outcome=Enum.Parse<Outcome>(wire.GetProperty("outcome").GetString()!.Replace("_","",StringComparison.Ordinal),ignoreCase:true);
             var data=wire.GetProperty("data");

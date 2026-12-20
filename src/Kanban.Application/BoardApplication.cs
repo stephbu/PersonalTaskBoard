@@ -30,6 +30,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
     static string OperationName(BoardMutation mutation) => mutation switch {
         AddStatesMutation => "states.add.v1", RemoveStateMutation => "state.remove.v1",
         CreateStateMutation => "state.create.v1", RenameStateMutation => "state.rename.v1",
+        DeleteCardMutation => "card.delete.v1", RestoreCardMutation => "card.restore.v1",
         SetupBoardMutation => "owner.setup.v1", MoveCardMutation => "card.move.v1",
         RenameBoardMutation => "board.rename.v1", CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
         EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
@@ -42,6 +43,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         CreateStateMutation m => m with {Name=Text(m.Name,200).Trim()},
         RenameStateMutation m => m with {Name=Text(m.Name,200).Trim()},
         SetupBoardMutation m => m with { Name = Text(m.Name, 200) },
+        DeleteCardMutation or RestoreCardMutation => mutation,
         MoveCardMutation m => m,
         RenameBoardMutation m => m with { Name = Text(m.Name,200).Trim() },
         CreateBoardMutation m => m with { Name = Text(m.Name, 200) },
@@ -76,7 +78,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         && (tx.IsHumanAdministrator(actor) || tx.ReadGrant(actor.PrincipalId,boardId) is { Columns: null });
 
     static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
-        if (request is RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
+        if (request is DeleteCardMutation or RestoreCardMutation or RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         var listBoard = request switch {
             AddStatesMutation batch => batch.BoardId,
@@ -101,7 +103,26 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         if (card is null) return Outcome.NotFound;
         return tx.CanAccess(actor, new(card.BoardId, card.ColumnId, card.Id), BoardRole.Contributor) ? Outcome.Success : Outcome.PermissionDenied;
     }
+    static MutationEffect ChangeDeletion(IBoardTransaction tx,string cardId,bool deleting,string? destination,
+        Revision? content,Revision? metadata,Revision? order) {
+        var card=tx.ReadCard(cardId)?.Card;
+        if(card is null || card.Deleted==deleting)return new(Outcome.NotFound);
+        if(content is null || metadata is null || order is null)return new(Outcome.MissingPrecondition);
+        if(card.ContentState!=content || card.Metadata!=metadata)return new(Outcome.StalePrecondition);
+        if(tx.ReadLiveClaim(cardId) is not null)return new(Outcome.OwnershipLost);
+        if(!deleting && (string.IsNullOrWhiteSpace(destination) ||
+            (destination!=card.ColumnId && !tx.FormerStateRemoved(cardId))))return new(Outcome.InvalidInput);
+        var column=tx.ReadColumn(deleting?card.ColumnId:destination!);
+        if(column is null || column.BoardId!=card.BoardId)return new(Outcome.InvalidInput);
+        if(column.Order!=order || !tx.SetDeleted(card,deleting,column))return new(Outcome.StalePrecondition);
+        return new(Outcome.Success,new(Card:tx.ReadCard(cardId)!.Card,Columns:[tx.ReadColumn(column.Id)!]),
+            true,[deleting?"card.deleted":"card.restored"],[new(card.BoardId,column.Id,cardId)]);
+    }
     static MutationEffect Apply(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if(request is DeleteCardMutation deletion)
+            return ChangeDeletion(tx,deletion.CardId,true,null,deletion.ExpectedContent,deletion.ExpectedMetadata,deletion.ExpectedOrder);
+        if(request is RestoreCardMutation restore)
+            return ChangeDeletion(tx,restore.CardId,false,restore.DestinationColumnId,restore.ExpectedContent,restore.ExpectedMetadata,restore.ExpectedOrder);
         if(request is AddStatesMutation batch) {
             var board=tx.ReadBoard(batch.BoardId)!;
             if(batch.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
@@ -278,7 +299,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         if(!tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
         var organize=actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
         var admin=tx.IsHumanAdministrator(actor);
-        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
+        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
     },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);
@@ -307,6 +328,32 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var next = rows.Count > limit ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(columnId, column.Order, taken[^1].Rank, taken[^1].Card.Id,hideAfter,visibilityStamp,deadline))) : null;
         return new CardPage(Outcome.Success, taken.Select(c => c.Card).ToArray(), next, column.Order,hiddenCount);
     }, ct);
+    static T? DecodeCursor<T>(string cursor) where T:class {
+        if(cursor.Length>1024)return null;
+        try{return JsonSerializer.Deserialize<T>(Convert.FromBase64String(cursor));}
+        catch(Exception e) when(e is FormatException or JsonException){return null;}
+    }
+    sealed record DeletedCursor(Guid Generation,string BoardId,long Version,string AfterId);
+    public Task<DeletedCardPage> ListDeletedCardsAsync(IAuthenticatedActor actor,string boardId,string? cursor=null,CancellationToken ct=default) =>
+        store.TransactAsync(tx=>{
+            if(!tx.IsHumanAdministrator(actor) || !tx.CanAccess(actor,new(boardId),BoardRole.Reader))
+                return new DeletedCardPage(Outcome.PermissionDenied,[],null);
+            var version=tx.DeletedCardsVersion(boardId);
+            DeletedCursor? position=null;
+            if(cursor is not null){
+                position=DecodeCursor<DeletedCursor>(cursor);
+                if(position is null || position.BoardId!=boardId || string.IsNullOrEmpty(position.AfterId))
+                    return new DeletedCardPage(Outcome.InvalidInput,[],null);
+                if(position.Generation!=tx.Generation || position.Version!=version)
+                    return new DeletedCardPage(Outcome.StalePrecondition,[],null);
+            }
+            const int size=50;
+            var rows=tx.ListDeletedCards(boardId,position?.AfterId??"",size+1);
+            var next=rows.Length>size?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                new DeletedCursor(tx.Generation,boardId,version,rows[size-1].Card.Id))):null;
+            return new DeletedCardPage(Outcome.Success,rows.Take(size).ToArray(),next);
+        },ct);
+
     sealed record HistoryCursor(Guid Generation,string CardId,long Before);
     public Task<CardHistoryPage> CardHistoryAsync(IAuthenticatedActor actor,string cardId,string? cursor=null,CancellationToken ct=default) =>
         store.TransactAsync(tx=>{
@@ -315,10 +362,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
                 return new CardHistoryPage(Outcome.PermissionDenied,[],null);
             var before=long.MaxValue;
             if(cursor is not null){
-                if(cursor.Length>1024)return new CardHistoryPage(Outcome.InvalidInput,[],null);
-                HistoryCursor? position;
-                try{position=JsonSerializer.Deserialize<HistoryCursor>(Convert.FromBase64String(cursor));}
-                catch(Exception e) when(e is FormatException or JsonException){return new CardHistoryPage(Outcome.InvalidInput,[],null);}
+                var position=DecodeCursor<HistoryCursor>(cursor);
                 if(position is null || position.CardId!=cardId || position.Before<=0)return new CardHistoryPage(Outcome.InvalidInput,[],null);
                 if(position.Generation!=tx.Generation)return new CardHistoryPage(Outcome.StalePrecondition,[],null);
                 before=position.Before;

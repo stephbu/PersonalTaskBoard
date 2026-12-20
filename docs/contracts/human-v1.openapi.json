@@ -960,6 +960,203 @@
           }
         ]
       }
+    },
+    "/api/v1/admin/cards/delete": {
+      "post": {
+        "operationId": "deleteCard",
+        "summary": "Human Admin only. Soft-delete an unclaimed card using the current source order.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use contentIfMatch from the card activity or deleted-card entry."
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/cards/restore": {
+      "post": {
+        "operationId": "restoreCard",
+        "summary": "Human Admin only. Append to the former state or choose a same-board replacement if removed. Supply the destination order.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreCard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Operation conflict or ownership restriction"
+          },
+          "410": {
+            "description": "Expired operation. Reconcile before issuing another."
+          },
+          "412": {
+            "description": "Stale revision. Read current state and review changes."
+          },
+          "428": {
+            "description": "Missing revision"
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use contentIfMatch from the card activity or deleted-card entry."
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/boards/{id}/deleted-cards": {
+      "get": {
+        "operationId": "listDeletedCards",
+        "summary": "Human Admin only. Read up to 50 deleted cards in ID order. Restart on a stale cursor.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedCardPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1276,6 +1473,9 @@
           "canChangeList": {
             "type": "boolean"
           },
+          "canManageDeletedCards": {
+            "type": "boolean"
+          },
           "canRenameBoard": {
             "type": "boolean"
           },
@@ -1323,6 +1523,7 @@
           "canOrganize",
           "canChangeList",
           "canRenameBoard",
+          "canManageDeletedCards",
           "mcpServerUrl",
           "codexCallback",
           "codexClients"
@@ -1439,6 +1640,10 @@
                 "description": "Quoted strong lease tag. Supply verbatim as If-Match."
               }
             }
+          },
+          "contentIfMatch": {
+            "type": "string",
+            "description": "Quoted strong content validator. Send verbatim in If-Match for delete or restore."
           }
         },
         "required": [
@@ -1446,7 +1651,8 @@
           "workerName",
           "principalName",
           "principalId",
-          "claimExpiresAt"
+          "claimExpiresAt",
+          "contentIfMatch"
         ]
       },
       "HistoryPage": {
@@ -1756,6 +1962,120 @@
             "pattern": "\\S"
           }
         }
+      },
+      "DeleteCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "expectedMetadata": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedOrder": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedContent": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "expectedMetadata",
+          "expectedOrder",
+          "expectedContent"
+        ]
+      },
+      "RestoreCard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "expectedMetadata": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedOrder": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "expectedContent": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "destinationColumnId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "cardId",
+          "expectedMetadata",
+          "expectedOrder",
+          "expectedContent",
+          "destinationColumnId"
+        ]
+      },
+      "DeletedCardPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "card",
+                "formerStateRemoved",
+                "contentIfMatch"
+              ],
+              "properties": {
+                "card": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "formerStateRemoved": {
+                  "type": "boolean",
+                  "description": "If true, choose a replacement state explicitly. The stored column is a placeholder."
+                },
+                "contentIfMatch": {
+                  "type": "string",
+                  "description": "Quoted strong content validator. Send verbatim in If-Match for delete or restore."
+                }
+              }
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "entries",
+          "nextCursor"
+        ]
       }
     }
   }

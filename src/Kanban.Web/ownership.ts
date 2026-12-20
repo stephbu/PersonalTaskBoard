@@ -1,5 +1,5 @@
 export type Recovery={claimId:string;ifMatch:string};
-export type Activity={adminRecovery?:Recovery;adminLease?:unknown;card?:{id:string;contentState:unknown};workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
+export type Activity={contentIfMatch?:string;adminRecovery?:Recovery;adminLease?:unknown;card?:{id:string;contentState:unknown};workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
 
 function liveOwner(activity:Activity){
  if(!activity.principalId||!activity.claimExpiresAt||!Number.isFinite(Date.parse(activity.claimExpiresAt)))return null;

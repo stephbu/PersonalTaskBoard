@@ -215,3 +215,9 @@ body:has(.card-dialog[open]){overflow:hidden}
 .end-claim:enabled{background:#9e2733;color:white;border-color:#842029}
 .card-history li{overflow-wrap:anywhere}
 .card-history li a{display:flex;align-items:center;min-height:44px;color:#075f52;text-decoration:underline}
+.details .delete-card{color:#982920;justify-self:end}
+.deleted-row{border-top:1px solid #cad6ce;margin-top:8px;padding:6px 0;min-width:0}
+.deleted-row .deleted-title{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.deleted-row .deleted-title[aria-expanded=true]{background:#e5f3ee}
+.deleted-row>p{white-space:pre-wrap;margin:8px 0}
+.deleted-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:8px}

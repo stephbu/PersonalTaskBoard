@@ -207,6 +207,8 @@ public static class ServerHost {
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
         MapMutation<RenameBoardMutation>(app,"/api/v1/boards/rename");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
+        MapMutation<DeleteCardMutation>(app,"/api/v1/admin/cards/delete");
+        MapMutation<RestoreCardMutation>(app,"/api/v1/admin/cards/restore");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
         MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");
         if(settings.Owner is not null) {
@@ -249,7 +251,19 @@ public static class ServerHost {
     }
 
     static void MapMutation<T>(WebApplication app,string path) where T:BoardMutation => app.MapPost(path,async(T request,HttpContext c,BoardApplication boards)=>
-        Reply(await boards.ExecuteAsync(GoogleIdentity.Actor(c.User)!,request,c.RequestAborted))).RequireAuthorization();
+    {
+        if(request is DeleteCardMutation or RestoreCardMutation){
+            var content=request switch {DeleteCardMutation d=>d.ExpectedContent,RestoreCardMutation r=>r.ExpectedContent,_=>null};
+            var tag=c.Request.Headers.IfMatch;
+            if(content is null || tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
+            if(tag.Count!=1 || tag[0] is not {Length: >=3 and <=512} value || value[0]!='"' || value[^1]!='"' ||
+                RevisionCodec.Decode(value[1..^1]) is not {Domain:RevisionDomain.ContentState})
+                return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
+            // The application checks this same content revision against SQLite in the write transaction.
+            if(value!=RevisionCodec.StrongTag(content))return Reply(MutationPipeline.Failure(Outcome.StalePrecondition));
+        }
+        return Reply(await boards.ExecuteAsync(GoogleIdentity.Actor(c.User)!,request,c.RequestAborted));
+    }).RequireAuthorization();
     public sealed record ContextRequest(string? WorkerName=null,string? SessionHandle=null);
     static string WireOutcome(Outcome outcome)=>JsonNamingPolicy.SnakeCaseLower.ConvertName(outcome.ToString());
     static IResult Reply(CommandResult result)=>ApplicationResponses.Reply(result);

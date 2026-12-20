@@ -6,7 +6,7 @@ internal static class BoardQueryEndpoints {
         app.MapGet("/api/v1/boards/{id}/states",async(string id,bool? includeClients,HttpContext c,BoardApplication boards)=> {
             var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted,includeClients==true);
             return settings is null?Results.NotFound():Results.Json(new {
-                boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CodexClients,
+                boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CanManageDeletedCards,settings.CodexClients,
                 mcpServerUrl=OAuthRules.Resource,codexCallback=OAuthRules.CodexCallback
             });
         }).RequireAuthorization();
@@ -21,6 +21,11 @@ internal static class BoardQueryEndpoints {
         app.MapGet("/api/v1/boards/{id}/columns",async(string id,HttpContext c,BoardApplication boards)=> {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
+        }).RequireAuthorization();
+        app.MapGet("/api/v1/admin/boards/{id}/deleted-cards",async(string id,string? cursor,HttpContext c,BoardApplication boards)=> {
+            var page=await boards.ListDeletedCardsAsync(GoogleIdentity.Actor(c.User)!,id,cursor,c.RequestAborted);
+            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(
+                new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
         }).RequireAuthorization();
         app.MapGet("/api/v1/cards/{id}/history",async(string id,string? cursor,HttpContext c,BoardApplication boards)=> {
             var page=await boards.CardHistoryAsync(GoogleIdentity.Actor(c.User)!,id,cursor,c.RequestAborted);

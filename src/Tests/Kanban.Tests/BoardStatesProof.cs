@@ -55,7 +55,9 @@ internal static class BoardStatesProof {
         var second=await f.Card(board.Id,source.Id);
         var existing=await f.Card(board.Id,target.Id);
         var deleted=await f.Card(board.Id,source.Id);
-        f.Sql($"UPDATE Cards SET Deleted=1 WHERE Id='{deleted.Id}'");
+        var deletion=new DeleteCardMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),deleted.Id,deleted.ContentState,deleted.Metadata,
+            (await f.App.ReadColumnAsync(f.Owner,source.Id))!.Order);
+        Check((await f.App.ExecuteAsync(f.Owner,deletion)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,deletion)).Replayed,"delete replay succeeds");
         var limited=new PhaseOneProof.Actor("limited",true,"browser");
         f.Identity(limited.PrincipalId);
         var grant=await f.Command((e,n)=>new GrantBoardMutation(e,n,limited.PrincipalId,board.Id,BoardRole.Contributor,[source.Id],
@@ -91,6 +93,35 @@ internal static class BoardStatesProof {
             await f.App.ReadCardAsync(f.Owner,deleted.Id)==null,"deleted card retains removed state reference and stays hidden");
         Check(await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(limited.PrincipalId,board.Id) is
             { Columns: [], ClaimSources: [], MoveDestinations: [], Administration.Counter: 2 }),"grant cleanup preserves empty selections and revises grant");
+        Check((await f.App.ListDeletedCardsAsync(f.Owner,board.Id)).Entries.Single().FormerStateRemoved,
+            "deleted view flags a removed former state");
+        var hidden=(await f.App.ReadCardAsync(f.Owner,deleted.Id,true))!;
+        var destination=(await f.App.ReadColumnAsync(f.Owner,target.Id))!;
+        var restore=new RestoreCardMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),hidden.Id,destination.Id,
+            hidden.ContentState,hidden.Metadata,destination.Order);
+        Check((await f.App.ExecuteAsync(f.Owner,restore with {DestinationColumnId="",OperationNonce=PhaseOneProof.Fixture.Nonce()})).Outcome==Outcome.InvalidInput,
+            "removed state requires an explicit restore destination");
+        Check((await f.App.ExecuteAsync(f.Owner,restore)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,restore)).Replayed &&
+            (await f.App.ListCardsAsync(f.Owner,target.Id)).Cards.Select(c=>c.Id).SequenceEqual([existing.Id,first.Id,second.Id,deleted.Id]),
+            "restore after state removal appends once at lowest priority");
+        var (otherBoard,otherColumn)=await f.Board();
+        f.Sql($"""
+            WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<51)
+            INSERT INTO Cards(Id,BoardId,ColumnId,Title,Deleted,Rank,ChangedAt)
+            SELECT printf('%032x',i),'{otherBoard.Id}','{otherColumn.Id}','paging',1,i,0 FROM ids;
+            """);
+        var page=await f.App.ListDeletedCardsAsync(f.Owner,otherBoard.Id);
+        var last=await f.App.ListDeletedCardsAsync(f.Owner,otherBoard.Id,page.NextCursor);
+        Check(page.Entries.Length==50 && last.Entries.Length==1 && last.NextCursor is null &&
+            page.Entries.All(item=>item.Card.Id!=last.Entries[0].Card.Id) &&
+            (await f.App.ListDeletedCardsAsync(f.Owner,board.Id,page.NextCursor)).Outcome==Outcome.InvalidInput,
+            "deleted pages are bounded and board-specific");
+        var item=page.Entries[0].Card;
+        Check((await f.Command((e,n)=>new RestoreCardMutation(e,n,item.Id,target.Id,item.ContentState,item.Metadata,destination.Order))).Outcome==Outcome.InvalidInput,
+            "restore cannot cross boards");
+        Check((await f.Command((e,n)=>new RestoreCardMutation(e,n,item.Id,otherColumn.Id,item.ContentState,item.Metadata,otherColumn.Order))).Outcome==Outcome.Success &&
+            (await f.App.ListDeletedCardsAsync(f.Owner,otherBoard.Id,page.NextCursor)).Outcome==Outcome.StalePrecondition,
+            "restore invalidates deleted traversal");
         f.Claim(worker,first.Id);
         settings=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
         source=settings.Columns.Single(c=>c.Name=="QA");
