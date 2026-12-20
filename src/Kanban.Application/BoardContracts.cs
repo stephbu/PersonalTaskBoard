@@ -6,7 +6,9 @@ public enum ColumnCapability { General, ClaimSource, MoveDestination }
 public enum BoardRole { Reader = 1, Contributor = 2, Admin = 3 }
 public sealed record BoardInfo(string Id, string Name, Revision Administration);
 public sealed record ColumnInfo(string Id, string BoardId, string Name, string Kind, Revision Administration, Revision Order);
-public sealed record CardActivity(Card Card,string? WorkerName,string? PrincipalId,DateTimeOffset? ClaimExpiresAt,string? PrincipalName);
+public sealed record CardActivity(Card Card,string? WorkerName,string? PrincipalId,DateTimeOffset? ClaimExpiresAt,string? PrincipalName,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Revision? AdminLease = null);
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);

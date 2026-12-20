@@ -12,7 +12,7 @@ import {usePriorityDrag} from "./usePriorityDrag";
 import {BoardSetup} from "./BoardSetup";
 import {CardDialog} from "./CardDialog";
 import {SearchPanel,useBoardFilter} from "./SearchPanel";
-import {ownership,type Activity} from "./ownership";
+import {ownership,reviewableClaim,sameRevision,type Activity} from "./ownership";
 type Board={id:string;name:string};
 type Column={id:string;name:string;kind:string;order:unknown};
 export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;metadata:unknown};
@@ -115,7 +115,7 @@ function App(){
  }
  function closeDetails(){
    if(editingDraft&&!window.confirm("Discard your unsaved changes?"))return;
-   setSelected(null);
+   setSelected(null);setOverride(null);
    const trigger=lastCard.current;
    (trigger?.isConnected&&trigger.offsetWidth?trigger:cog.current)?.focus();
  }
@@ -123,9 +123,14 @@ function App(){
  const loadedCounts=useRef<Record<string,number>>({}),readSequence=useRef(0),loadingMore=useRef(false),readsInFlight=useRef(0);
  const contentDirty=Boolean(selected&&(title!==selected.title||description!==(selected.description??"")));
  const tagsDirty=Boolean(selected&&tags!==selected.tags.join("\n"));
+ const [override,setOverride]=useState<{lease:unknown;reason:string}|null>(null);
+ const [activityVersion,refreshActivity]=useState(0);
  const claimStatus=ownership(activity);
+ const review=selected&&canEditCards?reviewableClaim(activity,selected.id):null;
+ const currentClaim=review&&sameRevision(review.content,selected?.contentState)?review:null;
+ const overrideReady=Boolean(override&&currentClaim&&sameRevision(override.lease,currentClaim.lease));
  const contentReadOnly=!canEditCards||claimStatus.locked;
- const editingDraft=contentDirty||tagsDirty;
+ const editingDraft=contentDirty||tagsDirty||Boolean(override?.reason);
  const hasDraft=editingDraft||Boolean(creating&&(createTitle||createDescription||createTags));
  useEffect(()=>{const protect=(event:BeforeUnloadEvent)=>{if(hasDraft||boardName||pending.current){event.preventDefault();event.returnValue="";}};window.addEventListener("beforeunload",protect);return()=>window.removeEventListener("beforeunload",protect);},[hasDraft,boardName]);
  useEffect(()=>{loadedCounts.current=Object.fromEntries(Object.entries(pages).map(([id,page])=>[id,page.cards.length]));},[pages]);
@@ -179,7 +184,7 @@ function App(){
  return [c.id,page] as const;}));
  if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
  }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
- useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setCanEditCards(false);setColumns([]);setPages({});setSelected(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
+ useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setCanEditCards(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
  void refresh(boardId,epoch);
  },[boardId]);
  useEffect(()=>{
@@ -213,7 +218,7 @@ function App(){
  }
  function open(card:Card,trigger:HTMLButtonElement){if(hasDraft&&!window.confirm("Discard your unsaved changes?"))return;lastCard.current=trigger;resetCreate();showCard(card);}
  function resetCreate(){setCreating(false);setCreateTitle("");setCreateDescription("");setCreateTags("");}
- function showCard(card:Card){setActivity(undefined);requestAnimationFrame(()=>details.current?.focus());setSelected(card);setTitle(card.title);setDescription(card.description??"");setTags(card.tags.join("\n"));setDestination("");setCreating(false);}
+ function showCard(card:Card){setOverride(null);setActivity(undefined);requestAnimationFrame(()=>details.current?.focus());setSelected(card);setTitle(card.title);setDescription(card.description??"");setTags(card.tags.join("\n"));setDestination("");setCreating(false);}
  function jsonPost(body:string):RequestInit{
    return {method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body};
  }
@@ -267,7 +272,7 @@ function App(){
      stop();
      pendingRead?.abort();
    };
- },[selected?.id,selected?.columnId,intervalSeconds]);
+ },[selected?.id,selected?.columnId,intervalSeconds,activityVersion]);
  async function saveTags(){if(!selected||busy||!canEditCards)return;setBusy(true);try{const result=await mutate("/api/v1/cards/tags",{cardId:selected.id,tags:tags.split(/\r?\n/).map(t=>t.trim()).filter(Boolean),expectedMetadata:selected.metadata});
  setSelected(old=>old?{...old,tags:result.data.card.tags,metadata:result.data.card.metadata}:old);setTags(result.data.card.tags.join("\n"));await refresh(boardId,generation.current);setNotice("Routing tags saved. Processing ownership is unchanged.");}catch(e){error(e);}finally{setBusy(false);}}
  const dragProps=usePriorityDrag(canEditCards&&!busy&&!filter.active&&!pending.current,savePriority);
@@ -315,10 +320,72 @@ function App(){
    }
    rememberBoard(confirmed.data.board);
  }
+ if(original.path==="/api/v1/cards/edit"&&selected?.id===confirmed.data.card.id){
+   const saved=confirmed.data.card;
+   const sent=JSON.parse(original.input);
+   setSelected(tagsDirty?{...saved,tags:selected.tags,metadata:selected.metadata}:saved);
+   if(!tagsDirty)setTags(saved.tags.join("\n"));
+   if(title===sent.title)setTitle(saved.title);
+   if(description===sent.description)setDescription(saved.description??"");
+   if(sent.overrideReason){
+     setOverride(null);
+     setActivity(undefined);
+     refreshActivity(n=>n+1);
+   }
+   if(await refresh(boardId,generation.current))
+     setNotice("Original save confirmed. Any newer edits are still in the editor.");
+   return;
+ }
  if(sameCreate)finishCreate(confirmed.data.card);
  await refresh(boardId,generation.current);
  setNotice(sameCreate?"Card created.":"The original save is confirmed. Your current draft is kept; load the current card before editing further.");}catch(e){if(e instanceof RequestError&&e.status===410){original.expired=true;setNotice("The retry window expired. Refresh and check the saved cards before discarding this retry.","warning");}else{if(e instanceof RequestError&&e.status<500)pending.current=null;error(e);}}finally{setBusy(false);}}
- async function save(){if(!selected||busy||contentReadOnly)return;const original=selected,dirtyTags=tags!==selected.tags.join("\n");setBusy(true);try{const result=await mutate("/api/v1/cards/edit",{cardId:selected.id,title,description,expectedContent:selected.contentState});setSelected(dirtyTags?{...result.data.card,tags:original.tags,metadata:original.metadata}:result.data.card);if(!dirtyTags)setTags(result.data.card.tags.join("\n"));setTitle(result.data.card.title);setDescription(result.data.card.description??"");await refresh(boardId,generation.current);setNotice("Card saved.");}catch(e){error(e);if(e instanceof RequestError&&e.status===412)setNotice("This card changed. Your draft is kept. Review the current card before trying again.","warning");}finally{setBusy(false);}}
+ async function save(){
+   if(!selected||busy||!canEditCards||!title.trim())return;
+   if(override?(!overrideReady||!override.reason.trim()||pending.current):contentReadOnly)return;
+   const original=selected,start=disconnects.current;
+   setBusy(true);
+   try{
+     const input={cardId:original.id,title,description,expectedContent:original.contentState};
+     if(override){
+       requireConnection(start);
+       let fresh:Activity;
+       try{
+         fresh=await request<Activity>(`/api/v1/cards/${encodeURIComponent(original.id)}/activity`);
+       }catch(e){
+         setActivity(null);
+         if(e instanceof RequestError&&e.status===401)throw e;
+         throw new ActionWarning("Could not verify ownership. No changes were sent. Your draft is kept.");
+       }
+       requireConnection(start);
+       setActivity(fresh);
+       const checked=reviewableClaim(fresh,original.id);
+       if(!checked||!sameRevision(checked.lease,override.lease)||!sameRevision(checked.content,original.contentState)){
+         setNotice("Ownership or content changed. Review the card again. Your edits are kept.","warning");
+         return;
+       }
+       if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
+     }
+     const result=await mutate("/api/v1/cards/edit",override?
+       {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start);
+     const saved=result.data.card;
+     setSelected(tagsDirty?{...saved,tags:original.tags,metadata:original.metadata}:saved);
+     if(!tagsDirty)setTags(saved.tags.join("\n"));
+     setTitle(saved.title);
+     setDescription(saved.description??"");
+     if(override){
+       setOverride(null);
+       setActivity(undefined);
+       refreshActivity(n=>n+1);
+     }
+     if(await refresh(boardId,generation.current))setNotice(override?"Claim ended and card saved.":"Card saved.");
+   }catch(e){
+     if(e instanceof RequestError&&e.status===412){
+       setActivity(undefined);
+       refreshActivity(n=>n+1);
+       setNotice("This card or claim changed. Your draft is kept. Review the current card before trying again.","warning");
+     }else error(e);
+   }finally{setBusy(false);}
+ }
  function finishCreate(card:Card){
    resetCreate();
    if(!editingDraft){lastCard.current=plus.current;showCard(card);}
@@ -341,17 +408,7 @@ function App(){
      setNotice(editingDraft?"Card created. Your other card draft is still open.":"Card created.");
    }catch(e){error(e);}finally{setBusy(false);}
  }
- const boardNotice=<Notice {...notice} progress={busy?"Working…":refreshing?"Refreshing board…":undefined} onDismiss={()=>setNotice("")}/>;
- const feedback=<>
-   {offlineWarning&&<p className="offline-status" role="status">Connection interrupted. The board may be out of date. Your drafts are kept.</p>}
-   {creating||selected?boardNotice:<div className="board-notices">
-     {boardNotice}
-     <Notice {...filter.notice} onDismiss={filter.dismiss} onFocusChange={filter.setFocused}/>
-   </div>}
- </>;
- return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
- {!(creating||selected)&&feedback}
- {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
+ const retryControls=<>
  {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
    <h2>Check unresolved save</h2>
@@ -372,6 +429,19 @@ function App(){
      }
    }}>{pending.current.expired?"Discard expired retry after checking":"Discard retry after checking"}</button>}
  </section>}
+ </>;
+ const boardNotice=<Notice {...notice} progress={busy?"Working…":refreshing?"Refreshing board…":undefined} onDismiss={()=>setNotice("")}/>;
+ const feedback=<>
+   {offlineWarning&&<p className="offline-status" role="status">Connection interrupted. The board may be out of date. Your drafts are kept.</p>}
+   {creating||selected?boardNotice:<div className="board-notices">
+     {boardNotice}
+     <Notice {...filter.notice} onDismiss={filter.dismiss} onFocusChange={filter.setFocused}/>
+   </div>}
+ </>;
+ return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
+ {!(creating||selected)&&feedback}
+ {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
+ {!selected&&retryControls}
  <nav aria-label="Board navigation"><h1><Icon name="board"/>PersonalTaskBoard</h1><label className="picker"><select aria-label="Board" disabled={busy||pending.current!==null} value={boardId} onChange={e=>{
    if(e.target.value==="new-board"){setBoardError("");e.target.value=boardId;newBoard.current?.showModal();return;}
    if(hasDraft&&!window.confirm("Discard your unsaved changes?"))return;setBoardId(e.target.value);}}>
@@ -413,9 +483,22 @@ function App(){
    if(creating){createField.current?.focus();return;}
    setCreateColumn(column.id);setCreating(true);
  }}><Icon name={creating?"edit":"plus"}/></button>}</h2>{!filter.active&&Boolean(pages[column.id]?.hiddenCount)&&<p className="search-hint">{pages[column.id].hiddenCount} inactive Done cards{includeInactiveDone?" included":" hidden"}</p>}<div className="cards">{cards.map(card=><button {...dragProps(card,pages[column.id]?.orderRevision)} disabled={busy||(filter.active&&!filter.settled)} aria-haspopup="dialog" className="card" key={card.id} onClick={event=>open(card,event.currentTarget)} aria-pressed={selected?.id===card.id}>{selected?.id===card.id&&<Icon name="check"/>}<strong>{card.title}</strong>{card.description&&<p>{card.description.slice(0,160)}</p>}<div className="tags">{card.tags.map(t=><span key={t}>{t}</span>)}</div></button>)}{!filter.active&&pages[column.id]?.nextCursor&&<button disabled={busy} onClick={()=>void loadMore(column)}>Load more</button>}{cards.length===0&&<p className="empty">{filter.active?"—":"No cards here."}</p>}</div></section>})}</div>
- {selected&&<CardDialog label="Card details" busy={busy} onClose={closeDetails}><section className="editor details" aria-label="Card details"><div className="detail-head"><h2 data-initial-focus tabIndex={-1} ref={details}>Card details</h2><CardHistory key={selected.id} cardId={selected.id} title={selected.title} principalId={principalId.current}/><button aria-label="Close card details" title="Close card details" disabled={busy} onClick={closeDetails}><Icon name="close"/></button></div><p className="ownership" role="status">{claimStatus.message}</p>{!canEditCards&&<p role="status">{editingDraft?"Read-only access. Copy your edits before closing.":"Read-only access"}</p>}
- <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!contentDirty||!title.trim()||contentReadOnly}>Save changes</button>}<button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button></form><form onSubmit={e=>{e.preventDefault();void saveTags();}}><label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!tagsDirty}>Save tags</button>}</form>
- {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}</section>{feedback}</CardDialog>}
+ {selected&&<CardDialog label="Card details" busy={busy} onClose={closeDetails}><section className="editor details" aria-label="Card details"><div className="detail-head"><h2 data-initial-focus tabIndex={-1} ref={details}>Card details</h2><CardHistory key={selected.id} cardId={selected.id} title={selected.title} principalId={principalId.current}/><button aria-label="Close card details" title="Close card details" disabled={busy} onClick={closeDetails}><Icon name="close"/></button></div><p className="ownership" role="status">{overrideReady?`Editing under Admin override · ${currentClaim?.owner}`:claimStatus.message}</p>
+ {retryControls}
+ {review&&!override&&<button type="button" disabled={busy||!currentClaim||!!pending.current}
+   onClick={()=>setOverride({lease:review.lease,reason:""})}>Override claim…</button>}
+ {review&&!currentClaim&&<p>The saved content changed. Copy any drafts and reload the card before overriding.</p>}
+ {override&&<section className="claim-override" aria-label="Admin override">
+   <strong>Admin override</strong>
+   <p>{overrideReady?"Saving ends the worker’s claim. Your reason will be visible in card history.":"The reviewed claim is no longer confirmed. Cancel the override to review current ownership. Your card edits will be kept."}</p>
+   <label>Reason for override<textarea autoFocus disabled={busy||!overrideReady||!!pending.current} required maxLength={10000} rows={2}
+     value={override.reason} onChange={e=>setOverride({...override,reason:e.target.value})}/></label>
+   <button type="button" disabled={busy||!!pending.current} onClick={()=>{setOverride(null);details.current?.focus();}}>Cancel override</button>
+ </section>}{!canEditCards&&<p role="status">{editingDraft?"Read-only access. Copy your edits before closing.":"Read-only access"}</p>}
+ <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&(override?
+ <button className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!title.trim()||!!pending.current}>End claim and save</button>:
+ <button disabled={busy||!contentDirty||!title.trim()||contentReadOnly}>Save changes</button>)}<button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button></form><form onSubmit={e=>{e.preventDefault();void saveTags();}}><label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!tagsDirty}>Save tags</button>}</form>
+ {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}</section>{feedback}</CardDialog>}
  </div></>}
  </main>;
 }

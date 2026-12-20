@@ -688,7 +688,7 @@
             "description": "Unavailable or contended"
           }
         },
-        "description": "Only a human installation Admin may override an active claim. Supply a nonblank overrideReason and the current expectedLease. This subset does not yet expose a lease revision for that workflow."
+        "description": "Only a human installation Admin may override an active claim. Supply a nonblank overrideReason, expectedContent from the card and expectedLease from the activity response adminLease. If a revision is stale, review current ownership before making a new decision."
       }
     },
     "/api/v1/cards/tags": {
@@ -1306,6 +1306,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "adminLease": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "Only returned to the direct human installation Admin while a claim is live. Pass unchanged as expectedLease for an explicit override."
           }
         },
         "required": [

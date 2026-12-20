@@ -215,6 +215,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             var claim = tx.ReadLiveClaim(current.Id);
             var overrideClaim = edit.OverrideReason is not null;
             if (overrideClaim && !tx.IsHumanAdministrator(actor)) return new(Outcome.PermissionDenied);
+            if (overrideClaim && claim is null && edit.ExpectedLease is not null) return new(Outcome.StalePrecondition);
             if (claim is not null) {
                 if (overrideClaim) {
                     if (edit.ExpectedLease is null) return new(Outcome.MissingPrecondition);
@@ -265,7 +266,8 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var card=tx.ReadCard(id)?.Card;
         if(card is null || card.Deleted || !tx.CanAccess(actor,new(card.BoardId,card.ColumnId,id),BoardRole.Reader))return null;
         var claim=tx.ReadLiveClaim(id);
-        return new CardActivity(card,claim is null?null:tx.ReadSession(claim.Owner.SessionInstance)?.DisplayName,claim?.Owner.PrincipalId,claim?.ExpiresAt,claim is null?null:tx.ReadAgent(claim.Owner.PrincipalId)?.Name);
+        return new CardActivity(card,claim is null?null:tx.ReadSession(claim.Owner.SessionInstance)?.DisplayName,claim?.Owner.PrincipalId,claim?.ExpiresAt,claim is null?null:tx.ReadAgent(claim.Owner.PrincipalId)?.Name,
+            claim is not null && tx.IsHumanAdministrator(actor) ? claim.Lease : null);
     },ct);
     public Task<Card?> ReadCardAsync(IAuthenticatedActor actor, string id, bool includeDeleted = false, CancellationToken ct = default) => store.TransactAsync(tx => {
         var card = tx.ReadCard(id)?.Card;

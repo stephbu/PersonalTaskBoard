@@ -340,6 +340,18 @@ internal static class PhaseFourProof {
         Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
         Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.PermissionDenied,"Reader cannot provision a public client");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
+        var protectedCard=Data(await owner.Mutate("/api/v1/cards",(e,n)=>
+            new CreateCardMutation(e,n,board.Board.Id,ready.Id,"Override proof"))).Card!;
+        var activityPath=$"/api/v1/cards/{protectedCard.Id}/activity";
+        async Task<JsonElement> ActivityFor(PhaseThreeProof.Browser browser) =>
+            await (await browser.Get(activityPath)).Content.ReadFromJsonAsync<JsonElement>();
+        Check(!(await ActivityFor(owner)).TryGetProperty("adminLease",out _),"unclaimed activity omits the Admin lease");
+        var nextClaim=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
+        Check(nextClaim.GetProperty("outcome").GetString()=="success","MCP worker acquires the override fixture");
+        var live=await ActivityFor(owner);
+        var lease=live.GetProperty("adminLease").Deserialize<Revision>(JsonSerializerOptions.Web)!;
+        Check(lease.Domain==RevisionDomain.Lease && !(await ActivityFor(stranger)).TryGetProperty("adminLease",out _),
+            "only the human Admin receives the active lease, not a Reader");
         using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))){
             db.Open();using var mark=db.CreateCommand();
             mark.CommandText="UPDATE Cards SET Deleted=1 WHERE Id=$id";
@@ -348,6 +360,19 @@ internal static class PhaseFourProof {
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Reader");
         var promoted=await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration));
         Check(promoted.Outcome==Outcome.Success && (await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Contributor");
+        Task<CommandResult> Override(PhaseThreeProof.Browser browser,Revision expected,string reason) =>
+            browser.Mutate("/api/v1/cards/edit",(e,n)=>new EditCardMutation(e,n,protectedCard.Id,
+                "Corrected",null,protectedCard.ContentState,reason,expected));
+        Check(!(await ActivityFor(stranger)).TryGetProperty("adminLease",out _) &&
+            (await Override(stranger,lease,"attempt")).Outcome==Outcome.PermissionDenied,
+            "Contributor cannot read the Admin lease or override even with the revision");
+        Check((await Override(owner,lease,"  ")).Outcome==Outcome.InvalidInput &&
+            (await Override(owner,lease with {Counter=lease.Counter+1},"correction")).Outcome==Outcome.StalePrecondition &&
+            (await ActivityFor(owner)).GetProperty("adminLease").Deserialize<Revision>(JsonSerializerOptions.Web)==lease,
+            "empty reason and stale override leave the live claim intact");
+        Check((await Override(owner,lease,"correction")).Outcome==Outcome.Success &&
+            !(await ActivityFor(owner)).TryGetProperty("adminLease",out _),
+            "HTTP Admin override consumes the activity lease and clears ownership");
         var deniedHistory=await Call("card_history",new(){{"cardId",historyId}});
         Check(deniedHistory.GetProperty("outcome").GetString()=="permission_denied" && deniedHistory.GetProperty("entries").GetArrayLength()==0 &&
             (await owner.Get(historyPath)).StatusCode==HttpStatusCode.OK,"deleted history is denied to MCP Contributor and retained for human Admin");

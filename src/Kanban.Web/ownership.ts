@@ -1,12 +1,29 @@
-export type Activity={workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
+export type Activity={adminLease?:unknown;card?:{id:string;contentState:unknown};workerName:string|null;principalName:string|null;principalId:string|null;claimExpiresAt:string|null};
+
+function liveOwner(activity:Activity){
+ if(!activity.principalId||!activity.claimExpiresAt||!Number.isFinite(Date.parse(activity.claimExpiresAt)))return null;
+ return {
+   name:[activity.workerName,activity.principalName||activity.principalId].filter(Boolean).join(" · "),
+   until:new Date(activity.claimExpiresAt).toLocaleTimeString()
+ };
+}
 
 export function ownership(activity:Activity|null|undefined){
  if(activity===undefined)return {locked:true,message:"Checking processing ownership…"};
- if(activity?.principalId===null&&activity.principalName===null&&activity.workerName===null&&activity.claimExpiresAt===null)
+ if(activity?.adminLease==null&&activity?.principalId===null&&activity.principalName===null&&activity.workerName===null&&activity.claimExpiresAt===null)
    return {locked:false,message:"Not currently claimed"};
- if(!activity?.principalId||!activity.claimExpiresAt||!Number.isFinite(Date.parse(activity.claimExpiresAt)))
-   return {locked:true,message:"Ownership unavailable. Retrying automatically."};
- const owner=[activity.workerName,activity.principalName||activity.principalId].filter(Boolean).join(" · ");
- const until=new Date(activity.claimExpiresAt).toLocaleTimeString();
- return {locked:true,message:`Processing: ${owner} · until ${until}. Content and moves are locked.`};
+ const owner=activity&&liveOwner(activity);
+ if(!owner)return {locked:true,message:"Ownership unavailable. Retrying automatically."};
+ return {locked:true,message:`Processing: ${owner.name} · until ${owner.until}. Content and moves are locked.`};
+}
+
+export function reviewableClaim(activity:Activity|null|undefined,cardId:string){
+ if(!activity?.adminLease||activity.card?.id!==cardId||!activity.card.contentState)return null;
+ const owner=liveOwner(activity);
+ if(!owner)return null;
+ return {lease:activity.adminLease,content:activity.card.contentState,owner:owner.name};
+}
+
+export function sameRevision(a:unknown,b:unknown){
+ return a!=null&&b!=null&&JSON.stringify(a)===JSON.stringify(b);
 }

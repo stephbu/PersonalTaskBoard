@@ -244,3 +244,27 @@ Board notifications share a bottom-right stack, including success messages. Dial
 The first `python3 src/Build/demo.py up --recreate` stopped at the OAuth credential rotation race assertion. The unchanged rerun passed the assertion and completed the Apple container build. The first failure remains unexplained. Runtime manifest list `sha256:d2313c977a5bc3d864a57c6247c409b9bc25bd99a9f57add27e0a3c826fe416f` passed trusted HTTPS, UID, isolation and resource checks. The served HTML, JS and CSS matched the local build byte for byte. Readiness returned 200 and anonymous board access returned 401.
 
 Review verification passed on the host with `bash src/Build/verify.sh`, including credential rotation. Apple container 1.2.0 reused cached build layers for the same runtime digest. Fresh `python3 src/Build/test-apple-containers.py` isolation and restart checks passed. Chromium reconfirmed notification alignment, keyboard dismissal and all README images. The revised contract checker rejected a removed edit route and a tag schema substituted for the edit request. OpenAPI validation passed again after adding nonblank text constraints.
+
+### Human Admin override of a claimed card
+
+`GET /api/v1/cards/{id}/activity` includes `adminLease` only for the direct human installation Admin while the card has a live claim. The field is omitted for Readers, Contributors and unclaimed cards. It is a revision check, not an authorization credential. The application checks Admin authority again inside the edit transaction.
+
+For a deliberate override, review the worker and card from that same response. Submit `POST /api/v1/cards/edit` with the intended title and description, the card ID, a fresh operation context and nonce, and these fields.
+
+| Edit field | Value |
+| --- | --- |
+| `expectedContent` | Unchanged `card.contentState` |
+| `expectedLease` | Unchanged `adminLease` |
+| `overrideReason` | Nonblank explanation recorded in history |
+
+A successful override edits the card and ends the claim atomically. If the lease has changed or ended, HTTP 412 requires a fresh review. Never retry automatically with a replacement revision. The normal card editor remains locked while claimed.
+
+In **Card details**, the human installation Admin can select **Override claim…**. Enter a reason, review the worker and edit the content. **End claim and save** checks ownership and content again before asking for confirmation. The command uses the revisions reviewed when the override began. A changed claim requires a new review. Cancel override removes the reason and keeps the card text. Routing tags and priority use their own commands.
+
+The host suite exercised the HTTP endpoint using an isolated identity provider and an MCP claim. It checked omission for an unclaimed card, a Reader and a Contributor, rejection of a Contributor with a known revision, rejection of blank reasons and stale leases, and a successful Admin override. The updated OpenAPI document passed structural validation.
+
+A fresh Linux ARM64 build with `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 passed the HTTP and MCP checks, the ended-lease SQLite regression, credential rotation, isolation and restart. Image digest `sha256:254f1328ee2c93eb217ac96b19dead6002cb68ea79c0da4deca83f329488c6d0`.
+
+The UI build passed `bash src/Build/verify.sh` including ten frontend tests and `python3 src/Build/test-apple-containers.py` including Linux ARM64 restart and isolation (image `sha256:95ab02c24eae49db5f32a74e6a3b0c298c0dce07e4fe8093a8f80c3c6bbe5f16`). Chromium with synthetic responses covered blank reasons, confirmation cancellation, successful submission, changed lease, failed ownership read, HTTP 412, draft retention and Reader downgrade. At 360 × 420, emulated touch also passed confirmation and changed ownership checks. No live claim was modified.
+
+Review added retry and reconciliation inside Card details. A Chromium fixture dropped the override response, then verified that an explicit retry sent the original body and nonce, preserving a newer title and unsaved tags. Touch, conflict, Reader and offline checks passed. The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 including isolation and restart (image `sha256:bc88fb5c9928cebc0b15169daa6d3b21fd41d854b759ce41cb70486db8c5b5d9`).

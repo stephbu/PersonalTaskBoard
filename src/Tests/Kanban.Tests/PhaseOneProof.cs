@@ -132,6 +132,11 @@ internal static class PhaseOneProof {
         Check(overrideResult.Outcome==Outcome.Success && f.Number("SELECT COUNT(*) FROM Claims WHERE Status='Live'")==0 && f.Counts().Sequence==baseline.Sequence+1 && f.Counts().History==baseline.History+2,"human override atomically invalidates claim and appends two indexed events in one change");
         Check((await f.App.HistoryAsync(f.Owner,board.Id)).Any(h=>h.EventType=="claim.overridden" && h.Reason=="operator correction"),"override reason is stored as immutable event data separate from event type");
         var after=Data(overrideResult).Card!;
+        var afterCounts=f.Counts();
+        var ended=await f.Command((e,n)=>new EditCardMutation(e,n,card.Id,"must not change",null,
+            after.ContentState,"claim ended",claim.Lease));
+        Check(ended.Outcome==Outcome.StalePrecondition && f.Counts()==afterCounts,
+            "a previously observed lease cannot authorize an override after the claim ends");
         Check((await f.App.ExecuteAsync(bot,new EditCardMutation(botContext,Fixture.Nonce(),card.Id,"old owner",null,after.ContentState))).Outcome==Outcome.OwnershipLost,"recovered original worker cannot edit work");
         // Shared credentials never inherit direct-human owner's installation-wide authority.
         var ownerBot=new Actor("owner",false,null,new("owner","BOT",Guid.NewGuid())); f.Session(ownerBot.Worker!);
