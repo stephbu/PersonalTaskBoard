@@ -192,3 +192,13 @@ If Load more returns HTTP 409, the UI discards the rejected cursor and refreshes
 A synthetic Chromium fixture returned 50 cards, rejected the continuation, then replaced the first card on refresh. The obsolete cursor was requested once. The next explicit Load more appended card 51 to the refreshed order. This was a browser fixture, separate from the SQLite cursor invalidation proof.
 
 Review added a 100-card Chromium fixture. Both automatic recovery and a 409 followed by 503 and manual Refresh rebuilt two pages. The failed refresh retained the 100 visible cards, showed the error and removed Load more. An explicit third page then produced 150 distinct cards in the expected order. Host verification and Apple ARM64 restart checks passed with `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` (image `sha256:ca2639be4b63790760a8db464b279d4dc5eb451a24a27d479a2fab95f10cf26a`).
+
+### Reader card controls
+
+The board uses the existing human Contributor capability (`canOrganize`) for card controls. Readers can inspect and copy text, reload a card and open history. If a refresh reports reduced access, the editor retains drafts for copying and blocks saving. Server authorization still checks each command and its column restrictions.
+
+The frontend build and four Node tests passed. Synthetic Chromium checks covered Reader fields and controls, Contributor editing, a downgrade during editing with the draft intact, dragging and stale pagination. These are UI checks with simulated permissions.
+
+A Reader downgrade takes effect when the current board settings arrive, even if a column subsequently fails. A pending card write can then be reconciled through Refresh saved cards and explicit confirmation, without resending it. In separate Chromium fixtures a column returned 503 during a downgrade with a draft, and a ranking request returned 503 before a downgrade. The draft stayed readable, the rank POST count stayed at one, and reconciliation restored board navigation.
+
+The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0, including Linux ARM64 startup, isolation and restart (image `sha256:58f4cafab577dbeffbbc21a90cecae78206b9ae4a67656c9132a73129b2f7b2c`).
