@@ -27,3 +27,13 @@ Operator configuration (private settings, not Git): `Visibility.InactiveHours` d
 State terminology: a column represents a user-defined card state. `Doing` is only the initial editable intermediate state name; it is not a tag or a mandatory stage. `state:` matches actual board-defined names, including quoted names such as `state:"Waiting for review"`. Board setup supports adding comma-separated states, renaming and removing intermediate states. Manual reordering remains pending.
 
 Search keeps the current board columns visible. Column counts reflect loaded matches and the board-wide Load more matches control extends the filtered page. The clear button appears at the right edge of a nonempty search box and returns focus to the input. Manual refresh and polling update the filter using the same inactive Done setting as the board.
+
+## Concurrent changes during filtering
+
+When a search continuation returns HTTP 409, the browser discards partial results and starts once from the first page with the same filter and requested depth. It announces refreshed matches. Another conflict stops that read and asks the user to refresh. First-page failures, access denials, cancellation and service errors do not trigger this retry.
+
+`node --test src/Tests/Web/*.test.mjs` passed seven tests and `npm --prefix src/Kanban.Web run build` passed. Synthetic Chromium checks verified 100 distinct refreshed results in order, then a separate repeated-conflict case with no partial results or third attempt.
+
+While a search is running, board polls skip starting another search. Changing the query, board, Done visibility or requested depth still cancels the prior read. Chromium with a controlled clock held a continuation across a five-second board poll. The original search completed with 100 results. A separate run changed the query before releasing the old response and retained only the new query's 50 results.
+
+Host verification (`bash src/Build/verify.sh`) and Apple container 1.2.0 (`python3 src/Build/test-apple-containers.py`) passed, including Linux ARM64 isolation and restart on image `sha256:edd65eab7d91fc80bf2b1edba177c3f9c3d202c84c8b73abb7fb58628ba72766`.

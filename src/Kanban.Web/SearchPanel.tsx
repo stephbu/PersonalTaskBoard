@@ -1,14 +1,16 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
+import {readSearchPages,type SearchPage} from "./searchPages";
 import type {Card} from "./main";
 
-type SearchPage={cards:Card[];nextCursor:string|null};
+
 export function useBoardFilter(boardId:string,includeDone:boolean,boardPages:object){
  const [input,setInput]=useState(""),[query,setQuery]=useState("");
- const [page,setPage]=useState<SearchPage|null>(null),[error,setError]=useState("");
+ const [page,setPage]=useState<(SearchPage<Card>&{restarted:boolean})|null>(null),[error,setError]=useState("");
  const [loading,setLoading]=useState(false);
  const [target,setTarget]=useState(50);
+ const refreshSearch=useRef<(()=>void)|null>(null);
  const active=Boolean(input.trim());
  const settled=query===input.trim();
  useEffect(()=>{
@@ -22,27 +24,31 @@ export function useBoardFilter(boardId:string,includeDone:boolean,boardPages:obj
    const abort=new AbortController();
    const params=new URLSearchParams({q:query,includeDone:String(includeDone),limit:"50"});
    const url="/api/v1/boards/"+encodeURIComponent(boardId)+"/search?";
+   let reading=false;
    async function read(){
+     if(reading)return;
+     reading=true;
      setLoading(true);
      try{
-       const cards:Card[]=[];
-       let nextCursor:string|null=null;
-       do{
-         if(nextCursor)params.set("cursor",nextCursor);
-         const part:SearchPage=await request<SearchPage>(url+params,{signal:abort.signal});
-         cards.push(...part.cards);
-         nextCursor=part.nextCursor;
-       }while(nextCursor&&cards.length<target);
-       if(!abort.signal.aborted){setPage({cards,nextCursor});setError("");}
+       const result=await readSearchPages<Card>(target,cursor=>{
+         if(cursor)params.set("cursor",cursor);
+         else params.delete("cursor");
+         return request<SearchPage<Card>>(url+params,{signal:abort.signal});
+       });
+       if(!abort.signal.aborted){setPage(result);setError("");}
      }catch(e){
        if(abort.signal.aborted)return;
        setPage(null);
-       setError(e instanceof RequestError&&e.status===400?"Check your filters and close any quotes.":"Could not filter this board. Refresh to retry.");
-     }finally{if(!abort.signal.aborted)setLoading(false);}
+       setError(e instanceof RequestError&&e.status===409?"Matches changed. Refresh to retry.":
+         e instanceof RequestError&&e.status===400?"Check your filters and close any quotes.":"Could not filter this board. Refresh to retry.");
+     }finally{reading=false;if(!abort.signal.aborted)setLoading(false);}
    }
+   refreshSearch.current=read;
    void read();
-   return()=>abort.abort();
- },[boardId,query,settled,includeDone,target,boardPages]);
+   return()=>{refreshSearch.current=null;abort.abort();};
+ },[boardId,query,settled,includeDone,target]);
+ // Polls must not repeatedly cancel a search that takes longer than the poll interval.
+ useEffect(()=>{refreshSearch.current?.();},[boardPages]);
  const groups=useMemo(()=>{
    const result=new Map<string,Card[]>();
    for(const card of page?.cards??[]){
@@ -53,7 +59,7 @@ export function useBoardFilter(boardId:string,includeDone:boolean,boardPages:obj
  },[page]);
  const status=!settled?"Filtering…":error||(!page?"Filtering…":page.cards.length?
    `${page.cards.length} match${page.cards.length===1?"":"es"}${page.nextCursor?" shown":""}`:"No matching cards");
- return {active,input,setInput,groups,status,loading,settled,more:page?.nextCursor?()=>setTarget(n=>n+50):null};
+ return {active,input,setInput,groups,status:settled&&page?.restarted?"Matches refreshed. "+status:status,loading,settled,more:page?.nextCursor?()=>setTarget(n=>n+50):null};
 }
 
 export function SearchPanel({filter}:{filter:ReturnType<typeof useBoardFilter>}){
