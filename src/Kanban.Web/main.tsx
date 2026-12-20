@@ -73,6 +73,22 @@ function App(){
  const lanes=useRef<HTMLDivElement>(null);
  const plus=useRef<HTMLButtonElement>(null),cog=useRef<HTMLButtonElement>(null);
  const details=useRef<HTMLHeadingElement>(null),lastCard=useRef<HTMLButtonElement|null>(null);
+ const disconnects=useRef(0);
+ const [offline,setOffline]=useState(!navigator.onLine);
+ useEffect(()=>{
+   function disconnected(){
+     disconnects.current++;
+     setOffline(true);
+     setOfflineWarning(true);
+   }
+   function connected(){setOffline(false);}
+   window.addEventListener("offline",disconnected);
+   window.addEventListener("online",connected);
+   return()=>{
+     window.removeEventListener("offline",disconnected);
+     window.removeEventListener("online",connected);
+   };
+ },[]);
  const [offlineWarning,setOfflineWarning]=useState(!navigator.onLine);
  const [refreshing,setRefreshing]=useState(false);
  const [edges,setEdges]=useState({left:false,right:false});
@@ -168,10 +184,7 @@ function App(){
  useEffect(()=>{
    if(!boardId)return;
    const epoch=generation.current;
-   const offline=()=>setOfflineWarning(true);
-   window.addEventListener("offline",offline);
-   const stop=scheduleRefresh(intervalSeconds,()=>refresh(boardId,epoch,true));
-   return()=>{stop();window.removeEventListener("offline",offline);};
+   return scheduleRefresh(intervalSeconds,()=>refresh(boardId,epoch,true));
  },[boardId,intervalSeconds]);
  useEffect(()=>{if(boardId)void refresh(boardId,generation.current);},[includeInactiveDone]);
  async function loadMore(column:Column){
@@ -200,12 +213,27 @@ function App(){
  function open(card:Card,trigger:HTMLButtonElement){if(hasDraft&&!window.confirm("Discard your unsaved changes?"))return;lastCard.current=trigger;resetCreate();showCard(card);}
  function resetCreate(){setCreating(false);setCreateTitle("");setCreateDescription("");setCreateTags("");}
  function showCard(card:Card){setActivity(undefined);requestAnimationFrame(()=>details.current?.focus());setSelected(card);setTitle(card.title);setDescription(card.description??"");setTags(card.tags.join("\n"));setDestination("");setCreating(false);}
- async function mutate<T={card:Card}>(path:string,body:object){if(!navigator.onLine)throw new ActionWarning("You are offline. Your draft is kept; reconnect before saving.");
+ function jsonPost(body:string):RequestInit{
+   return {method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body};
+ }
+ function requireConnection(start:number){
+   if(!navigator.onLine||start!==disconnects.current)
+     throw new ActionWarning("Connection interrupted. This change was not sent. Check your draft before trying again.");
+ }
+ async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current){
+ requireConnection(start);
  const input=JSON.stringify(body);
  if(pending.current&&(pending.current.path!==path||pending.current.input!==input))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
- if(!pending.current){const context=await request<{operationContext:string}>("/api/v1/operation-contexts",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body:"{}"});
+ if(!pending.current){
+ let context:{operationContext:string};
+ try{context=await request<{operationContext:string}>("/api/v1/operation-contexts",jsonPost("{}"));}
+ catch(e){
+   if(e instanceof RequestError&&e.status<500)throw e;
+   throw new ActionWarning("Could not prepare the save. This change was not sent. Please try again.");
+ }
+ requireConnection(start);
  pending.current={path,input,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
- try{const result=await request<{outcome:string;data:T}>(path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body:pending.current.body});pending.current=null;return result;}
+ try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body));pending.current=null;return result;}
  catch(e){if(e instanceof RequestError&&e.status===410){if(pending.current)pending.current.expired=true;throw new ActionWarning("The retry window expired. Refresh and check the saved cards before discarding this unresolved retry.");}
  if(e instanceof RequestError&&e.status<500)pending.current=null;
  if(!(e instanceof RequestError))throw new Error("Connection interrupted. Your draft is kept. Retry it unchanged to check the same save safely.");throw e;}}
@@ -270,10 +298,11 @@ function App(){
  }
  async function move(){if(!selected||!destination||busy||contentReadOnly)return;
  if(title!==selected.title||description!==(selected.description??"")||tags!==selected.tags.join("\n")){setNotice("Save or reconcile your draft before moving this card.","warning");return;}
- setBusy(true);try{const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
- const result=await mutate("/api/v1/cards/move",{cardId:selected.id,destinationColumnId:destination,expectedContent:selected.contentState,expectedSourceOrder:source.order,expectedDestinationOrder:target.order});setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
+ const start=disconnects.current;
+ setBusy(true);try{requireConnection(start);const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
+ const result=await mutate("/api/v1/cards/move",{cardId:selected.id,destinationColumnId:destination,expectedContent:selected.contentState,expectedSourceOrder:source.order,expectedDestinationOrder:target.order},start);setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
  const cardRetryBlocked=!canEditCards&&Boolean(pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body:original.body});pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
  if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }
@@ -318,7 +347,7 @@ function App(){
  return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
  {!(creating||selected)&&feedback}
  {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
- {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy} onClick={()=>void retryPending()}>Retry original save</button>}
+ {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
    <h2>Check unresolved save</h2>
    <p>{cardRetryBlocked?"Read-only access prevents retrying this save. ":""}The previous save may have committed. Check the saved cards before starting another operation.</p>

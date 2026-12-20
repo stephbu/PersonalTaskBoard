@@ -214,3 +214,11 @@ Ownership review added a contradictory principal-name case and a Chromium discon
 The first host verification stopped in the OAuth proof when an operation-context request returned a non-JSON response. The root cause was not established. A complete rerun of `bash src/Build/verify.sh` passed without changes, including nine frontend tests.
 
 Apple container 1.2.0 passed Linux ARM64 proofs, isolation and restart checks with `python3 src/Build/test-apple-containers.py` on image `sha256:f552645fc92e59de245c170c1cc89660be2a5991db2642407b16c357d81ce17f`.
+
+### Interrupted save preparation
+
+The browser checks for disconnects while obtaining column revisions for a move and requesting an operation context. If the connection breaks before the mutation is sent, the user must start the save again. If the mutation was already sent and its result is unknown, Retry original save stays disabled offline. Reconnecting alone never replays a write.
+
+The frontend build and nine Node tests passed. Controlled Chromium checks held an operation-context response across a disconnect and observed zero ranking writes. A separate simulated 503 after submission produced no automatic retry on reconnect. Explicit retry sent the original body, including the operation nonce. Ownership reconnect, Reader reconciliation and drag regression checks also passed.
+
+The reviewed build passed `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 including Linux ARM64 isolation and restart (image `sha256:1464a87ca58351fa6cceaaacebbecfa00916d5a8a9af4460689b284ee825a036`). Fresh Chromium captures matched all three README images byte for byte. The API snippets ran against simulated responses and refused a write after switching boards.
