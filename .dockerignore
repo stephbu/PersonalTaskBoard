@@ -1,5 +1,6 @@
 # Defense in depth. Build from the explicit allowlist created by container_context.py.
 .git
+/work/
 .dotnet
 # Secret/data exclusions also apply inside static assets.
 **/.git/**

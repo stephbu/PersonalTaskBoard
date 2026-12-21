@@ -20,11 +20,11 @@ Scope: the current Phase 0 build and Apple Containers smoke-test setup, checked 
 ## Security fixes
 
 - `src/Build/container_context.py` copies only required .NET source/project/lock files, root framework/solution files and approved Vite assets. It rejects source/asset symlinks, skips generated/private directories, excludes local secrets/data, and supplies a small context before the engine can archive anything. New required input types must be added deliberately.
-- `src/Build/test_container_context.py` provides three focused host regressions for excluded credential/data/generated files, source-link rejection and asset-link rejection.
+- `src/Build/test_container_context.py` provides focused host regressions for excluded credential/data/generated files, source-link rejection and asset-link rejection.
 - `.dockerignore` adds nested credential/certificate, SQLite/sidecar, generated/cache and local configuration exclusions. It supplements staging; it is not the sole confidentiality boundary.
 - Dockerfile has a test-only context-audit target using the same COPY inputs as the application build. The test checks the engine-exported context for required files and absent harmless canaries. The final runtime stage remains the default target.
 - `test-apple-containers.py` stages inputs in an ignored repository-local work directory, audits exported inputs, applies the hardening options above, checks effective kernel/runtime state and negative behavior, bypasses ambient HTTP proxies for local probes and refuses HTTP redirects.
-- Build instructions now use staged contexts for both engines. SDKs, caches and Python bytecode remain ignored.
+- Build instructions now use staged contexts for both engines. The Apple SDK runs separately with read-only inputs and a private host package cache. Only validated output paths reach the image assembly context. SDKs, caches and Python bytecode remain ignored.
 
 ## Local verification
 

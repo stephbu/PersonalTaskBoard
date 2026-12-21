@@ -1,0 +1,12 @@
+# The disposable SDK container has already compiled and tested the application.
+ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE} AS volume-proof
+WORKDIR /tests
+COPY tests/ ./
+USER $APP_UID
+
+FROM ${RUNTIME_IMAGE} AS runtime
+WORKDIR /app
+COPY app/ ./
+USER $APP_UID
+ENTRYPOINT ["dotnet", "Kanban.Server.dll"]

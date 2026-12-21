@@ -27,7 +27,7 @@ python3 src/Build/demo.py stop
 python3 src/Build/demo.py down
 ```
 
-`up` builds the locked frontend, separate proof image and minimal runtime image using recorded official base-image digests. `--no-build` reuses them. `--recreate` replaces only this repository's labeled demo container. Stop/down preserve both named volumes. No blanket pruning or automatic persistent-volume deletion occurs. Stop any native listener using port 7443 first.
+`up` builds the locked frontend, separate proof image and minimal runtime image using recorded official base-image digests. The [disposable SDK](build-and-verification.md) compiles both targets in one run. Only the dependency caches persist under `work/cache/`. The runtime probe still uses the local SDK. `--no-build` reuses the images. `--recreate` replaces only this repository's labeled demo container. Stop/down preserve both named volumes. No blanket pruning or automatic persistent-volume deletion occurs. Stop any native listener using port 7443 first.
 
 The default container is `personaltaskboard-demo`. Its data volume persists database and private security keys; its separate private volume holds protected Google and HTTPS files, mounted read-only. Provisioning copies only the required credentials and an existing matching verified administrator pin. It never copies the source database, token grants or Data Protection keys. Without an existing pin, complete the configured principal's real Google sign-in, then restart once to activate initial enrollment. See [identity enrollment](google-local-setup.md) for the Gmail/Google-hosted authority requirement.
 

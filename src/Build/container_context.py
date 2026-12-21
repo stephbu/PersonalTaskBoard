@@ -6,21 +6,27 @@ PROJECTS = ('Kanban.Application', 'Kanban.Storage.Sqlite', 'Kanban.Server', 'Tes
 FORBIDDEN_SUFFIXES = ('.env', '.pfx', '.p12', '.pem', '.key', '.db', '.sqlite', '.sqlite3')
 SKIP_DIRECTORIES = {'bin', 'obj', 'node_modules', 'dist', '.git', '.aws', '.ssh', 'data', 'certs', 'acme', '__pycache__'}
 
-def prepare_context(root, destination):
+def copy_input(root, destination, source, relative):
+    # Reject links before resolving/reading their targets, including parent directories.
+    current = source
+    while current != root:
+        if current.is_symlink():
+            raise ValueError('symlink not allowed in container input: ' + str(source.relative_to(root)))
+        current = current.parent
+    target = destination / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+def prepare_context(root, destination, *, sdk_runner=False):
     root, destination = pathlib.Path(root), pathlib.Path(destination)
     def copy(source, relative):
-        # Reject links before resolving/reading their targets, including parent directories.
-        current = source
-        while current != root:
-            if current.is_symlink():
-                raise ValueError('symlink not allowed in container input: ' + str(source.relative_to(root)))
-            current = current.parent
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-    for relative in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props', '.dockerignore'):
+        copy_input(root, destination, source, relative)
+    for relative in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props', 'src/Build/dotnet-build.sh', '.dockerignore'):
         copy(root / relative, relative)
-    copy(root / 'src/Deploy/Dockerfile', 'Dockerfile')
+    if sdk_runner:
+        copy(root / 'src/Build/linux-sdk.sh', 'linux-sdk.sh')
+    else:
+        copy(root / 'src/Deploy/Dockerfile', 'Dockerfile')
     for project in PROJECTS:
         base = root / 'src' / project
         for source in base.rglob('*'):

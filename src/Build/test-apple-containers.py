@@ -10,12 +10,13 @@ import urllib.error
 import urllib.request
 import uuid
 from container_context import prepare_context
+from apple_build import build_images
 from runtime_probe import check_runtime, probe_mount
 
 root = pathlib.Path(__file__).resolve().parents[2]
 stack = json.loads((root / 'src/Build/stack.json').read_text())
 name = 'ptb-phase0-' + uuid.uuid4().hex[:8]
-image = 'personaltaskboard:phase0'
+image = 'personaltaskboard:' + name
 port = 5189
 # Bypass ambient HTTP proxies for local probes and refuse redirects to other origins.
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -29,7 +30,7 @@ def run(*args, **kwargs):
 def capture(*args):
     return run(*args, capture_output=True, text=True).stdout
 
-def build(*args):
+def audit_context(*args):
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
     (root / 'work').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='container-input-', dir=root / 'work') as directory:
@@ -55,7 +56,7 @@ try:
     for filename in ('local.env', '.env', 'identity.p12', 'state.sqlite', 'state.db-wal', 'notes.txt'):
         (canary_root / filename).write_text('NONSECRET BUILD-CONTEXT CANARY\n')
     with tempfile.TemporaryDirectory(prefix='ptb-context-') as directory:
-        build('--target', 'context-audit', '--output', 'type=local,dest=' + directory)
+        audit_context('--target', 'context-audit', '--output', 'type=local,dest=' + directory)
         exported = pathlib.Path(directory)
         # Apple 1.2.0 names the local-export directory out.tar. Some engine
         # versions may produce a regular tar; inspect either without unsafe extraction.
@@ -82,9 +83,6 @@ finally:
         item.unlink()
     canary_root.rmdir()
 
-build('-t', image)
-image_metadata = json.loads(capture('image', 'inspect', image))[0]
-print('Image digest: ' + image_metadata['configuration']['descriptor']['digest'], flush=True)
 created = False
 
 def probe():
@@ -129,6 +127,9 @@ def security_checks():
     check_runtime(name, 'smoke')
 
 try:
+    build_images(image)
+    image_metadata = json.loads(capture('image', 'inspect', image))[0]
+    print('Image digest: ' + image_metadata['configuration']['descriptor']['digest'], flush=True)
     # Mark ownership before invoking run: a partially failed start can leave a created resource.
     created = True
     run('run', '--name', name, '--detach', '--read-only', '--cap-drop', 'ALL',
@@ -145,6 +146,13 @@ try:
     run('start', name)
     probe()
     security_checks()
+    # Retain the last passing image, never replace it with a failed build.
+    # Apple can retain an older, distinct unqualified BuildKit reference.
+    retained = 'docker.io/library/personaltaskboard:phase0'
+    expected = json.loads(capture('image', 'inspect', image))[0]['id']
+    run('image', 'tag', image, retained)
+    if json.loads(capture('image', 'inspect', retained))[0]['id'] != expected:
+        raise RuntimeError('Retained image differs from the tested image')
     print('PASS stopped/restarted image preserves HTTP and security checks', flush=True)
 except BaseException:
     if created:
@@ -154,3 +162,9 @@ finally:
     if created:
         subprocess.run(['container', 'stop', name], cwd=root, check=False)
         subprocess.run(['container', 'delete', name], cwd=root, check=False)
+
+    # Retire only the unique build reference. The engine can now collect
+    # snapshots no longer referenced after replacing the previous phase0 tag.
+    if subprocess.run(['container', 'image', 'inspect', image], cwd=root,
+                      capture_output=True).returncode == 0:
+        run('image', 'delete', image)

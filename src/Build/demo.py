@@ -15,7 +15,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from container_context import prepare_context
+from apple_build import build_images
+from build_cache import frontend_install
 from runtime_probe import STACK, check_runtime, probe_mount
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,22 +104,10 @@ def source_settings(args):
 
 
 def build():
-    subprocess.run(['npm', 'ci', '--prefix', 'src/Kanban.Web', '--ignore-scripts'], cwd=ROOT, check=True)
+    frontend_install()
     subprocess.run(['npm', 'run', 'build', '--prefix', 'src/Kanban.Web'], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / 'src/Build/test_container_context.py')], cwd=ROOT, check=True)
-    stack = json.loads((ROOT / 'src/Build/stack.json').read_text())
-    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    (ROOT / 'work').mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='demo-build-', dir=ROOT / 'work') as directory:
-        prepare_context(ROOT, directory)
-        common = ['--progress', 'plain', '--platform', 'linux/arm64', '--cpus', '2', '--memory', '2G',
-               '-f', str(Path(directory) / 'Dockerfile'), '--build-arg', 'SDK_IMAGE=' + stack['sdkImage'],
-               '--build-arg', 'RUNTIME_IMAGE=' + stack['runtimeImage'],
-               '--label', 'org.opencontainers.image.revision=' + revision,
-               '--label', 'io.personaltaskboard.source-dirty=' + str(bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))).lower(),
-               ]
-        engine('build', *common, '--target', 'volume-proof', '-t', PROOF_IMAGE, directory)
-        engine('build', *common, '-t', IMAGE, directory)
+    build_images(IMAGE, PROOF_IMAGE)
 
 
 def ensure_volume(name, size):
