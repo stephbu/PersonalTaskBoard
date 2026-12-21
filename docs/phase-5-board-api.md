@@ -1,6 +1,6 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 27 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. Membership grants and agent provisioning remain outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 28 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body and any conditional headers for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -377,3 +377,36 @@ In **Board setup → States**, select the dot beside a state. The [palette previ
 Readers can personalize their own view. The browser stores palette names by account, board and stable state ID. Renaming a state preserves its accent. A new state with the same name gets its own ID and starts without an accent. Clearing site storage resets the preference. If saving fails, a warning explains that the choice is temporary. No color data enters board revisions, history, snapshots, HTTP requests or MCP responses.
 
 `bash src/Build/verify.sh` passed with 17 frontend tests including palette contrast and preference validation. Synthetic Chromium checks at 320 px and desktop width covered 44 px targets, fixed and intermediate states, clearing, reload, keyboard dismissal and absence of board writes. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` with Linux ARM64 image `sha256:4eeb0220b2c9b6ce11af754af73e2c61a6e1adce25bf65b797a68964f9f51c26` including isolation and restart.
+
+### Board grants
+
+A signed-in installation Admin can use `POST /api/v1/grants` to grant access to an existing enabled principal. This endpoint changes access immediately. It does not issue invitations. Use the stable principal ID and board ID. Each request requires CSRF protection and a fresh operation context and nonce. Retry an uncertain request with the same body and headers.
+
+For example, to create a Reader grant limited to one state, send the following JSON after replacing the placeholders.
+
+```json
+{
+  "operationContext": "<issued context>",
+  "operationNonce": "<fresh 32-character hex nonce>",
+  "principalId": "<enabled principal ID>",
+  "boardId": "<board ID>",
+  "role": 1,
+  "columns": ["<state ID>"]
+}
+```
+
+Role 1 is Reader and role 2 is Contributor. Installation Admin cannot be assigned here. Always send `columns` explicitly. A null value includes every column, including future columns. An empty array selects none. A replacement grant must repeat the intended column scope. For worker restrictions, omit `claimSources` and `moveDestinations` to preserve existing selections. Explicit selections use `all` and `columns` as described in OpenAPI.
+
+On creation omit both revision inputs. For an update, copy `data.grant.administration` into `expectedAdministration`. If sending `If-Match`, use the quoted `data.grant.administrationIfMatch` verbatim. The board’s revision cannot authorize a grant change. A duplicate create or missing update revision returns 428. A stale revision returns 412. Review current access before issuing a new change.
+
+`bash src/Build/verify.sh` passed including 18 frontend tests. The isolated HTTP proofs cover Reader and Contributor denial, duplicate creation, CSRF, rejection of Admin role assignment, missing and stale revisions, a mismatched board validator and successful grant replacement. OpenAPI 3.1 validation passed. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` on Linux ARM64 with image `sha256:a2667e96b661809dba39356f308c45bae4956949eb674b20b7b70ad80e7c54ed`, including isolation and restart. No live memberships changed.
+
+### Saving card details
+
+Use **Save changes** at the bottom right for title, description and routing tags. The button is available to editors and enables when there are changes. Move and priority remain separate commands. While a worker owns the card, a tags-only change leaves the claim intact. If the text locks after editing begins, the same button changes to **Save tags** when tags are edited. The unsaved text stays in the editor. An Admin override uses **End claim and save** in the same position and still requires a reason and confirmation.
+
+A combined save sends the content edit first, followed by tags using the original metadata revision. Only changed fields trigger their respective commands. The two writes are independent. A failed edit leaves tags unsent. If text succeeds and tags fail, the editor keeps the tag draft and reports the partial save. Retry an uncertain operation with **Retry original save**. After confirming an interrupted text edit, review and save any remaining tags.
+
+Single-save verification passed with `bash src/Build/verify.sh` and Apple container 1.2.0 running `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:18448b3c499b06196633e6da2783f93160b260f51bf2d4950a9fb26de9387b1c`. Synthetic Chromium checks covered combined and tags-only saves, tag conflict after content success, response loss, override, ownership, offline retry and right alignment at 320, 375 and 800 px.
+
+Review reruns of eight synthetic Chromium scenarios passed, including a worker claiming a card during editing. Saving the tags issued only the tag write and retained the text draft.

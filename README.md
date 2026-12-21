@@ -22,11 +22,11 @@ Select **+** in **Ready**. Give the card a title, add an optional description an
 
 ### Edit a task
 
-Open a card and select **Save changes** after editing the title or description. Use **Save tags** for routing changes. To move a card, save your edits first, choose a destination and select **Move**.
+Edit the title, description and routing tags together, then select **Save changes** at the bottom right. To move a card, save your edits first, choose a destination and select **Move**.
 
 On touch or keyboard, use **Move** to change state and the priority arrows to reorder a card.
 
-![Card details for Map the water stops with an edited description, Save changes, priority arrows and a state picker](docs/images/edit-card.png)
+![Card details for Plan the sunrise hike with edited text and tags and one Save changes button at the bottom right](docs/images/edit-card.png)
 
 Readers can open **Card details → History** to see worker summaries and reference links under **Work finished**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
 

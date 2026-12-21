@@ -342,6 +342,21 @@ internal static class PhaseFourProof {
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
+        const string grantsPath="/api/v1/grants";
+        GrantBoardMutation Promote(string e,string n)=>new(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration);
+        Check((await stranger.Mutate(grantsPath,Promote)).Outcome==Outcome.PermissionDenied,"Reader cannot promote their own grant");
+        Check((await owner.Mutate(grantsPath,(e,n)=>Promote(e,n) with {ExpectedAdministration=null})).Outcome==Outcome.MissingPrecondition,
+            "duplicate grant cannot silently elevate membership");
+        Check((await owner.Mutate(grantsPath,(e,n)=>Promote(e,n) with {Role=BoardRole.Admin})).Outcome==Outcome.InvalidInput,
+            "board grant cannot assign installation Admin");
+        var grantContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var update=Promote(grantContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
+        var grantTag=RevisionCodec.StrongTag(memberGrant.Administration);
+        Check((await owner.Post(grantsPath,update,csrf:false)).StatusCode==HttpStatusCode.BadRequest,"grant requires CSRF");
+        Check((await owner.Post(grantsPath,update with {ExpectedAdministration=null},ifMatch:grantTag)).StatusCode==HttpStatusCode.PreconditionRequired,
+            "grant validator alone cannot create or update a grant");
+        Check((await owner.Post(grantsPath,update,ifMatch:RevisionCodec.StrongTag(board.Board.Administration))).StatusCode==HttpStatusCode.PreconditionFailed,
+            "board validator cannot replace grant validator");
         var readerSettings=await (await stranger.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
         Check(!readerSettings.GetProperty("canManageDeletedCards").GetBoolean(),"Reader has no deleted-card controls");
         Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
@@ -390,8 +405,16 @@ internal static class PhaseFourProof {
         Check(tombstone.Deleted && (await owner.Get("/api/v1/cards/"+historyId)).StatusCode==HttpStatusCode.NotFound,
             "delete hides the card even from ordinary Admin reads");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Reader");
-        var promoted=await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration));
-        Check(promoted.Outcome==Outcome.Success && (await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Contributor");
+        var promotion=await owner.Post(grantsPath,update,ifMatch:grantTag);
+        var grantJson=(await promotion.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("grant");
+        var fresh=grantJson.Deserialize<GrantInfo>(JsonSerializerOptions.Web)!;
+        Check(fresh.Role==BoardRole.Contributor && fresh.Administration!=memberGrant.Administration &&
+            grantJson.GetProperty("administrationIfMatch").GetString()==RevisionCodec.StrongTag(fresh.Administration),
+            "conditional grant change returns the new grant validator");
+        Check((await owner.Mutate(grantsPath,Promote)).Outcome==Outcome.StalePrecondition,"stale grant revision rejected even for matching role");
+        Check((await stranger.Mutate(grantsPath,(e,n)=>Promote(e,n) with {ExpectedAdministration=fresh.Administration})).Outcome==Outcome.PermissionDenied,
+            "Contributor cannot administer board grants");
+        Check(promotion.IsSuccessStatusCode && (await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Contributor");
         Task<CommandResult> Override(PhaseThreeProof.Browser browser,Revision expected,string reason) =>
             browser.Mutate("/api/v1/cards/edit",(e,n)=>new EditCardMutation(e,n,protectedCard.Id,
                 "Corrected",null,protectedCard.ContentState,reason,expected));

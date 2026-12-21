@@ -289,23 +289,12 @@ function App(){
    setSelected(tagsDirty?{...saved,tags:original.tags,metadata:original.metadata,metadataIfMatch:original.metadataIfMatch}:saved);
    if(!tagsDirty)setTags(saved.tags.join("\n"));
  }
+ function exceedsTagLimits(values:string[]){return values.length>50||values.some(t=>t.length>80);}
  function parseTags(value:string){return value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);}
  function acceptMetadata(saved:Card,sentTags?:string[]){
    setSelected(old=>old?.id===saved.id?{...old,metadata:saved.metadata,metadataIfMatch:saved.metadataIfMatch,
      tags:sentTags?saved.tags:old.tags}:old);
    if(sentTags)setTags(draft=>JSON.stringify(parseTags(draft))===JSON.stringify(sentTags)?saved.tags.join("\n"):draft);
- }
- async function saveTags(){
-   if(!selected||busy||!canEditCards)return;
-   setBusy(true);
-   try{
-     const sent=parseTags(tags);
-     const result=await mutate("/api/v1/cards/tags",{cardId:selected.id,tags:sent,expectedMetadata:selected.metadata},
-       disconnects.current,undefined,selected.metadataIfMatch);
-     acceptMetadata(result.data.card,sent);
-     await refresh(boardId,generation.current);
-     setNotice("Routing tags saved. Processing ownership is unchanged.");
-   }catch(e){error(e);}finally{setBusy(false);}
  }
  const {cardProps,columnProps}=usePriorityDrag(canEditCards&&!busy&&!offline&&!filter.active&&!pending.current,boardId,pages,savePriority,moveByDrop);
  async function moveByDrop(change:StateMove,ifMatch?:string){
@@ -432,7 +421,7 @@ function App(){
      refreshActivity(n=>n+1);
    }
    if(await refresh(boardId,generation.current))
-     setNotice("Original save confirmed. Any newer edits are still in the editor.");
+     setNotice(tagsDirty?"Original save confirmed. Review your unsaved tags and save again.":"Original save confirmed. Any newer edits are still in the editor.");
    return;
  }
  if(sameCreate)finishCreate(confirmed.data.card);
@@ -445,55 +434,78 @@ function App(){
    refreshActivity(n=>n+1);
    if(await refresh(boardId,generation.current))setNotice("Claim recovered. Card content and priority are unchanged.");
  }
+ const tagsOnly=contentDirty&&tagsDirty&&contentReadOnly&&!override;
+ const saveContent=!tagsOnly&&(contentDirty||Boolean(override));
+ const canSave=canEditCards&&!busy&&!pending.current&&!recovery&&(saveContent||tagsDirty)&&
+   (!saveContent||Boolean(title.trim())&&(override?overrideReady&&Boolean(override.reason.trim()):!contentReadOnly));
  async function save(){
-   if(!selected||busy||!canEditCards||(!recovery&&!title.trim()))return;
-   if(override?(!overrideReady||!override.reason.trim()||pending.current):contentReadOnly)return;
+   if(!selected||busy||!canEditCards||pending.current)return;
+   if(recovery?(!overrideReady||!override?.reason.trim()):!canSave)return;
    const original=selected,start=disconnects.current;
+   const sent=parseTags(tags);
+   if(!recovery&&tagsDirty&&exceedsTagLimits(sent)){
+     setNotice("Use up to 50 tags, each up to 80 characters.","warning");return;
+   }
+   let contentSaved=false;
    setBusy(true);
    try{
-     const input={cardId:original.id,title,description,expectedContent:original.contentState};
-     if(override){
-       requireConnection(start);
-       let fresh:Activity;
-       try{
-         fresh=await request<Activity>(`/api/v1/cards/${encodeURIComponent(original.id)}/activity`);
-       }catch(e){
-         setActivity(null);
-         if(e instanceof RequestError&&e.status===401)throw e;
-         throw new ActionWarning("Could not verify ownership. No changes were sent. Your draft is kept.");
+     if(saveContent){
+       const input={cardId:original.id,title,description,expectedContent:original.contentState};
+       if(override){
+         requireConnection(start);
+         let fresh:Activity;
+         try{
+           fresh=await request<Activity>(`/api/v1/cards/${encodeURIComponent(original.id)}/activity`);
+         }catch(e){
+           setActivity(null);
+           if(e instanceof RequestError&&e.status===401)throw e;
+           throw new ActionWarning("Could not verify ownership. No changes were sent. Your draft is kept.");
+         }
+         requireConnection(start);
+         setActivity(fresh);
+         const checked=reviewableClaim(fresh,original.id);
+         if(!checked||!sameRevision(checked.lease,override.lease)||!sameRevision(checked.content,original.contentState)){
+           setNotice("Ownership or content changed. Review the card again. Your edits are kept.","warning");
+           return;
+         }
+         if(recovery){
+           if(!sameRecovery(recovery,checked.recovery))
+             throw new ActionWarning("Recovery details changed. Review the claim again.");
+           if(!window.confirm(`Release “${original.title}” from ${checked.owner}? Another worker can claim it. No card edits will be saved.`))return;
+           await mutate(`/api/v1/admin/claims/${encodeURIComponent(recovery.claimId)}/recover`,
+             {reason:override.reason.trim()},start,recovery);
+           await recoverySaved();
+           return;
+         }
+         if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
        }
-       requireConnection(start);
-       setActivity(fresh);
-       const checked=reviewableClaim(fresh,original.id);
-       if(!checked||!sameRevision(checked.lease,override.lease)||!sameRevision(checked.content,original.contentState)){
-         setNotice("Ownership or content changed. Review the card again. Your edits are kept.","warning");
-         return;
+       const result=await mutate("/api/v1/cards/edit",override?
+         {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start,undefined,original.contentIfMatch);
+       const saved=result.data.card;
+       acceptEdit(saved,original);
+       setTitle(saved.title);
+       setDescription(saved.description??"");
+       if(override){
+         setOverride(null);
+         setActivity(undefined);
+         refreshActivity(n=>n+1);
        }
-       if(recovery){
-         if(!sameRecovery(recovery,checked.recovery))
-           throw new ActionWarning("Recovery details changed. Review the claim again.");
-         if(!window.confirm(`Release “${original.title}” from ${checked.owner}? Another worker can claim it. No card edits will be saved.`))return;
-         await mutate(`/api/v1/admin/claims/${encodeURIComponent(recovery.claimId)}/recover`,
-           {reason:override.reason.trim()},start,recovery);
-         await recoverySaved();
-         return;
-       }
-       if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
+       contentSaved=true;
      }
-     const result=await mutate("/api/v1/cards/edit",override?
-       {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start,undefined,original.contentIfMatch);
-     const saved=result.data.card;
-     acceptEdit(saved,original);
-     setTitle(saved.title);
-     setDescription(saved.description??"");
-     if(override){
-       setOverride(null);
-       setActivity(undefined);
-       refreshActivity(n=>n+1);
+     if(tagsDirty){
+       const result=await mutate("/api/v1/cards/tags",{cardId:original.id,tags:sent,expectedMetadata:original.metadata},
+         start,undefined,original.metadataIfMatch);
+       acceptMetadata(result.data.card,sent);
      }
-     if(await refresh(boardId,generation.current))setNotice(override?"Claim ended and card saved.":"Card saved.");
+     if(await refresh(boardId,generation.current))setNotice(tagsOnly?"Tags saved. Your text draft is still unsaved.":override?"Claim ended and card saved.":"Card saved.");
    }catch(e){
-     if(e instanceof RequestError&&(e.status===412||(recovery&&e.status===409))){
+     if(contentSaved){
+       if(e instanceof RequestError&&e.status===401)setAuthenticated(false);
+       const reason=pending.current?"Tag save unconfirmed. Retry the original save.":e instanceof RequestError&&e.status===412?
+         "Tags changed elsewhere. Your draft is kept. Review before retrying.":"Tags not saved. Your draft is kept.";
+       await refresh(boardId,generation.current,true);
+       setNotice((override?"Claim ended and text saved. ":"Text saved. ")+reason,"warning");
+     }else if(e instanceof RequestError&&(e.status===412||(recovery&&e.status===409))){
        setActivity(undefined);
        refreshActivity(n=>n+1);
        setNotice("This card or claim changed. Your draft is kept. Review the current card before trying again.","warning");
@@ -511,7 +523,7 @@ function App(){
  async function create(){
    if(busy||!canEditCards)return;
    const input=createInput();
-   if(input.tags.length>50||input.tags.some(t=>t.length>80)){
+   if(exceedsTagLimits(input.tags)){
      setNotice("Use up to 50 tags, each up to 80 characters.","warning");return;
    }
    setBusy(true);
@@ -622,12 +634,18 @@ function App(){
    {recovery&&<button type="button" className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!!pending.current} onClick={()=>void save()}>Release claim</button>}
    <button type="button" disabled={busy||!!pending.current} onClick={()=>{setOverride(null);details.current?.focus();}}>{recovery?"Cancel recovery":"Cancel override"}</button>
  </section>}{!canEditCards&&<p role="status">{editingDraft?"Read-only access. Copy your edits before closing.":"Read-only access"}</p>}
- <form onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>{canEditCards&&!recovery&&(override?
- <button className="end-claim" disabled={busy||!overrideReady||!override.reason.trim()||!title.trim()||!!pending.current}>End claim and save</button>:
- <button disabled={busy||!contentDirty||!title.trim()||contentReadOnly}>Save changes</button>)}<button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button></form><form onSubmit={e=>{e.preventDefault();void saveTags();}}><label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>{canEditCards&&<button disabled={busy||!tagsDirty}>Save tags</button>}</form>
+ <form id="card-fields" onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>
+ <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards||!!recovery} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>
+ </form>
  {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}
+ <div className="card-actions">
  {canManageDeleted&&canEditCards&&!override&&<button type="button" className="delete-card" disabled={!canDelete}
    onClick={()=>void changeDeletion(selected,selected.columnId,true,activity?.contentIfMatch)}><Icon name="trash"/>Delete card</button>}
+ <button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button>
+ {canEditCards&&!recovery&&<button form="card-fields" type="submit" className={override?"end-claim":"primary"} disabled={!canSave}>
+   {override?"End claim and save":tagsOnly?"Save tags":"Save changes"}
+ </button>}
+ </div>
  </section>{feedback}</CardDialog>}
  </div></>}
  </main>;

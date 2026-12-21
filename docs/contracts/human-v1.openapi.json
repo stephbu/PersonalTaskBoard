@@ -1676,6 +1676,80 @@
           }
         ]
       }
+    },
+    "/api/v1/grants": {
+      "post": {
+        "operationId": "grantBoard",
+        "summary": "Human Admin only. Create or replace a board grant for an enabled principal.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantBoard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UnavailableResource"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/ExpiredOperation"
+          },
+          "412": {
+            "$ref": "#/components/responses/StaleRevision"
+          },
+          "428": {
+            "$ref": "#/components/responses/MissingRevision"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional on update only. Supply the quoted administrationIfMatch from this grant alongside expectedAdministration."
+          }
+        ],
+        "description": "Use the stable principal ID. For creation omit expectedAdministration and If-Match. For updates copy the grant administration revision. Duplicate creation cannot promote an existing member."
+      }
     }
   },
   "components": {
@@ -2896,6 +2970,235 @@
           "expectedAdministration",
           "expectedSourceOrder",
           "expectedDestinationOrder"
+        ]
+      },
+      "ColumnSelection": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "all",
+          "columns"
+        ],
+        "if": {
+          "properties": {
+            "all": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "columns": {
+              "maxItems": 0
+            }
+          }
+        },
+        "description": "For all columns send all=true with an empty list. With all=false an empty list permits none."
+      },
+      "GrantBoard": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "boardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedAdministration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Revision"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required on update. Omit on creation."
+          },
+          "principalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 Reader, 2 Contributor."
+          },
+          "columns": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Null means all columns. An empty array means none. Send explicitly on updates."
+          },
+          "claimSources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColumnSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit or send null to preserve the existing selection. Defaults to all on creation."
+          },
+          "moveDestinations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColumnSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit or send null to preserve the existing selection. Defaults to all on creation."
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "principalId",
+          "boardId",
+          "role",
+          "columns"
+        ]
+      },
+      "Grant": {
+        "type": "object",
+        "properties": {
+          "principalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "boardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 Reader, 2 Contributor."
+          },
+          "columns": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Null means all columns. An empty array means none. Send explicitly on updates."
+          },
+          "administration": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "administrationIfMatch": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Quoted strong validator for this principal’s grant on this board."
+          },
+          "claimSources": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "moveDestinations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "principalId",
+          "boardId",
+          "role",
+          "columns",
+          "administration",
+          "administrationIfMatch",
+          "claimSources",
+          "moveDestinations"
+        ]
+      },
+      "GrantResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "grant": {
+                "$ref": "#/components/schemas/Grant"
+              }
+            },
+            "required": [
+              "grant"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil",
+          "data"
         ]
       }
     },

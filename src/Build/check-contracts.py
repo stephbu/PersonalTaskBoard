@@ -99,6 +99,7 @@ board_writes={
 }
 writes={
     **board_writes,
+    'grants':('GrantBoard',()),
     'operation-contexts':('ContextRequest',()),
     'admin/claims/{claimId}/recover':('RecoverClaim',()),
     'cards':('CreateCard',()),
@@ -133,6 +134,13 @@ for route,(command,revisions) in writes.items():
     body=op['requestBody']
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'
+    if route=='grants':
+        result='GrantResult'
+        assert {'412','428'}<=set(op['responses'])
+        assert schemas['GrantBoard']['properties']['role']['enum']==[1,2]
+        assert 'expectedAdministration' not in schemas['GrantBoard']['required']
+        assert schemas['Grant']['properties']['administrationIfMatch']['readOnly']
+        assert any(p['name']=='If-Match' and not p['required'] for p in op['parameters'])
     if route in board_writes:
         result='BoardResult'
         assert set(schemas[command]['properties'])==set(schemas[command]['required']),route
@@ -153,4 +161,4 @@ for route,(command,revisions) in writes.items():
         assert {'operationContext','operationNonce',*revisions}<=set(schemas[command]['required']),route
         for field in revisions:
             assert schemas[command]['properties'][field]['$ref']=='#/components/schemas/Revision',field
-print('PASS human HTTP routes, request and response schemas, session, CSRF and board/state/card revision predicates')
+print('PASS human HTTP routes, request and response schemas, session, CSRF and board/state/card/grant revision predicates')

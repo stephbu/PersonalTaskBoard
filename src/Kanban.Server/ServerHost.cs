@@ -46,10 +46,13 @@ public static class ServerHost {
                     info.Properties.Add(metadata);
                     return;
                 }
-                if(info.Type!=typeof(BoardInfo) && info.Type!=typeof(ColumnInfo))return;
+                if(info.Type!=typeof(BoardInfo) && info.Type!=typeof(ColumnInfo) && info.Type!=typeof(GrantInfo))return;
                 var property=info.CreateJsonPropertyInfo(typeof(string),"administrationIfMatch");
-                property.Get=value=>RevisionCodec.StrongTag(value is BoardInfo board
-                    ?board.Administration:((ColumnInfo)value).Administration);
+                property.Get=value=>RevisionCodec.StrongTag(value switch {
+                    BoardInfo board=>board.Administration,
+                    GrantInfo grant=>grant.Administration,
+                    _=>((ColumnInfo)value).Administration
+                });
                 info.Properties.Add(property);
             });
         });
@@ -283,6 +286,7 @@ public static class ServerHost {
             EditCardMutation m=>(false,m.ExpectedContent),
             TagCardMutation m=>(false,m.ExpectedMetadata),
             RankCardMutation m=>(false,m.ExpectedMetadata),
+            GrantBoardMutation m=>(false,m.ExpectedAdministration),
             RenameBoardMutation m=>(false,m.ExpectedAdministration),
             CreateStateMutation m=>(false,m.ExpectedAdministration),
             RenameStateMutation m=>(false,m.ExpectedAdministration),
@@ -290,7 +294,7 @@ public static class ServerHost {
             RemoveStateMutation m=>(false,m.ExpectedAdministration),
             _=>(false,null)
         };
-        if(required || (tag.Count>0 && expected is not null)){
+        if(required || (tag.Count>0 && (expected is not null || request is GrantBoardMutation))){
             if(expected is null || tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
             if(tag.Count!=1 || tag[0] is not {Length: >=3 and <=512} value || value[0]!='"' || value[^1]!='"' ||
                 RevisionCodec.Decode(value[1..^1]) is not {} supplied)

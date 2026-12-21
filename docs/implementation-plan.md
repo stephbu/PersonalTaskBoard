@@ -177,6 +177,8 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
+[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. Membership listing, the Members UI and single-use invitations remain open.
+
 **Work**
 
 - Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
@@ -187,7 +189,7 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 - Enforce Done as nonclaimable and support authorized human reopening; agents cannot move an unclaimed Done card to bypass their own-claim rule. Implement the R2.5 inactivity calculation and verify that reads, polling and operational logging never reset it or turn time-based hiding into a mutation.
 - Verify the five-second default and device-level refresh intervals, including manual refresh preserving scroll, selection and unsaved edits. Conflicts keep drafts and require deliberate reread/reconciliation. Offline state never queues a write.
 - Complete human administration: board membership/invitations, user/registered-identity status, explicit client/credential management, human-only recovery/override, intermediate columns, global defaults/board overrides, soft delete/restore and immutable history pages of 50.
-- Add **Board Setup → Connect AI Agent** for human installation Admins. Start with a Codex CLI profile, agent name, current board, Reader by default and optional Contributor. Confirm the exact loopback callback and grant before saving. Reuse explicit provisioning, CSRF protection, audit and operation replay handling. Generate a unique public client ID once per registration and return the same result on retry.
+- Add **Board Setup → AI Agents → Connect AI Agent** for human installation Admins. Start with a Codex CLI profile, agent name, current board, Reader by default and optional Contributor. Confirm the exact loopback callback and grant before saving. Reuse explicit provisioning, CSRF protection, audit and operation replay handling. Generate a unique public client ID once per registration and return the same result on retry.
 - After success, show a selectable, copyable [Codex configuration](codex-cli-setup.md) with a safe unique server key, canonical URL, public client ID, callback URL and port. Provide a matching login command with role-appropriate scopes. Support manual copy, reopening configuration and revoking access. Keep secrets, tokens and approval overrides out of the snippet.
 - Implement intermediate-column removal as one transaction: reject active claims, require a same-board destination, migrate cards/order, clean obsolete grants, remove the column, revise and audit without broadening selected allowlists. Preserve deleted-card references and require a valid destination on later restore. Restrict deleted-card history to Admins independently of ordinary board-history access.
 - Keep global security/bootstrap deployment-controlled. Admin-only snapshot screens are delivered with phase 6. Do not build a squad manager or whole-board deletion/archive.
@@ -249,6 +251,25 @@ Clean first setup and subsequent one-command Compose startup, host and WSL2; rea
 **Exit evidence**
 
 Verified public TLS renewal and restart behavior; durable Azure state; health/telemetry and backup status; real hosted M365 task processing. Record restrictions explicitly. Cloud credentials/domain/tenant details are prerequisites for this phase, not the local release.
+
+## Future feature — Compact state setup and column reordering
+
+- **Board setup → States** should show a compact ordered list with the color dot, state name and a dedicated grab handle. Show rename actions only while editing and keep removal separate from the drag target.
+- Replace the permanent add form with **+ Add state**. Expand an inline field at the insertion point, focus it, and support Enter or a checkmark to add and Escape to cancel. Keep comma-separated batch creation in input order. Preserve invalid drafts and show errors beside the field. Keep the new rows visible without closing setup.
+- Allow authorized users to reorder intermediate states with grab handles in the list and directly on board column headers. Show the insertion point while dragging. Leave Ready first and Done last. Dragging cards, scrolling horizontally and selecting text must not reorder columns.
+- Support mouse, touch and keyboard. Provide accessible move earlier/later actions without dragging, announce the new position, retain focus and allow cancellation. Keep touch targets at least 44 CSS pixels.
+- Persist a shared board order through a version-checked, audited command using stable state IDs and a neighboring anchor. Enforce board-wide state management permission. Reject stale changes and restore the current order without losing drafts. A reorder must preserve card priority, state IDs, colors, grants and claims.
+- Verify persistence across refresh and restart, concurrent edits, permission denial, fixed endpoints and narrow-screen scrolling. Confirm that adding and reordering states leave card drag and drop intact.
+
+This is a backlog item outside the Phase 5 exit criteria.
+
+## Future feature — Search history
+
+Let people reopen recent searches from the board search box, including filters such as `tag:`, `assignedto:` and `state:`. Selecting an entry should reapply the query to the current board using current permissions.
+
+Proposed behavior: keep a short, deduplicated list per account and board on this device. Record completed searches only, skip intermediate keystrokes, and keep results and card contents out of history. Support keyboard and touch selection, removing individual entries and clearing history. Clearing the active filter should leave history intact.
+
+This is a backlog item outside the Phase 5 exit criteria.
 
 ## Verification policy
 
