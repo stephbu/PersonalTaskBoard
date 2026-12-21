@@ -77,6 +77,26 @@ internal static class PhaseThreeProof {
         using var http=new HttpRequestMessage(HttpMethod.Get,"http://localhost:7443/auth/login");
         Check((await host.Client.SendAsync(http)).StatusCode==HttpStatusCode.BadRequest,"authentication refuses plaintext HTTP");
     }
+    static async Task BatchStateChanges(Browser owner,Browser stranger,BoardInfo board) {
+        AddStatesMutation Add(string e,string n)=>new(e,n,board.Id,["Verify","Ship"],board.Administration);
+        const string add="/api/v1/states/add",remove="/api/v1/states/remove";
+        Check((await stranger.Mutate(add,Add)).Outcome==Outcome.PermissionDenied,"private board denies batch state changes");
+        var added=Data(await owner.Mutate(add,Add));
+        var source=added.Columns![0];var destination=added.Columns[1];
+        Check(source.Name=="Verify" && destination.Name=="Ship" && added.Board!.Id==board.Id,
+            "HTTP batch returns the board and new states in input order");
+        Check((await owner.Mutate(add,Add)).Outcome==Outcome.StalePrecondition,"HTTP batch rejects stale board administration");
+        RemoveStateMutation Remove(string e,string n)=>new(e,n,board.Id,source.Id,destination.Id,
+            added.Board!.Administration,source.Order,destination.Order);
+        Check((await stranger.Mutate(remove,Remove)).Outcome==Outcome.PermissionDenied,"private board denies state removal");
+        Check((await owner.Mutate(remove,(e,n)=>Remove(e,n) with {ExpectedDestinationOrder=null})).Outcome==Outcome.MissingPrecondition &&
+            (await owner.Mutate(remove,(e,n)=>Remove(e,n) with {ExpectedSourceOrder=destination.Order})).Outcome==Outcome.StalePrecondition,
+            "HTTP removal requires both current order revisions");
+        var removed=Data(await owner.Mutate(remove,Remove));
+        Check(removed.Board!.Id==board.Id && removed.Columns!.Single().Id==destination.Id &&
+            (await owner.Get("/api/v1/columns/"+source.Id)).StatusCode==HttpStatusCode.NotFound,
+            "HTTP removal returns the destination and retires the source");
+    }
     static async Task AuthenticationAndAccess() {
         await using var host=await Harness.Start("owner");
         var owner=new Browser(host);var stranger=new Browser(host);
@@ -133,6 +153,7 @@ internal static class PhaseThreeProof {
         Check((await owner.Mutate("/api/v1/boards/rename",Rename)).Outcome==Outcome.StalePrecondition,"stale board rename cannot overwrite newer name");
         var refreshed=await (await owner.Get("/api/v1/boards")).Content.ReadFromJsonAsync<JsonElement>();
         Check(refreshed.GetProperty("canCreateBoard").GetBoolean() && refreshed.GetProperty("boards").EnumerateArray().Any(b=>b.GetProperty("id").GetString()==original.Id && b.GetProperty("name").GetString()=="Renamed"),"picker reads back saved board name");
+        await BatchStateChanges(owner,stranger,renamedBoard);
         var editable=data.Columns!.Single(c=>c.Kind=="Intermediate");
         Check((await owner.Post("/api/v1/states/rename",new RenameStateMutation("bad",Guid.NewGuid().ToString("N"),editable.Id,"Renamed",editable.Administration),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"state rename requires CSRF");
         var stateRename=await owner.Mutate("/api/v1/states/rename",(e,n)=>new RenameStateMutation(e,n,editable.Id,"Waiting for review",editable.Administration));

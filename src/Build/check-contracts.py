@@ -88,7 +88,17 @@ reads={
     'columns/{id}':'Column', 'columns/{id}/cards':'ColumnPage',
     'cards/{id}':'Card', 'cards/{id}/activity':'Activity', 'cards/{id}/history':'HistoryPage',
 }
+board_writes={
+    'setup':('SetupBoard',()),
+    'boards':('CreateBoard',()),
+    'boards/rename':('RenameBoard',('expectedAdministration',)),
+    'states':('CreateState',('expectedAdministration',)),
+    'states/add':('AddStates',('expectedAdministration',)),
+    'states/rename':('RenameState',('expectedAdministration',)),
+    'states/remove':('RemoveState',('expectedAdministration','expectedSourceOrder','expectedDestinationOrder')),
+}
 writes={
+    **board_writes,
     'operation-contexts':('ContextRequest',()),
     'admin/claims/{claimId}/recover':('RecoverClaim',()),
     'cards':('CreateCard',()),
@@ -105,6 +115,16 @@ def schema_name(body):
     assert ref.startswith('#/components/schemas/'),ref
     return ref.split('/')[-1]
 
+# A GET and POST can share a path. Check operations individually.
+documented={(method,path) for path,methods in human['paths'].items() for method in methods}
+covered={(method,'/api/v1/'+route) for method,table in [('get',reads),('post',writes)] for route in table}
+assert documented==covered,documented^covered
+board_data=schemas['BoardResult']['properties']['data']
+assert 'board' in board_data['required']
+assert board_data['properties']['board']['$ref']=='#/components/schemas/Board'
+assert board_data['properties']['columns']['items']['$ref']=='#/components/schemas/Column'
+assert schemas['AddStates']['properties']['names']['items']['type']=='string'
+assert {'boardId','columnId','destinationId'}<=set(schemas['RemoveState']['required'])
 for route,result in reads.items():
     op=human['paths']['/api/v1/'+route]['get']
     assert schema_name(op['responses']['200'])==result,route
@@ -113,6 +133,10 @@ for route,(command,revisions) in writes.items():
     body=op['requestBody']
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'
+    if route in board_writes:
+        result='BoardResult'
+        assert set(schemas[command]['properties'])==set(schemas[command]['required']),route
+        if revisions: assert {'412','428'}<=set(op['responses']),route
     assert schema_name(op['responses']['200'])==result,route
     if command in ('RecoverClaim','DeleteCard','RestoreCard'):
         assert any(p['in']=='header' and p['name']=='If-Match' and p['required'] for p in op['parameters'])
@@ -121,4 +145,4 @@ for route,(command,revisions) in writes.items():
         assert {'operationContext','operationNonce',*revisions}<=set(schemas[command]['required']),route
         for field in revisions:
             assert schemas[command]['properties'][field]['$ref']=='#/components/schemas/Revision',field
-print('PASS human HTTP routes, request and response schemas, session, CSRF and card revision predicates')
+print('PASS human HTTP routes, request and response schemas, session, CSRF and board/state/card revision predicates')

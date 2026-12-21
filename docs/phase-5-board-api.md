@@ -1,8 +1,8 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 20 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It excludes setup, board administration and agent provisioning. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 27 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. Membership grants and agent provisioning remain outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
-Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
+Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body and any conditional headers for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
 The draft passed OpenAPI 3.1 structural validation with `openapi-spec-validator 0.7.2`. Run `python3 src/Build/check-contracts.py` to check local references, session and CSRF requirements and revision preconditions. These checks do not establish full runtime conformance.
 
@@ -312,3 +312,21 @@ Each transition advances both card revisions and the affected column order, and 
 With the UI added, `bash src/Build/verify.sh` passed including 14 frontend tests. The final permission visibility guard also passed a frontend rebuild and synthetic Chromium touch checks at 375 × 620 covering cancellation, draft and live-claim locks, member restrictions, deleted history, destination choice, stale pages, conflict and dropped-response retries. `python3 src/Build/test_container_context.py` passed five checks. `python3 src/Build/test-apple-containers.py` passed with Apple container 1.2.0 image `sha256:0cd9b3fc2497f61b11a5eb88bffbd888a92e7a71beccbe9faf75a7837c2b9e72` (95 MB) and three staged frontend files totaling 308,267 bytes. The existing 107 MB demo passed `python3 src/Build/demo.py check` without redeployment.
 
 Review added strong content validators to both lifecycle requests and shared the bounded history and deleted-page cursor decoder. Host verification, OpenAPI validation and synthetic Chromium touch checks passed, including the original validator on retries. The HTTP proof checked missing, wildcard and mismatched validators. Apple container 1.2.0 passed the Linux ARM64 suite, isolation and stop/start checks with image `sha256:0de27e9728029b4897c22dcfe80c160be4f373cb22636b10193d830994588a1a`.
+
+### Board and state management HTTP contract
+
+Use `GET /api/v1/boards/{id}/states` to obtain the board, its columns and the current permissions. Each path below uses POST under `/api/v1`. All seven requests use the session, CSRF protection, operation context and nonce. Supply revision objects unchanged.
+
+| Path | Fields beyond the operation envelope | Access |
+| --- | --- | --- |
+| `/setup` | `name` for the initial board. Returns the existing initial board on subsequent setup. | Human Admin |
+| `/boards` | `name` for a separate board | Human Admin |
+| `/boards/rename` | `boardId`, `name`, `expectedAdministration` from the board | Human Admin |
+| `/states` | `boardId`, `name`, `expectedAdministration` from the board | Board-wide Contributor or Admin |
+| `/states/add` | `boardId`, ordered `names` array, `expectedAdministration` from the board | Board-wide Contributor or Admin |
+| `/states/rename` | `columnId`, `name`, `expectedAdministration` from the intermediate column | Contributor with access to that state or Admin |
+| `/states/remove` | `boardId`, `columnId`, `destinationId`, board `expectedAdministration`, `expectedSourceOrder`, `expectedDestinationOrder` | Board-wide Contributor or Admin |
+
+The response includes `data.board`. When returned, `data.columns` contains only the affected columns. For removal it contains the updated destination. Reload settings for the complete layout after a conflict. State removal requires a distinct same-board destination even if the source is empty. A live claim blocks removal.
+
+The 27-operation draft passed OpenAPI 3.1 validation and `python3 src/Build/check-contracts.py`. The new HTTP proofs used isolated identities to verify batch ordering, private-board denial, stale board revisions, missing and stale order checks, and readback after removal. Both `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed. Apple container 1.2.0 verified Linux ARM64 image `sha256:3e3fbc0a4280351ea4289e7ebbbda94692218f43b8d4fe873f0b8476490469a2` including isolation and restart.
