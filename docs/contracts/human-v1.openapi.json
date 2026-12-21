@@ -928,7 +928,18 @@
           "503": {
             "description": "Unavailable or contended"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the original card contentIfMatch verbatim. If supplied it must match expectedContent. Both order revisions remain mandatory."
+          }
+        ]
       }
     },
     "/api/v1/admin/claims/{claimId}/recover": {
@@ -1327,7 +1338,18 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the board administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
       }
     },
     "/api/v1/states": {
@@ -1389,7 +1411,18 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the board administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
       }
     },
     "/api/v1/states/add": {
@@ -1451,7 +1484,18 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the board administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
       }
     },
     "/api/v1/states/rename": {
@@ -1513,7 +1557,18 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the column administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
       }
     },
     "/api/v1/states/remove": {
@@ -1575,7 +1630,18 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the board administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
       }
     }
   },
@@ -1613,6 +1679,11 @@
           },
           "administration": {
             "$ref": "#/components/schemas/Revision"
+          },
+          "administrationIfMatch": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Quoted strong validator for this board administration revision."
           }
         },
         "required": [
@@ -1641,6 +1712,11 @@
           },
           "order": {
             "$ref": "#/components/schemas/Revision"
+          },
+          "administrationIfMatch": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Quoted strong validator for this column administration revision."
           }
         },
         "required": [
@@ -1693,6 +1769,11 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/Revision"
+          },
+          "contentIfMatch": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Quoted strong content and state validator for conditional moves."
           }
         },
         "required": [

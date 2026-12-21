@@ -221,3 +221,5 @@ body:has(.card-dialog[open]){overflow:hidden}
 .deleted-row .deleted-title[aria-expanded=true]{background:#e5f3ee}
 .deleted-row>p{white-space:pre-wrap;margin:8px 0}
 .deleted-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:8px}
+.column[data-move-target]{outline:3px solid #17694d;outline-offset:-3px;background:#d8f1e5;position:relative}
+.column[data-move-target]::after{content:"Move to bottom";position:absolute;bottom:8px;left:8px;right:8px;padding:9px;border-radius:6px;text-align:center;background:#104d39;color:white;font-weight:600;pointer-events:none}

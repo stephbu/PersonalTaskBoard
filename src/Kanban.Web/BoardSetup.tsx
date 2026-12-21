@@ -6,10 +6,10 @@ import {Notice,useNotice,failureTone} from "./Notice";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
 
-type State={id:string;name:string;kind:string;administration:unknown;order:unknown};
-type Board={id:string;name:string;administration:unknown};
+type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
+type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
 type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;canManageDeletedCards:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={deletedCards:React.ReactNode;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Props={deletedCards:React.ReactNode;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -65,7 +65,7 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
    if(!settings||locked||nameConflict||!name||name===settings.board.name)return;
    setSaving(true);
    try{
-     const {data}=await mutate("/api/v1/boards/rename",{boardId,name,expectedAdministration:settings.board.administration}) as {data:{board:Board}};
+     const {data}=await mutate("/api/v1/boards/rename",{boardId,name,expectedAdministration:settings.board.administration},settings.board.administrationIfMatch) as {data:{board:Board}};
      setSettings({...settings,board:data.board});setBoardName(data.board.name);onBoard(data.board);
      setStatus("Board renamed.");
    }catch(error){
@@ -87,7 +87,8 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
    }
    setSaving(true);
    try{
-     const {data}=await mutate("/api/v1/states/"+action,body) as {data:Pick<Settings,"board"|"columns">};
+     const {data}=await mutate("/api/v1/states/"+action,body,
+       action==="rename"?state.administrationIfMatch:settings.board.administrationIfMatch) as {data:Pick<Settings,"board"|"columns">};
      const columns=settings.columns.filter(c=>action!=="remove"||c.id!==state?.id)
        .map(c=>data.columns.find(updated=>updated.id===c.id)??c);
      if(action==="add")columns.splice(columns.length-1,0,...data.columns);

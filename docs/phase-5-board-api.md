@@ -181,11 +181,11 @@ Refresh review fixed overlapping initial ownership reads, distinguished failed c
 
 ### Same-column priority (R2.6)
 
-On an unfiltered board, drag a card onto the top or bottom half of another card in its column. The highlighted edge indicates before or after. Changing state still uses the separate Move action. Touch scrolling never initiates ranking. The priority arrows in card details remain available for touch and keyboard input.
+On an unfiltered board, drag a card onto the top or bottom half of another card in its column. The highlighted edge indicates before or after. Dropping in a different state invokes Move and appends the card at the bottom, including when the state is empty. Touch scrolling never initiates ranking. The priority arrows in card details remain available for touch and keyboard input.
 
-Both paths send the source ID, anchor ID, placement, source metadata revision and column order revision to `/api/v1/cards/rank`. Dragging retains the revisions from drag start even across a background refresh. A 412 refreshes the board for review without automatic resubmission. Reader, cross-column, external and filtered drags cannot submit a rank change. The server independently checks permission, revisions and current anchor membership.
+Both same-column ranking controls send the source ID, anchor ID, placement, source metadata revision and column order revision to `/api/v1/cards/rank`. Dragging retains the revisions from drag start even across a background refresh. A 412 refreshes the board for review without automatic resubmission. Reader, cross-column, external and filtered drags cannot submit a rank change. The server independently checks permission, revisions and current anchor membership.
 
-Node tests exercise the payload, self and cross-boundary rejection and missing revisions. Isolated Chromium using synthetic API responses verified native dragging, same-column ordering, cross-column rejection, stale response handling, keyboard ranking, filter and Reader restrictions. Touch emulation at 1920 × 720 verified scrolling without writes and a 44 px or larger priority control. Physical touch hardware and Edge remain unverified.
+Node tests exercise the payload, self and cross-boundary rejection and missing revisions. Isolated Chromium using synthetic API responses verified native dragging, same-column ordering, rejection of cross-column ranking, stale response handling, keyboard ranking, filter and Reader restrictions. Touch emulation at 1920 × 720 verified scrolling without writes and a 44 px or larger priority control. Physical touch hardware and Edge remain unverified.
 
 A mid-drag poll changed the fixture's order revision. Chromium sent the original revision once and reported the conflict. Host verification (`bash src/Build/verify.sh`), demo recreation (`python3 src/Build/demo.py up --recreate`) and Apple container 1.2.0 checks (`python3 src/Build/test-apple-containers.py`) passed, including restart. Runtime digest `sha256:8c2ae564fad52f010df95944ad2f7b661392a9c3187c9d5da74102fc103a4b44`. The HTTPS demo served the built index and returned readiness 200.
 
@@ -330,3 +330,21 @@ Use `GET /api/v1/boards/{id}/states` to obtain the board, its columns and the cu
 The response includes `data.board`. When returned, `data.columns` contains only the affected columns. For removal it contains the updated destination. Reload settings for the complete layout after a conflict. State removal requires a distinct same-board destination even if the source is empty. A live claim blocks removal.
 
 The 27-operation draft passed OpenAPI 3.1 validation and `python3 src/Build/check-contracts.py`. The new HTTP proofs used isolated identities to verify batch ordering, private-board denial, stale board revisions, missing and stale order checks, and readback after removal. Both `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed. Apple container 1.2.0 verified Linux ARM64 image `sha256:3e3fbc0a4280351ea4289e7ebbbda94692218f43b8d4fe873f0b8476490469a2` including isolation and restart.
+
+### Moving between states by drag
+
+On the unfiltered board, a Contributor or Admin can drop an unclaimed card anywhere in another column. The highlighted column says **Move to bottom**. The move uses the same `/api/v1/cards/move` operation as **Card details → Move**, with the card content revision and both column order revisions captured when dragging began. The server checks ownership and permissions at commit. A conflict refreshes the board without silently retrying. Same-state drops still use ranking anchors. Touch scrolling cannot initiate a drag.
+
+### Board setup conditional writes
+
+For `POST /api/v1/cards/move`, copy the card’s `contentIfMatch` to `If-Match` and pass `contentState` as `expectedContent`. Use the source and destination pages’ `orderRevision` values for `expectedSourceOrder` and `expectedDestinationOrder`. The header is optional for compatibility with existing v1 clients. The server rejects a supplied validator for a different resource or revision. An interrupted retry must preserve the header, operation context, nonce and body.
+
+Board and column representations in HTTP expose `administrationIfMatch`. Send this value with its quotes in `If-Match` for board rename and state changes. Use the column validator when renaming an intermediate state and the board validator otherwise. Board setup retains the original header on an interrupted retry. Existing v1 clients can still use only the required `expectedAdministration` body revision. A supplied header must match it. Malformed, weak, multiple or wildcard validators return 400 and mismatched revisions return 412. The application checks the revision against storage in the mutation transaction.
+
+### Verification of cross-state drag and conditional board setup
+
+`bash src/Build/verify.sh` passed, including 15 frontend tests. The isolated HTTP proof verified weak, multiple, wildcard and wrong-resource rejection, fresh validators and exact replay. The OpenAPI 3.1 validator and contract checks passed. Synthetic Chromium checks covered drops on a card and an empty state, claim denial, stale orders, mid-drag polling, keyboard ranking, Reader and filter restrictions, and fresh board and column validators after rename. Emulated touch scrolling sent no writes. These were not physical device or live Google-session tests.
+
+`python3 src/Build/test-apple-containers.py` passed Linux ARM64 application proofs, isolation and restart checks on Apple container 1.2.0 with image `sha256:8c4704fa94389862fd703667cc47b7960cc64d12b6236f389acee19d38afa612`.
+
+Review extended conditional checks to both movement controls and consolidated local drag validation. The host and Linux ARM64 HTTP proofs rejected a board validator and wildcard on Move and verified a new content validator after a successful move. Chromium verified the original validator during a mid-drag refresh. The reviewed Apple container 1.2.0 build passed the same isolation and restart checks with image `sha256:fb272e747cd2f776f962992bbdb0c115b8d2a609dc984553c200648007a30200`.

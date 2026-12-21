@@ -169,7 +169,9 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 Human Admins can [soft-delete and restore cards](phase-5-board-api.md#soft-delete-and-restore-api-r28) through the UI and HTTP API. The human Admin [override](phase-5-board-api.md#human-admin-override-of-a-claimed-card) and [claim recovery](phase-5-board-api.md#release-a-claim-without-editing-the-card) actions are implemented. [Worker results](phase-5-board-api.md#worker-results-in-card-history-r33) are available in card history through the UI, HTTP and MCP.
 
-Status: started with the [authenticated query API slice](phase-5-board-api.md); initial authenticated create/edit screen, ownership details and touch tag/move/rank controls and unified debounced prefix search and shared Done inactivity filtering are implemented; full UI acceptance and remaining command/query contracts are pending.
+[Cross-column drag](phase-5-board-api.md#moving-between-states-by-drag) uses the same movement command as Card details. Same-column drops use stable priority anchors. [Conditional writes](phase-5-board-api.md#board-setup-conditional-writes) cover moves and board and state administration. Existing v1 clients retain the JSON revision contract.
+
+The [authenticated queries](phase-5-board-api.md), create and edit dialogs, ownership details, touch controls, prefix search and Done inactivity filter are implemented. Full UI acceptance and remaining command and query contracts are pending.
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 

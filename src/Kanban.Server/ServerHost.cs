@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Kanban.Application;
@@ -32,6 +33,23 @@ public static class ServerHost {
         var settings=HostSettings.Read(builder.Configuration);
         builder.Services.AddSingleton(settings);
         builder.Services.AddAuthorization();
+        // Attach validators only to HTTP representations, leaving the journal and MCP unchanged.
+        builder.Services.ConfigureHttpJsonOptions(options=>{
+            var json=options.SerializerOptions;
+            json.TypeInfoResolver=json.TypeInfoResolver!.WithAddedModifier(info=>{
+                if(info.Type==typeof(Card)){
+                    var content=info.CreateJsonPropertyInfo(typeof(string),"contentIfMatch");
+                    content.Get=value=>RevisionCodec.StrongTag(((Card)value).ContentState);
+                    info.Properties.Add(content);
+                    return;
+                }
+                if(info.Type!=typeof(BoardInfo) && info.Type!=typeof(ColumnInfo))return;
+                var property=info.CreateJsonPropertyInfo(typeof(string),"administrationIfMatch");
+                property.Get=value=>RevisionCodec.StrongTag(value is BoardInfo board
+                    ?board.Administration:((ColumnInfo)value).Administration);
+                info.Properties.Add(property);
+            });
+        });
         builder.Services.AddAntiforgery(o=> {
             o.HeaderName="X-CSRF-TOKEN";o.Cookie.Name="__Host-Kanban-CSRF";
             o.Cookie.HttpOnly=true;o.Cookie.SecurePolicy=CookieSecurePolicy.Always;o.Cookie.SameSite=SameSiteMode.Strict;o.Cookie.Path="/";
@@ -252,15 +270,26 @@ public static class ServerHost {
 
     static void MapMutation<T>(WebApplication app,string path) where T:BoardMutation => app.MapPost(path,async(T request,HttpContext c,BoardApplication boards)=>
     {
-        if(request is DeleteCardMutation or RestoreCardMutation){
-            var content=request switch {DeleteCardMutation d=>d.ExpectedContent,RestoreCardMutation r=>r.ExpectedContent,_=>null};
-            var tag=c.Request.Headers.IfMatch;
-            if(content is null || tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
+        var tag=c.Request.Headers.IfMatch;
+        // Existing board clients send the mandatory revision in JSON. When they also
+        // send If-Match, both must identify the revision checked in the transaction.
+        var lifecycle=request is DeleteCardMutation or RestoreCardMutation;
+        if(lifecycle || (tag.Count>0 && request is MoveCardMutation or RenameBoardMutation or CreateStateMutation or
+            RenameStateMutation or AddStatesMutation or RemoveStateMutation)){
+            var expected=request switch {
+                DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent,
+                MoveCardMutation m=>m.ExpectedContent,
+                RenameBoardMutation m=>m.ExpectedAdministration, CreateStateMutation m=>m.ExpectedAdministration,
+                RenameStateMutation m=>m.ExpectedAdministration, AddStatesMutation m=>m.ExpectedAdministration,
+                RemoveStateMutation m=>m.ExpectedAdministration, _=>null
+            };
+            if(expected is null || tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
             if(tag.Count!=1 || tag[0] is not {Length: >=3 and <=512} value || value[0]!='"' || value[^1]!='"' ||
-                RevisionCodec.Decode(value[1..^1]) is not {Domain:RevisionDomain.ContentState})
+                RevisionCodec.Decode(value[1..^1]) is not {} supplied)
                 return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
-            // The application checks this same content revision against SQLite in the write transaction.
-            if(value!=RevisionCodec.StrongTag(content))return Reply(MutationPipeline.Failure(Outcome.StalePrecondition));
+            if(lifecycle && supplied.Domain!=RevisionDomain.ContentState)
+                return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
+            if(value!=RevisionCodec.StrongTag(expected))return Reply(MutationPipeline.Failure(Outcome.StalePrecondition));
         }
         return Reply(await boards.ExecuteAsync(GoogleIdentity.Actor(c.User)!,request,c.RequestAborted));
     }).RequireAuthorization();

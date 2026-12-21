@@ -146,7 +146,23 @@ internal static class PhaseThreeProof {
         RenameBoardMutation Rename(string e,string n)=>new(e,n,original.Id,"Renamed",original.Administration);
         Check((await stranger.Mutate("/api/v1/boards/rename",Rename)).Outcome==Outcome.PermissionDenied,"non-admin cannot rename board");
         Check((await owner.Post("/api/v1/boards/rename",Rename("bad",Guid.NewGuid().ToString("N")),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"board rename requires CSRF");
-        var renamedBoard=Data(await owner.Mutate("/api/v1/boards/rename",Rename)).Board!;
+        var boardTag=beforeRename.GetProperty("board").GetProperty("administrationIfMatch").GetString()!;
+        var stateTag=beforeRename.GetProperty("columns")[0].GetProperty("administrationIfMatch").GetString()!;
+        var probe=Rename("unused",Guid.NewGuid().ToString("N"));
+        foreach(var badTag in new[]{"*","W/"+boardTag,boardTag+", "+stateTag})
+            Check((await owner.Post("/api/v1/boards/rename",probe,ifMatch:badTag)).StatusCode==HttpStatusCode.BadRequest,
+                "board rename rejects wildcard, weak and multiple validators");
+        Check((await owner.Post("/api/v1/boards/rename",probe,ifMatch:stateTag)).StatusCode==HttpStatusCode.PreconditionFailed,
+            "state validator cannot authorize a board rename");
+        var renameContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var conditional=Rename(renameContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
+        async Task<JsonElement> ConditionalRename()=>await (await owner.Post("/api/v1/boards/rename",conditional,ifMatch:boardTag))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var savedBoard=(await ConditionalRename()).GetProperty("data").GetProperty("board");
+        var renamedBoard=savedBoard.Deserialize<BoardInfo>(JsonSerializerOptions.Web)!;
+        Check(savedBoard.GetProperty("administrationIfMatch").GetString()==RevisionCodec.StrongTag(renamedBoard.Administration) &&
+            savedBoard.GetProperty("administrationIfMatch").GetString()!=boardTag &&
+            (await ConditionalRename()).GetProperty("replayed").GetBoolean(),"conditional rename returns a fresh validator and retries exactly once");
         Check(renamedBoard.Id==original.Id && renamedBoard.Name=="Renamed" && renamedBoard.Administration.Counter==original.Administration.Counter+1,"rename preserves ID and advances board revision");
         var afterRename=await (await owner.Get("/api/v1/boards/"+renamedBoard.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
         Check(afterRename.GetProperty("boardUrl").GetString()==beforeRename.GetProperty("boardUrl").GetString(),"rename preserves board URL");
@@ -172,6 +188,21 @@ internal static class PhaseThreeProof {
         var secondPage=await (await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?limit=1&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!))).Content.ReadFromJsonAsync<JsonElement>();
         Check(secondPage.GetProperty("cards").GetArrayLength()==1 && secondPage.GetProperty("cards")[0].GetProperty("id").GetString()!=firstPage.GetProperty("cards")[0].GetProperty("id").GetString() && secondPage.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"HTTP cursor advances without duplicate or missing cards");
         Check((await stranger.Get("/api/v1/cards/"+Data(created).Card!.Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private card");
+        var moveCard=firstPage.GetProperty("cards")[0];
+        var moveTag=moveCard.GetProperty("contentIfMatch").GetString()!;
+        var moveRevision=moveCard.GetProperty("contentState").Deserialize<Revision>(JsonSerializerOptions.Web)!;
+        var sourceOrder=firstPage.GetProperty("orderRevision").Deserialize<Revision>(JsonSerializerOptions.Web)!;
+        var destination=Data(stateAdd).Columns![0];
+        var moveContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var move=new MoveCardMutation(moveContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),
+            moveCard.GetProperty("id").GetString()!,destination.Id,moveRevision,sourceOrder,destination.Order);
+        Check((await owner.Post("/api/v1/cards/move",move,ifMatch:boardTag)).StatusCode==HttpStatusCode.PreconditionFailed &&
+            (await owner.Post("/api/v1/cards/move",move,ifMatch:"*")).StatusCode==HttpStatusCode.BadRequest,
+            "move rejects a board validator and wildcard");
+        var moved=await (await owner.Post("/api/v1/cards/move",move,ifMatch:moveTag)).Content.ReadFromJsonAsync<JsonElement>();
+        var movedCard=moved.GetProperty("data").GetProperty("card");
+        Check(movedCard.GetProperty("columnId").GetString()==destination.Id && movedCard.GetProperty("contentIfMatch").GetString()!=moveTag,
+            "conditional HTTP move returns the destination and fresh content validator");
         Check(await new Browser(host).Login("owner",issuer:"https://evil.test")==HttpStatusCode.Unauthorized,"OIDC rejects wrong issuer");
         Check(await new Browser(host).Login("owner",audience:"other-client")==HttpStatusCode.Unauthorized,"OIDC rejects wrong audience");
         Check(await new Browser(host).Login("owner",nonceOverride:"wrong")==HttpStatusCode.Unauthorized,"OIDC rejects wrong nonce");
@@ -289,7 +320,11 @@ internal static class PhaseThreeProof {
         public async Task<CommandResult> Mutate(string path,Func<string,string,BoardMutation> make) {
             var context=await (await Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
             var mutation=make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
-            var content=mutation switch { DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent, _=>null };
+            var content=mutation switch {
+                DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent,
+                AddStatesMutation m=>m.ExpectedAdministration, RemoveStateMutation m=>m.ExpectedAdministration,
+                RenameStateMutation m=>m.ExpectedAdministration, _=>null
+            };
             var response=await Post(path,mutation,ifMatch:content is null?null:RevisionCodec.StrongTag(content));
             var wire=await response.Content.ReadFromJsonAsync<JsonElement>();
             var outcome=Enum.Parse<Outcome>(wire.GetProperty("outcome").GetString()!.Replace("_","",StringComparison.Ordinal),ignoreCase:true);

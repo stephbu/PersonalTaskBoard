@@ -24,6 +24,8 @@ Select **+** in **Ready**. Give the card a title, add an optional description an
 
 Open a card and select **Save changes** after editing the title or description. Use **Save tags** for routing changes. To move a card, save your edits first, choose a destination and select **Move**.
 
+On touch or keyboard, use **Move** to change state and the priority arrows to reorder a card.
+
 ![Card details for Map the water stops with an edited description, Save changes, priority arrows and a state picker](docs/images/edit-card.png)
 
 Readers can open **Card details → History** to see worker summaries and reference links under **Work finished**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
@@ -32,7 +34,8 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 
 ### Organize and share
 
-- **Reorder cards** by dragging onto the upper or lower half of another card in the same column. Clear the filter first. On touch or keyboard, open the card and use the priority arrows. Change state separately in card details.
+- **Move between states** by dragging an unclaimed card into another column, including an empty one. The highlighted column shows **Move to bottom**. Clear the filter first.
+- **Reorder cards** by dragging onto the upper or lower half of another card in the same column. The highlighted edge marks the insertion point.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
 - **Customize the workflow** under the setup cog. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
 - **Set auto-refresh** in Board setup. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
@@ -43,6 +46,8 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 ## HTTP API examples
 
 Run these JavaScript snippets in order in the browser console on a signed-in `/boards/{boardId}` page. The browser sends the Google-authenticated app session. Keep cookies and CSRF tokens private. For agent integrations use the [OAuth-protected MCP server](docs/codex-cli-setup.md).
+
+For [conditional moves and board setup changes](docs/phase-5-board-api.md#board-setup-conditional-writes), copy the quoted validator into the `If-Match` header. Use the card’s `contentIfMatch` for moves and the board or state’s `administrationIfMatch` for setup. Keep the required JSON revisions. After a 412 response, reload and review the change before trying again.
 
 ### Find tasks on the current board
 
