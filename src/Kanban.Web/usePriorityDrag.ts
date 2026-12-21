@@ -13,7 +13,7 @@ function before(event:DragEvent<HTMLButtonElement>){
 }
 
 export function usePriorityDrag(enabled:boolean,boardId:string,pages:Pages,
- save:(change:PriorityChange)=>Promise<void>,move:(change:StateMove,ifMatch?:string)=>Promise<void>){
+ save:(change:PriorityChange,ifMatch?:string)=>Promise<void>,move:(change:StateMove,ifMatch?:string)=>Promise<void>){
  const source=useRef<Drag|null>(null);
  const touch=useRef(false);
  const [target,setTarget]=useState<Target|null>(null);
@@ -89,7 +89,8 @@ export function usePriorityDrag(enabled:boolean,boardId:string,pages:Pages,
        const next=change(event);
        if(!next)return; // A different state handles the bubbling drop.
        event.stopPropagation();
-       if(takeLocalDrop(event))void save(next);
+       const drag=takeLocalDrop(event);
+       if(drag)void save(next,drag.card.metadataIfMatch);
      },
      onDragEnd:clear
    };

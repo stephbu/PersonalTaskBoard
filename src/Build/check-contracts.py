@@ -142,9 +142,10 @@ for route,(command,revisions) in writes.items():
             resource='Column' if route=='states/rename' else 'Board'
             assert schemas[resource]['properties']['administrationIfMatch']['readOnly'],route
     assert schema_name(op['responses']['200'])==result,route
-    if command=='MoveCard':
+    if command in ('MoveCard','EditCard','TagCard','RankCard'):
         assert any(p['in']=='header' and p['name']=='If-Match' and not p['required'] for p in op['parameters'])
-        assert schemas['Card']['properties']['contentIfMatch']['readOnly']
+        field='metadataIfMatch' if command in ('TagCard','RankCard') else 'contentIfMatch'
+        assert schemas['Card']['properties'][field]['readOnly']
     if command in ('RecoverClaim','DeleteCard','RestoreCard'):
         assert any(p['in']=='header' and p['name']=='If-Match' and p['required'] for p in op['parameters'])
         if command=='RecoverClaim': assert 'reason' in schemas[command]['required']

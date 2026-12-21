@@ -97,6 +97,39 @@ internal static class PhaseThreeProof {
             (await owner.Get("/api/v1/columns/"+source.Id)).StatusCode==HttpStatusCode.NotFound,
             "HTTP removal returns the destination and retires the source");
     }
+    static async Task ConditionalCardChanges(Browser owner,JsonElement firstPage,JsonElement secondPage) {
+        var context=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var envelope=context.GetProperty("operationContext").GetString()!;
+        var entry=secondPage.GetProperty("cards")[0];
+        var card=entry.Deserialize<Card>(JsonSerializerOptions.Web)!;
+        var content=entry.GetProperty("contentIfMatch").GetString()!;
+        var metadata=entry.GetProperty("metadataIfMatch").GetString()!;
+        async Task<JsonElement> Write(string action,BoardMutation input,string wrong,string correct) {
+            var path="/api/v1/cards/"+action;
+            Check((await owner.Post(path,input,ifMatch:wrong)).StatusCode==HttpStatusCode.PreconditionFailed,
+                action+" rejects a different revision domain");
+            var response=await owner.Post(path,input,ifMatch:correct);
+            Check(response.StatusCode==HttpStatusCode.OK,action+" accepts the matching validator");
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("card");
+        }
+        var edit=new EditCardMutation(envelope,Guid.NewGuid().ToString("N"),card.Id,"Revised",null,card.ContentState);
+        var edited=await Write("edit",edit,metadata,content);
+        var fresh=edited.GetProperty("contentIfMatch").GetString()!;
+        Check(fresh!=content && edited.GetProperty("metadataIfMatch").GetString()==metadata,
+            "content edit preserves the metadata validator");
+        var tags=new TagCardMutation(envelope,Guid.NewGuid().ToString("N"),card.Id,["review"],card.Metadata);
+        var tagged=await Write("tags",tags,fresh,metadata);
+        var latest=tagged.GetProperty("metadataIfMatch").GetString()!;
+        Check(latest!=metadata && tagged.GetProperty("contentIfMatch").GetString()==fresh,
+            "tag edit preserves the content validator");
+        var rank=new RankCardMutation(envelope,Guid.NewGuid().ToString("N"),card.Id,
+            firstPage.GetProperty("cards")[0].GetProperty("id").GetString()!,true,
+            tagged.GetProperty("metadata").Deserialize<Revision>(JsonSerializerOptions.Web),
+            firstPage.GetProperty("orderRevision").Deserialize<Revision>(JsonSerializerOptions.Web));
+        var ranked=await Write("rank",rank,fresh,latest);
+        Check(ranked.GetProperty("metadataIfMatch").GetString()!=latest && ranked.GetProperty("contentIfMatch").GetString()==fresh,
+            "reranking changes metadata independently of content");
+    }
     static async Task AuthenticationAndAccess() {
         await using var host=await Harness.Start("owner");
         var owner=new Browser(host);var stranger=new Browser(host);
@@ -188,10 +221,11 @@ internal static class PhaseThreeProof {
         var secondPage=await (await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?limit=1&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!))).Content.ReadFromJsonAsync<JsonElement>();
         Check(secondPage.GetProperty("cards").GetArrayLength()==1 && secondPage.GetProperty("cards")[0].GetProperty("id").GetString()!=firstPage.GetProperty("cards")[0].GetProperty("id").GetString() && secondPage.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"HTTP cursor advances without duplicate or missing cards");
         Check((await stranger.Get("/api/v1/cards/"+Data(created).Card!.Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private card");
+        await ConditionalCardChanges(owner,firstPage,secondPage);
         var moveCard=firstPage.GetProperty("cards")[0];
         var moveTag=moveCard.GetProperty("contentIfMatch").GetString()!;
         var moveRevision=moveCard.GetProperty("contentState").Deserialize<Revision>(JsonSerializerOptions.Web)!;
-        var sourceOrder=firstPage.GetProperty("orderRevision").Deserialize<Revision>(JsonSerializerOptions.Web)!;
+        var sourceOrder=(await (await owner.Get("/api/v1/columns/"+data.Columns[0].Id)).Content.ReadFromJsonAsync<ColumnInfo>())!.Order;
         var destination=Data(stateAdd).Columns![0];
         var moveContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
         var move=new MoveCardMutation(moveContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),

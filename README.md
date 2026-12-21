@@ -47,7 +47,7 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 
 Run these JavaScript snippets in order in the browser console on a signed-in `/boards/{boardId}` page. The browser sends the Google-authenticated app session. Keep cookies and CSRF tokens private. For agent integrations use the [OAuth-protected MCP server](docs/codex-cli-setup.md).
 
-For [conditional moves and board setup changes](docs/phase-5-board-api.md#board-setup-conditional-writes), copy the quoted validator into the `If-Match` header. Use the card’s `contentIfMatch` for moves and the board or state’s `administrationIfMatch` for setup. Keep the required JSON revisions. After a 412 response, reload and review the change before trying again.
+For [conditional card changes](docs/phase-5-board-api.md#conditional-card-changes) and [board setup changes](docs/phase-5-board-api.md#board-setup-conditional-writes), copy the quoted validator into the `If-Match` header. Use the card’s `contentIfMatch` for edits and moves, `metadataIfMatch` for tags and priority, and the board or state’s `administrationIfMatch` for setup. Keep the required JSON revisions. After a 412 response, reload and review the change before trying again.
 
 ### Find tasks on the current board
 
@@ -75,11 +75,12 @@ console.log(matches.cards.length, "matches on this page");
 
 ```js
 const { csrfToken } = await api("/session");
-function post(path, body) {
+function post(path, body, ifMatch) {
   if (currentBoard() !== boardId) throw new Error("Return to the original test board.");
   return api(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": csrfToken },
+    headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": csrfToken,
+      ...(ifMatch ? { "If-Match": ifMatch } : {}) },
     body: JSON.stringify(body)
   });
 }
@@ -112,11 +113,11 @@ const edit = await prepare({
   description: "Mark both fountains on the lake loop map. Add the refill station at the north gate.",
   expectedContent: card.contentState
 });
-const updated = await post("/cards/edit", edit);
+const updated = await post("/cards/edit", edit, card.contentIfMatch);
 console.log(updated.outcome);
 ```
 
-If a response is lost, retry the same POST with the original prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v1.openapi.json) for more endpoints.
+If a response is lost, retry the same POST with the original header and prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v1.openapi.json) for more endpoints.
 
 ## Run locally on Windows
 

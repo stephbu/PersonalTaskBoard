@@ -17,7 +17,7 @@ import {SearchPanel,useBoardFilter} from "./SearchPanel";
 import {ownership,reviewableClaim,sameRecovery,sameRevision,type Recovery,type Activity} from "./ownership";
 type Board={id:string;name:string};
 type Column={id:string;name:string;kind:string;order:unknown};
-export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;contentIfMatch?:string;metadata:unknown};
+export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;contentIfMatch?:string;metadata:unknown;metadataIfMatch?:string};
 type Page={cards:Card[];nextCursor:string|null;orderRevision:unknown;hiddenCount:number};
 function linkedBoard(){
  return /^\/boards\/([a-f0-9]{32})\/?$/i.exec(location.pathname)?.[1];
@@ -281,8 +281,28 @@ function App(){
      pendingRead?.abort();
    };
  },[selected?.id,selected?.columnId,intervalSeconds,activityVersion]);
- async function saveTags(){if(!selected||busy||!canEditCards)return;setBusy(true);try{const result=await mutate("/api/v1/cards/tags",{cardId:selected.id,tags:tags.split(/\r?\n/).map(t=>t.trim()).filter(Boolean),expectedMetadata:selected.metadata});
- setSelected(old=>old?{...old,tags:result.data.card.tags,metadata:result.data.card.metadata}:old);setTags(result.data.card.tags.join("\n"));await refresh(boardId,generation.current);setNotice("Routing tags saved. Processing ownership is unchanged.");}catch(e){error(e);}finally{setBusy(false);}}
+ function acceptEdit(saved:Card,original:Card){
+   setSelected(tagsDirty?{...saved,tags:original.tags,metadata:original.metadata,metadataIfMatch:original.metadataIfMatch}:saved);
+   if(!tagsDirty)setTags(saved.tags.join("\n"));
+ }
+ function parseTags(value:string){return value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);}
+ function acceptMetadata(saved:Card,sentTags?:string[]){
+   setSelected(old=>old?.id===saved.id?{...old,metadata:saved.metadata,metadataIfMatch:saved.metadataIfMatch,
+     tags:sentTags?saved.tags:old.tags}:old);
+   if(sentTags)setTags(draft=>JSON.stringify(parseTags(draft))===JSON.stringify(sentTags)?saved.tags.join("\n"):draft);
+ }
+ async function saveTags(){
+   if(!selected||busy||!canEditCards)return;
+   setBusy(true);
+   try{
+     const sent=parseTags(tags);
+     const result=await mutate("/api/v1/cards/tags",{cardId:selected.id,tags:sent,expectedMetadata:selected.metadata},
+       disconnects.current,undefined,selected.metadataIfMatch);
+     acceptMetadata(result.data.card,sent);
+     await refresh(boardId,generation.current);
+     setNotice("Routing tags saved. Processing ownership is unchanged.");
+   }catch(e){error(e);}finally{setBusy(false);}
+ }
  const {cardProps,columnProps}=usePriorityDrag(canEditCards&&!busy&&!offline&&!filter.active&&!pending.current,boardId,pages,savePriority,moveByDrop);
  async function moveByDrop(change:StateMove,ifMatch?:string){
    if(busy||!canEditCards||filter.active||pending.current||offline)return;
@@ -299,12 +319,12 @@ function App(){
      }else error(e);
    }finally{setBusy(false);}
  }
- async function savePriority(change:PriorityChange){
+ async function savePriority(change:PriorityChange,ifMatch?:string){
    if(busy||!canEditCards)return;
    setBusy(true);
    try{
-     const result=await mutate("/api/v1/cards/rank",change);
-     setSelected(old=>old?.id===change.cardId?{...old,metadata:result.data.card.metadata}:old);
+     const result=await mutate("/api/v1/cards/rank",change,disconnects.current,undefined,ifMatch);
+     acceptMetadata(result.data.card);
      if(await refresh(boardId,generation.current))setNotice("Card priority updated.");
    }catch(e){
      if(e instanceof RequestError&&e.status===412){
@@ -323,7 +343,7 @@ function App(){
    const anchor=before?previousCard:nextCard;
    if(!selected||busy||!canEditCards||!page||!anchor)return;
    const change=priorityChange(selected,anchor,before,page.orderRevision);
-   if(change)await savePriority(change);
+   if(change)await savePriority(change,selected.metadataIfMatch);
  }
  async function move(){if(!selected||!destination||busy||contentReadOnly)return;
  if(title!==selected.title||description!==(selected.description??"")||tags!==selected.tags.join("\n")){setNotice("Save or reconcile your draft before moving this card.","warning");return;}
@@ -390,11 +410,16 @@ function App(){
    }
    rememberBoard(confirmed.data.board);
  }
+ if((original.path==="/api/v1/cards/tags"||original.path==="/api/v1/cards/rank")&&selected?.id===confirmed.data.card.id){
+   const sent=JSON.parse(original.input);
+   if(sameRevision(selected.metadata,sent.expectedMetadata))acceptMetadata(confirmed.data.card,sent.tags);
+   if(await refresh(boardId,generation.current))setNotice("Original save confirmed. Any newer edits are still in the editor.");
+   return;
+ }
  if(original.path==="/api/v1/cards/edit"&&selected?.id===confirmed.data.card.id){
    const saved=confirmed.data.card;
    const sent=JSON.parse(original.input);
-   setSelected(tagsDirty?{...saved,tags:selected.tags,metadata:selected.metadata}:saved);
-   if(!tagsDirty)setTags(saved.tags.join("\n"));
+   acceptEdit(saved,selected);
    if(title===sent.title)setTitle(saved.title);
    if(description===sent.description)setDescription(saved.description??"");
    if(sent.overrideReason){
@@ -452,10 +477,9 @@ function App(){
        if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
      }
      const result=await mutate("/api/v1/cards/edit",override?
-       {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start);
+       {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start,undefined,original.contentIfMatch);
      const saved=result.data.card;
-     setSelected(tagsDirty?{...saved,tags:original.tags,metadata:original.metadata}:saved);
-     if(!tagsDirty)setTags(saved.tags.join("\n"));
+     acceptEdit(saved,original);
      setTitle(saved.title);
      setDescription(saved.description??"");
      if(override){

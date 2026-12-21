@@ -348,3 +348,20 @@ Board and column representations in HTTP expose `administrationIfMatch`. Send th
 `python3 src/Build/test-apple-containers.py` passed Linux ARM64 application proofs, isolation and restart checks on Apple container 1.2.0 with image `sha256:8c4704fa94389862fd703667cc47b7960cc64d12b6236f389acee19d38afa612`.
 
 Review extended conditional checks to both movement controls and consolidated local drag validation. The host and Linux ARM64 HTTP proofs rejected a board validator and wildcard on Move and verified a new content validator after a successful move. Chromium verified the original validator during a mid-drag refresh. The reviewed Apple container 1.2.0 build passed the same isolation and restart checks with image `sha256:fb272e747cd2f776f962992bbdb0c115b8d2a609dc984553c200648007a30200`.
+
+### Conditional card changes
+
+Keep the validator together with its corresponding revision. The browser uses the following pairs from the card returned by the server. Existing v1 callers can omit the header for these four routes. The JSON revisions remain mandatory. The server rejects a supplied header that disagrees with the body before applying any changes.
+
+| POST path under `/api/v1` | Copy into `If-Match` | Required revision fields |
+| --- | --- | --- |
+| `cards/edit` | `contentIfMatch` | `expectedContent` and, for an Admin override, `expectedLease` |
+| `cards/move` | `contentIfMatch` | `expectedContent`, `expectedSourceOrder`, `expectedDestinationOrder` |
+| `cards/tags` | `metadataIfMatch` | `expectedMetadata` |
+| `cards/rank` | `metadataIfMatch` | `expectedMetadata`, `expectedOrder` |
+
+A tag or priority change leaves the content validator intact. A content edit leaves the metadata validator intact. When an edit returns while tags are unsaved, the browser retains the original metadata revision and validator for that draft. A move can advance both revisions. For a lost response, retry the original request including its validator. On 412, reload and review before issuing another operation.
+
+`bash src/Build/verify.sh` passed with 15 frontend tests. Isolated HTTP tests rejected swapped validators and verified independent revision changes. Synthetic Chromium checks covered interrupted edit retry with a tag draft, subsequent tag save, keyboard priority, drag and offline handling. OpenAPI 3.1 validation passed. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` including Linux ARM64 proofs, isolation and restart with image `sha256:2dee9ac302e82f5b4fb7d27da80f35c517b12da029123ef98a85b943080a3adb`.
+
+On retry, a confirmed tag or priority write updates the open editor’s metadata revision and validator together if the editor still has the submitted revision. Newer tag drafts survive confirmation. Review reruns passed the same host and Apple checks with image `sha256:16029a59ba8bc8c9ab910f2af9c357ff1b37da7f5b4c3d266f4076199b91eeb4`. Six synthetic Chromium scenarios passed on the rebuilt assets, including interrupted tag save followed by priority change. These fixtures did not exercise live Google sign-in.

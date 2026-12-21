@@ -41,6 +41,9 @@ public static class ServerHost {
                     var content=info.CreateJsonPropertyInfo(typeof(string),"contentIfMatch");
                     content.Get=value=>RevisionCodec.StrongTag(((Card)value).ContentState);
                     info.Properties.Add(content);
+                    var metadata=info.CreateJsonPropertyInfo(typeof(string),"metadataIfMatch");
+                    metadata.Get=value=>RevisionCodec.StrongTag(((Card)value).Metadata);
+                    info.Properties.Add(metadata);
                     return;
                 }
                 if(info.Type!=typeof(BoardInfo) && info.Type!=typeof(ColumnInfo))return;
@@ -273,21 +276,26 @@ public static class ServerHost {
         var tag=c.Request.Headers.IfMatch;
         // Existing board clients send the mandatory revision in JSON. When they also
         // send If-Match, both must identify the revision checked in the transaction.
-        var lifecycle=request is DeleteCardMutation or RestoreCardMutation;
-        if(lifecycle || (tag.Count>0 && request is MoveCardMutation or RenameBoardMutation or CreateStateMutation or
-            RenameStateMutation or AddStatesMutation or RemoveStateMutation)){
-            var expected=request switch {
-                DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent,
-                MoveCardMutation m=>m.ExpectedContent,
-                RenameBoardMutation m=>m.ExpectedAdministration, CreateStateMutation m=>m.ExpectedAdministration,
-                RenameStateMutation m=>m.ExpectedAdministration, AddStatesMutation m=>m.ExpectedAdministration,
-                RemoveStateMutation m=>m.ExpectedAdministration, _=>null
-            };
+        (bool required,Revision? expected)=request switch {
+            DeleteCardMutation m=>(true,m.ExpectedContent),
+            RestoreCardMutation m=>(true,m.ExpectedContent),
+            MoveCardMutation m=>(false,m.ExpectedContent),
+            EditCardMutation m=>(false,m.ExpectedContent),
+            TagCardMutation m=>(false,m.ExpectedMetadata),
+            RankCardMutation m=>(false,m.ExpectedMetadata),
+            RenameBoardMutation m=>(false,m.ExpectedAdministration),
+            CreateStateMutation m=>(false,m.ExpectedAdministration),
+            RenameStateMutation m=>(false,m.ExpectedAdministration),
+            AddStatesMutation m=>(false,m.ExpectedAdministration),
+            RemoveStateMutation m=>(false,m.ExpectedAdministration),
+            _=>(false,null)
+        };
+        if(required || (tag.Count>0 && expected is not null)){
             if(expected is null || tag.Count==0)return Reply(MutationPipeline.Failure(Outcome.MissingPrecondition));
             if(tag.Count!=1 || tag[0] is not {Length: >=3 and <=512} value || value[0]!='"' || value[^1]!='"' ||
                 RevisionCodec.Decode(value[1..^1]) is not {} supplied)
                 return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
-            if(lifecycle && supplied.Domain!=RevisionDomain.ContentState)
+            if(required && supplied.Domain!=RevisionDomain.ContentState)
                 return Reply(MutationPipeline.Failure(Outcome.InvalidInput));
             if(value!=RevisionCodec.StrongTag(expected))return Reply(MutationPipeline.Failure(Outcome.StalePrecondition));
         }

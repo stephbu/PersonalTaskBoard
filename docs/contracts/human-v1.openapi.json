@@ -742,7 +742,18 @@
             "description": "Unavailable or contended"
           }
         },
-        "description": "Only a human installation Admin may override an active claim. Supply a nonblank overrideReason, expectedContent from the card and expectedLease from the activity response adminLease. If a revision is stale, review current ownership before making a new decision."
+        "description": "Only a human installation Admin may override an active claim. Supply a nonblank overrideReason, expectedContent from the card and expectedLease from the activity response adminLease. If a revision is stale, review current ownership before making a new decision.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the original card contentIfMatch verbatim. If supplied it must match the required JSON revision."
+          }
+        ]
       }
     },
     "/api/v1/cards/tags": {
@@ -804,7 +815,18 @@
           "503": {
             "description": "Unavailable or contended"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the original card metadataIfMatch verbatim. If supplied it must match the required JSON revision."
+          }
+        ]
       }
     },
     "/api/v1/cards/rank": {
@@ -866,7 +888,18 @@
           "503": {
             "description": "Unavailable or contended"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the original card metadataIfMatch verbatim. If supplied it must match the required JSON revision."
+          }
+        ]
       }
     },
     "/api/v1/cards/move": {
@@ -1774,6 +1807,11 @@
             "type": "string",
             "readOnly": true,
             "description": "Quoted strong content and state validator for conditional moves."
+          },
+          "metadataIfMatch": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Quoted strong metadata validator for tags and ranking."
           }
         },
         "required": [
