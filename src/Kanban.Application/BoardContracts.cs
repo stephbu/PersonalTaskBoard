@@ -20,6 +20,8 @@ public sealed record DeletedCard(Card Card,bool FormerStateRemoved) {
 public sealed record DeletedCardPage(Outcome Outcome,DeletedCard[] Entries,string? NextCursor);
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
+public sealed record BoardMember(GrantInfo Grant,bool Enabled);
+public sealed record MemberPage(Outcome Outcome,BoardMember[] Entries,string? NextCursor);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
 public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null);
@@ -58,6 +60,8 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     ColumnInfo? ReadColumn(string id);
     IReadOnlyList<ColumnInfo> ListColumns(string boardId);
     CardInfo? ReadCard(string id);
+    long HumanGrantVersion(string boardId);
+    BoardMember[] ListHumanGrants(string boardId,string afterId,int take);
     GrantInfo? ReadGrant(string principalId, string boardId);
     IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor, string afterId, int take);
     IReadOnlyList<CardInfo> ListCards(string columnId, long afterRank, string afterId, int take,long? visibleAfter=null);
@@ -131,7 +135,7 @@ public sealed record MoveCardMutation(string OperationContext, string OperationN
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,CodexRegistration[]? CodexClients);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers,CodexRegistration[]? CodexClients);
 public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration);
 
 public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);

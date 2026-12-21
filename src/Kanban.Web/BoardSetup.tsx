@@ -1,3 +1,4 @@
+import {Members} from "./Members";
 import {ColorButton,type useColumnColors} from "./ColumnColors";
 import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
 import {QRCodeSVG} from "qrcode.react";
@@ -9,7 +10,7 @@ import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
-type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;canViewMembers:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
 type Props={colors:ReturnType<typeof useColumnColors>;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
@@ -115,7 +116,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
    dialog.current?.close();
    onClose();
  }
- const sections=["General","States",...(settings?.mcpServerUrl||settings?.codexClients?["AI Agents"]:[])];
+ const sections=["General","States",...(settings?.canViewMembers?["Members"]:[]),...(settings?.mcpServerUrl||settings?.codexClients?["AI Agents"]:[])];
  const current=sections.includes(section)?section:"General";
  return <dialog ref={dialog} id="board-setup" aria-labelledby="setup-heading"
    onCancel={event=>{event.preventDefault();close();}}>
@@ -187,6 +188,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
      <button disabled={locked||additions.some(n=>!n)}>Add states</button>
    </form>}
    </section>
+   {current==="Members"&&settings?.canViewMembers&&<Members boardId={boardId} columns={settings.columns}/>}
    <section aria-label="AI Agents" hidden={current!=="AI Agents"} className="editor setup">
    {settings?.mcpServerUrl&&<div>
      <div className="name-field">

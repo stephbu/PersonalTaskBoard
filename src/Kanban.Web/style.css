@@ -255,3 +255,7 @@ body:has(.card-dialog[open]){overflow:hidden}
 @media(max-width:480px){
  .card-actions .delete-card{flex-basis:100%}
 }
+.member-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.members article{border-top:1px solid #d6e1da;padding-top:10px;overflow-wrap:anywhere}
+.members code{font-size:12px;user-select:all}
+.members [role=status]:empty{display:none}

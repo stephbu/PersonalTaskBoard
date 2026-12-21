@@ -342,6 +342,29 @@ internal static class PhaseFourProof {
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
+        var membersPath="/api/v1/admin/boards/"+board.Board.Id+"/members";
+        async Task<JsonElement> Members(string query="") =>
+            await (await owner.Get(membersPath+query)).Content.ReadFromJsonAsync<JsonElement>();
+        var members=(await Members()).GetProperty("entries");
+        Check(members.GetArrayLength()==1 && members[0].GetProperty("enabled").GetBoolean() &&
+            members[0].GetProperty("grant").GetProperty("principalId").GetString()==memberId &&
+            members[0].GetProperty("grant").GetProperty("administrationIfMatch").GetString()==RevisionCodec.StrongTag(memberGrant.Administration),
+            "Admin sees explicit human grants and validators without implicit Admin or agents");
+        Check((await stranger.Get(membersPath)).StatusCode==HttpStatusCode.NotFound,"Reader cannot list members");
+        var secondMember=new PhaseThreeProof.Browser(host);
+        await secondMember.Login("another-member");
+        var secondId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"another-member");
+        Check((await secondMember.Get("/api/v1/session")).IsSuccessStatusCode &&
+            (await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,secondId,board.Board.Id,BoardRole.Reader,[]))).Outcome==Outcome.Success,
+            "second authenticated member receives an explicit empty selection");
+        var firstMembers=await Members("?limit=1");
+        var memberQuery="?limit=1&cursor="+Uri.EscapeDataString(firstMembers.GetProperty("nextCursor").GetString()!);
+        var nextMembers=await Members(memberQuery);
+        Check(firstMembers.GetProperty("entries")[0].GetProperty("grant").GetProperty("principalId").GetString()!=
+            nextMembers.GetProperty("entries")[0].GetProperty("grant").GetProperty("principalId").GetString() &&
+            nextMembers.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"membership cursor advances without duplicates");
+        Check((await owner.Get(membersPath+"?limit=51")).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.Get(membersPath+"?cursor=invalid")).StatusCode==HttpStatusCode.BadRequest,"invalid member page rejected");
         const string grantsPath="/api/v1/grants";
         GrantBoardMutation Promote(string e,string n)=>new(e,n,memberId,board.Board.Id,BoardRole.Contributor,null,memberGrant.Administration);
         Check((await stranger.Mutate(grantsPath,Promote)).Outcome==Outcome.PermissionDenied,"Reader cannot promote their own grant");
@@ -406,6 +429,8 @@ internal static class PhaseFourProof {
             "delete hides the card even from ordinary Admin reads");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"HTTP hides deleted history from Reader");
         var promotion=await owner.Post(grantsPath,update,ifMatch:grantTag);
+        Check((await owner.Get(membersPath+memberQuery)).StatusCode==HttpStatusCode.Conflict,"membership change invalidates traversal");
+        Check((await stranger.Get(membersPath)).StatusCode==HttpStatusCode.NotFound,"Contributor cannot list members");
         var grantJson=(await promotion.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("grant");
         var fresh=grantJson.Deserialize<GrantInfo>(JsonSerializerOptions.Web)!;
         Check(fresh.Role==BoardRole.Contributor && fresh.Administration!=memberGrant.Administration &&

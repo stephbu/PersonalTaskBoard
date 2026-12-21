@@ -72,6 +72,8 @@ container exec buildkit buildctl du --verbose --filter 'description~=PersonalTas
 
 Verify every match against the Dockerfile before using an equivalent scoped filter with `buildctl prune` and an age threshold. Preserve the current stack, running images, demo proof image, shared builder and volumes. Remove only identified obsolete image references. Compare host free space before and after with `df -h .`. Engine and builder figures can overlap, and guest file removal may not immediately return host disk space.
 
+During the Members review on Apple container 1.2.0, `container image delete personaltaskboard:phase0` retired the previous test image after verifying it was unused. The engine reported 36.84 GB reclaimed. The project filter above with `buildctl prune --keep-duration 12h` reported 1.63 GB of builder cache. Host free space rose from 544 MiB to 35 GiB. The demo, proof image, pinned bases, shared builder and both active volumes were preserved.
+
 ## Azure Linux distroless
 
 The final Dockerfile stage uses Microsoft's [Azure Linux ASP.NET image](https://github.com/dotnet/dotnet-docker/blob/main/documentation/azurelinux.md), in the Mariner distribution family. `resolve.py` selects `mcr.microsoft.com/dotnet/aspnet:10.0-azurelinux3.0-distroless-extra` for .NET 10, checks the channel against the patch-specific manifest and records a digest pin in [stack.json](../src/Build/stack.json). The plain `10.0` tag resolves to a different image. The extra variant retains ICU and time-zone data. Builds reuse the recorded digest until the next explicit resolution. SDK, app runtime and one-shot provisioning helper manifests must include Linux amd64 and arm64.
@@ -85,6 +87,8 @@ See [Google local setup](google-local-setup.md) for the private registration/con
 ## User Principal and local demo follow-up
 
 Administrator configuration now accepts `Security.Administrator.UserPrincipal`. Completed validated Google enrollment durably pins issuer/subject in private `keys/administrator-binding.json`; preserve this file across recreation and exclude it from portable exports. Existing state without its required pin fails closed. See [Google setup](google-local-setup.md) and [persistent Apple demo instructions](local-demo.md).
+
+During the Members review on Apple container 1.2.0, `container image delete personaltaskboard:phase0` retired the previous test image after verifying it was unused. The engine reported 36.84 GB reclaimed. The project filter above with `buildctl prune --keep-duration 12h` reported 1.63 GB of builder cache. Host free space rose from 544 MiB to 35 GiB. The demo, proof image, pinned bases, shared builder and both active volumes were preserved.
 
 ## Azure Linux distroless verification
 

@@ -299,7 +299,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         if(!tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
         var organize=actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
         var admin=tx.IsHumanAdministrator(actor);
-        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
+        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
     },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);
@@ -333,6 +333,27 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         try{return JsonSerializer.Deserialize<T>(Convert.FromBase64String(cursor));}
         catch(Exception e) when(e is FormatException or JsonException){return null;}
     }
+    sealed record MemberCursor(Guid Generation,string BoardId,long GrantVersion,string AfterPrincipal);
+    public Task<MemberPage> ListMembersAsync(IAuthenticatedActor actor,string boardId,int limit,string? cursor,CancellationToken ct=default) =>
+        store.TransactAsync(tx=>{
+            if(!tx.IsHumanAdministrator(actor) || !tx.CanAccess(actor,new(boardId),BoardRole.Reader))
+                return new MemberPage(Outcome.PermissionDenied,[],null);
+            if(limit is <1 or >50)return new MemberPage(Outcome.InvalidInput,[],null);
+            var version=tx.HumanGrantVersion(boardId);
+            MemberCursor? position=null;
+            if(cursor is not null){
+                position=DecodeCursor<MemberCursor>(cursor);
+                if(position is null || position.BoardId!=boardId || string.IsNullOrEmpty(position.AfterPrincipal))
+                    return new MemberPage(Outcome.InvalidInput,[],null);
+                if(position.Generation!=tx.Generation || position.GrantVersion!=version)
+                    return new MemberPage(Outcome.StalePrecondition,[],null);
+            }
+            var rows=tx.ListHumanGrants(boardId,position?.AfterPrincipal??"",limit+1);
+            var next=rows.Length>limit?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                new MemberCursor(tx.Generation,boardId,version,rows[limit-1].Grant.PrincipalId))):null;
+            return new MemberPage(Outcome.Success,rows.Take(limit).ToArray(),next);
+        },ct);
+
     sealed record DeletedCursor(Guid Generation,string BoardId,long Version,string AfterId);
     public Task<DeletedCardPage> ListDeletedCardsAsync(IAuthenticatedActor actor,string boardId,string? cursor=null,CancellationToken ct=default) =>
         store.TransactAsync(tx=>{

@@ -43,6 +43,7 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
 - **Restore deleted cards** from the trash icon on the board toolbar if you have permission.
 - **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
+- **Review human access** under **Board setup → Members** as an installation administrator. Check each explicit grant’s role and allowed states.
 - **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
 
 ## HTTP API examples

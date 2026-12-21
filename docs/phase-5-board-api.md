@@ -1,6 +1,6 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 28 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 29 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants and human membership listing. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body and any conditional headers for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -410,3 +410,13 @@ A combined save sends the content edit first, followed by tags using the origina
 Single-save verification passed with `bash src/Build/verify.sh` and Apple container 1.2.0 running `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:18448b3c499b06196633e6da2783f93160b260f51bf2d4950a9fb26de9387b1c`. Synthetic Chromium checks covered combined and tags-only saves, tag conflict after content success, response loss, override, ownership, offline retry and right alignment at 320, 375 and 800 px.
 
 Review reruns of eight synthetic Chromium scenarios passed, including a worker claiming a card during editing. Saving the tags issued only the tag write and retained the text draft.
+
+### Viewing board members
+
+Installation Admins can open **Board setup → Members** to inspect explicit human grants. The list shows stable principal IDs, roles, disabled accounts and allowed states. All states and no states are distinct. Automatic Admin access does not create a row. Agent registrations remain under AI Agents. The panel is read-only. Reload members to check for access changes.
+
+`GET /api/v1/admin/boards/{id}/members` accepts a limit of 1–50 (default 50) and an optional URL-encoded cursor. Each entry includes the enabled flag and grant with its own administration revision and validator. No Google subject, email or credential is returned. Current human Admin authority is required on every page. Inaccessible boards return 404. Invalid cursors return 400. A change to the human grants or restore generation invalidates traversal with 409. The browser discards stale results before offering reload.
+
+`bash src/Build/verify.sh` passed including 18 frontend tests and isolated HTTP coverage for Reader and Contributor denial, agent exclusion, pagination and stale traversal. OpenAPI 3.1 validation passed. Synthetic Chromium checked the 320 px view, restricted and empty scopes, disabled status, pagination, stale clearing and Reader visibility. The cursor version relies on grants being inserted or revised in place. Before adding physical grant deletion, use a monotonically increasing membership version to prevent stale cursors becoming valid again.
+
+Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` for Members on Linux ARM64, including isolation and restart, with image `sha256:5a95b527f45558bb3b8bb92d263c99c43799da6c093f3930fea068968e297c57`. OpenAPI validation and the mobile Members, board setup, agent and color browser checks passed.

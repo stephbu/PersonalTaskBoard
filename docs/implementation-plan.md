@@ -177,7 +177,7 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
-[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. Membership listing, the Members UI and single-use invitations remain open.
+[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [read-only Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins. Role editing in the UI and single-use invitations remain open.
 
 **Work**
 

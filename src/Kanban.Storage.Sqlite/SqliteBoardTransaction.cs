@@ -131,6 +131,15 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         var tags = Rows("SELECT Tag FROM CardTags WHERE CardId=$id ORDER BY Tag",("id",id)).Select(row=>(string)row[0]).ToArray();
         return new(new(id,(string)r[0],(string)r[1],(string)r[2],r[3] is DBNull ? null : (string)r[3],tags,(long)r[4]!=0,Version(id,RevisionDomain.ContentState,(long)r[5]),Version(id,RevisionDomain.Metadata,(long)r[6])),(long)r[7]);
     }
+    // Grants are inserted or revised in place, including when a state is removed.
+    const string HumanGrants = " FROM BoardGrants g JOIN Identities i ON i.Id=g.PrincipalId WHERE g.BoardId=$board AND i.Kind='Human'";
+    public long HumanGrantVersion(string boardId) =>
+        Convert.ToInt64(Scalar("SELECT COALESCE(SUM(g.Revision+i.Revision),0)"+HumanGrants,("board",boardId)));
+    public BoardMember[] ListHumanGrants(string boardId,string afterId,int take) =>
+        Rows("SELECT g.PrincipalId,i.Enabled"+HumanGrants+" AND g.PrincipalId>$after ORDER BY g.PrincipalId LIMIT $take",
+            ("board",boardId),("after",afterId),("take",take))
+            .Select(row=>new BoardMember(ReadGrant((string)row[0],boardId)!,(long)row[1]==1)).ToArray();
+
     public GrantInfo? ReadGrant(string principal, string board) {
         var r=Rows("SELECT Role,AllColumns,Revision,ClaimAllColumns,DestinationAllColumns FROM BoardGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board)).SingleOrDefault();
         if(r is null) return null;
