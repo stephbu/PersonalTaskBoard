@@ -194,7 +194,12 @@ body:has(.card-dialog[open]){overflow:hidden}
 @media(max-width:380px){.details form{grid-template-columns:minmax(0,1fr)}}
 .board-link>svg{display:block;max-width:100%;height:auto;margin:auto}
 .board-link,.agent-setup{border-top:1px solid #cad6ce;min-width:0;overflow-wrap:anywhere}
-.board-link summary,.agent-setup summary{cursor:pointer;font-weight:600;padding:12px 0;min-height:44px}
+.board-link summary{cursor:pointer;font-weight:600;padding:12px 0;min-height:44px}
+.agent-setup{display:grid;gap:8px;padding-top:10px;grid-template-columns:minmax(0,1fr)}
+.agent-setup>button{justify-self:start}
+.agent-row{width:100%;text-align:left;justify-content:flex-start;gap:8px}
+.agent-row[aria-expanded=true]{background:#e4eee8;border-color:#165941}
+.agent-row small{display:block;font-weight:400}
 .setup .agent-setup form,.agent-config{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}
 .setup .agent-setup form p{order:0}
 .agent-copy{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center}

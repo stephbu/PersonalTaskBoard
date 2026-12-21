@@ -26,7 +26,7 @@ Edit the title, description and routing tags together, then select **Save change
 
 On touch or keyboard, use **Move** to change state and the priority arrows to reorder a card.
 
-![Card details for Plan the sunrise hike with edited text and tags and one Save changes button at the bottom right](docs/images/edit-card.png)
+![Card details with the revised title Map the lake loop water stops and Save changes enabled](docs/images/edit-card.png)
 
 Readers can open **Card details → History** to see worker summaries and reference links under **Work finished**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
 
@@ -45,6 +45,63 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
 - **Manage human access** under **Board setup → Members** as an installation administrator. Review allowed states and switch existing members between Reader and Contributor without changing their state selection.
 - **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
+
+### Manage multiple AI agents
+
+Open **Board setup → AI Agents** to see each registration’s board role and the last eight characters of its public client ID. Use the ID to distinguish agents with the same name. Expand a row to copy its configuration and login command. **Revoke client access** disables that client across all boards.
+
+![AI Agents showing two Readers and a Contributor with distinct client ID suffixes](docs/images/agents.png)
+
+### Feature gallery
+
+Expand a workflow to see it in the app. The QR code and client IDs below are examples.
+
+<details>
+<summary>Filter cards and drag between states</summary>
+
+![Filtering by tag:maps leaves three matches in their original columns](docs/images/filter.png)
+
+![Dragging Plan the sunrise hike from Ready to the bottom of Writing](docs/images/drag.png)
+
+</details>
+
+<details>
+<summary>Check ownership, review completed work and restore a deleted task</summary>
+
+![Trail scout holds a claim, locking content and movement while priority remains editable](docs/images/ownership.png)
+
+![Card history includes a worker summary, reference link and earlier claim and creation events](docs/images/history.png)
+
+![Deleted cards with a task selected for restoration to Ready](docs/images/restore.png)
+
+</details>
+
+<details>
+<summary>Reorder states and choose column colors</summary>
+
+![States with handles on intermediate rows and color controls beside each name](docs/images/states.png)
+
+![Field check color picker with 25 accents and a No color option](docs/images/colors.png)
+
+</details>
+
+<details>
+<summary>Rename and share a board, adjust refresh and manage access</summary>
+
+![General settings showing the board name, refresh interval, board URL and QR code](docs/images/sharing.png)
+
+![Members showing a board-wide Reader and a Contributor limited to Writing and Field check](docs/images/members.png)
+
+</details>
+
+<details>
+<summary>Register another Codex agent and copy its configuration</summary>
+
+![Connect AI Agent with Reader selected and the loopback callback visible](docs/images/connect.png)
+
+![Map editor expanded with copyable Codex configuration and Contributor login command](docs/images/configuration.png)
+
+</details>
 
 ## HTTP API examples
 

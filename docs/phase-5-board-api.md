@@ -441,3 +441,9 @@ Under **Board setup → States**, drag an intermediate state by its left handle 
 SQLite uses the existing intermediate-state row order in a single transaction. State IDs, card positions, grants, claims and per-state revisions stay intact. A future logical snapshot must serialize the ordered states, never physical SQLite row identifiers.
 
 `bash src/Build/verify.sh` passed with 20 frontend tests and SQLite and HTTP checks for permissions, fixed endpoints, stale writes, replay and preserved state revisions. OpenAPI 3.1 validation passed. Synthetic Chromium verified mouse drag, arrow keys, tap controls, draft preservation and 320 px layout. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:d4e020ee2459f609937f55fa851d03668b9c40ba1d0dd1a08ee470ebdef00a91`, including isolation and restart.
+
+### Managing multiple Codex registrations
+
+Board setup lists registered clients separately with role and public ID suffix. Expand one to inspect its configuration or use Connect AI Agent to register another. The revocation prompt includes the ID suffix and warns that disabling a client affects every board.
+
+A 320 px simulated Chromium session opened an existing Contributor with the keyboard, added a same-name Reader, checked the two login scopes, copied configuration and revoked only the new registration. The original row remained available. These checks used simulated responses and changed no live grants.
