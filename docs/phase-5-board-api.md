@@ -56,13 +56,13 @@ Search/demo checkpoint verification: full local build/proofs, contract checks, f
 
 ## Board setup state controls
 
-The board's Setup button now opens an in-page state editor, including while New card is visible; it preserves the create-card title and destination. The former link led to installation bootstrap and its success page had no path back. That bootstrap page now includes an Open board link.
+The setup cog opens a modal with a side menu on wider screens and a wrapping row of buttons on narrow screens. General contains board naming, device preferences and the board link. States contains the workflow editor. AI Agents contains the MCP URL and, for authorized administrators, registration controls. Switching sections keeps unsaved names. Opening setup from New card preserves the draft and destination. The former link led to installation bootstrap and its success page had no path back. That bootstrap page now includes an Open board link.
 
 Human Contributors and installation Administrators can add freely named intermediate states and rename existing intermediate states. Ready and Done retain their protected roles. Names are bounded to 200 characters, normalized, nonblank and unique within the board without case distinctions; boards support at most 200 states. Tags remain independent. State identity, card revisions and claims survive renames.
 
 Human-authenticated endpoints: `GET /api/v1/boards/{id}/states`, `POST /api/v1/states`, `POST /api/v1/states/rename`. Writes require CSRF, the existing operation envelope/nonce, and expected board administration revision for creation or state administration revision for rename. Atomic writes advance the relevant administration revisions and append history. Readers and agents cannot organize states. Existing selected access lists are not broadened. The following update adds removal and batch creation.
 
-Browser regression procedure: open New card, enter an unsaved title, open Board setup, type a new state, save it, rename that state, and check the unsaved title and destination remain. Refresh while setup is open and verify exactly one setup panel remains with its input intact. The first browser run found colliding sibling React keys for setup/search; these now use distinct prefixes.
+Browser regression procedure: open New card, enter an unsaved title, open Board setup, choose States, type a new state, save it, rename that state, and check the unsaved title and destination remain. Refresh while setup is open and verify exactly one setup panel remains with its input intact. The first browser run found colliding sibling React keys for setup/search; these now use distinct prefixes.
 
 Verified state-setup checkpoint: full local verification passed with 76 human-auth/query checks, 171 OAuth/MCP checks, 39 search checks, 15 administrator-principal checks and 12 state checks, plus prior domain/storage proofs. Final Linux build passed the same suite. The repository Apple runtime runner passed frontend/HTTP, non-root/read-only/capability/resource-limit and stop/start checks; the HTTPS demo checks passed after recreation. Final demo manifest: `sha256:0d690e04c30c9f97ce4e99076e95ed720854484b587e837adada8ca9ee6ed179`.
 
@@ -70,7 +70,7 @@ Real Google browser verification on the demo: opened New card, typed an unsaved 
 
 ## Multiple intermediate states
 
-In Board setup, enter `Design, In progress, Review` and choose **Add states**. The board appends three intermediate columns in input order before Done. Each comma separates names. Rename accepts a literal comma. Blank names, duplicates ignoring case, or exceeding 200 total states reject the entire batch. Existing intermediate states display in creation order instead of random ID order.
+In **Board setup → States**, enter `Design, In progress, Review` and choose **Add states**. The board appends three intermediate columns in input order before Done. Each comma separates names. Rename accepts a literal comma. Blank names, duplicates ignoring case, or exceeding 200 total states reject the entire batch. Existing intermediate states display in creation order instead of random ID order.
 
 Choose **Remove** beside an intermediate state, select another state on the board and confirm. The destination is required even for an empty state. Live cards append after existing cards in priority order. Active claims block removal. A changed board or source/destination order requires reloading states. Ready and Done remain fixed. The editor keeps a new card draft open and clears an invalidated destination so the user can choose again.
 
@@ -96,7 +96,7 @@ The same runtime manifest passed the configured HTTPS demo checks after `python3
 
 ### Compact board navigation
 
-The top rail contains the board picker, search, inactive Done toggle (eye), refresh and Board setup (cog). Overflow adds column navigation arrows. The plus in Ready opens New card and focuses Title. If Ready is outside the visible grant, the first available column hosts the action. The details pane sits beside the board on wider displays.
+The top rail contains the board picker, search, inactive Done toggle (eye), refresh, Deleted cards (when authorized) and Board setup (cog). Overflow adds column navigation arrows. The plus in Ready opens New card and focuses Title. If Ready is outside the visible grant, the first available column hosts the action. The details pane sits beside the board on wider displays.
 
 Verified with `bash src/Build/verify.sh`, `python3 src/Build/test-apple-containers.py` and `python3 src/Build/demo.py up --recreate` on the recorded stack and Apple container 1.2.0. Initial disk exhaustion interrupted image import. Removing the disposable proof image reclaimed 80.76 GB. Rebuilding both affected runtime tags resolved the mount failure. Manifest `sha256:2cee8c94a8bf65dcd46d1b1a20ba121b27cdfb52ab71274dbc36808e5b4b22c3` passed restart, isolation and HTTPS demo checks.
 
@@ -120,7 +120,7 @@ Verified with `bash src/Build/verify.sh`, `python3 src/Build/demo.py up --recrea
 
 ### Card history
 
-Open History from card details. The authenticated `GET /api/v1/cards/{id}/history` and read-only MCP v2 `card_history` tool share a transaction that checks current card access, including deleted-card restrictions. Pages return at most 50 entries ordered by descending immutable event ordinal. Pass the returned nextCursor for older entries. It binds the card, restore generation and exclusive ordinal. Timestamps are display values only. The dialog reloads on open and supports Load older. Admins can also open History from **Board setup → Deleted cards**.
+Open History from card details. The authenticated `GET /api/v1/cards/{id}/history` and read-only MCP v2 `card_history` tool share a transaction that checks current card access, including deleted-card restrictions. Pages return at most 50 entries ordered by descending immutable event ordinal. Pass the returned nextCursor for older entries. It binds the card, restore generation and exclusive ordinal. Timestamps are display values only. The dialog reloads on open and supports Load older. Admins can also open History from **Deleted cards**.
 
 Host verification (`bash src/Build/verify.sh`) passed, including same-time events, concurrent appends, malformed, mismatched and previous-generation cursors, and deleted-history denial through Reader and Contributor HTTP and Contributor MCP. The official SDK's exported tool list matched the updated schema. A fixture marked a card deleted directly in disposable SQLite. This does not prove a delete or restore command. Apple container 1.2.0 with the recorded stack passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py` (manifest `sha256:156c88d7a76057177a827457da4ce91574d2bdd892a7832e1c7f567779165fef`). A signed-in browser displayed the creation event and its date on an existing demo card.
 
@@ -295,7 +295,7 @@ Review made pending recovery requests explicit in the frontend so a conditional 
 
 Only a signed-in human installation Admin can use these routes. No worker tool grants this authority. The browser checks the `canManageDeletedCards` capability returned by board settings. The server independently verifies the caller on each request.
 
-In **Card details**, save or discard drafts and recover any active claim before selecting **Delete card**. Confirm the title. In **Board setup → Deleted cards**, select a title to review the description, tags and **History**. Select **Restore card** and confirm the destination. If the former state was removed, choose a replacement first. A stale page requires a reload. An interrupted write offers **Retry original save** with the same nonce and revisions.
+In **Card details**, save or discard drafts and recover any active claim before selecting **Delete card**. Confirm the title. In **Deleted cards**, select a title to review the description, tags and **History**. Select **Restore card** and confirm the destination. If the former state was removed, choose a replacement first. A stale page requires a reload. An interrupted write offers **Retry original save** with the same nonce and revisions.
 
 | Method and path | Behavior |
 | --- | --- |
@@ -365,3 +365,7 @@ A tag or priority change leaves the content validator intact. A content edit lea
 `bash src/Build/verify.sh` passed with 15 frontend tests. Isolated HTTP tests rejected swapped validators and verified independent revision changes. Synthetic Chromium checks covered interrupted edit retry with a tag draft, subsequent tag save, keyboard priority, drag and offline handling. OpenAPI 3.1 validation passed. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` including Linux ARM64 proofs, isolation and restart with image `sha256:2dee9ac302e82f5b4fb7d27da80f35c517b12da029123ef98a85b943080a3adb`.
 
 On retry, a confirmed tag or priority write updates the open editor’s metadata revision and validator together if the editor still has the submitted revision. Newer tag drafts survive confirmation. Review reruns passed the same host and Apple checks with image `sha256:16029a59ba8bc8c9ab910f2af9c357ff1b37da7f5b4c3d266f4076199b91eeb4`. Six synthetic Chromium scenarios passed on the rebuilt assets, including interrupted tag save followed by priority change. These fixtures did not exercise live Google sign-in.
+
+### Setup navigation verification
+
+`bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed with the recorded stack and Apple container 1.2.0. Linux ARM64 image `sha256:7140c307ee101ddeb76aa2b08c9d79e9da3510d4fe99e756f6c1c717e0a025fc` passed isolation and restart checks. Synthetic Chromium tests covered switching sections with a draft, board and state revisions, 360 px layout, Escape and focus return, agent configuration, member restrictions, stale pages and restore retries. No live registration or demo data changes were involved.

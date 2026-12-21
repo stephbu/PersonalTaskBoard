@@ -8,8 +8,8 @@ import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
-type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;canManageDeletedCards:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={deletedCards:React.ReactNode;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Props={intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -22,7 +22,8 @@ function NameField({label,original,value,onChange,disabled,action}:{
  </div>;
 }
 
-export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+export function BoardSetup({intervalSeconds,onIntervalChange,pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+ const [section,select]=useState(pendingRegistration?"AI Agents":"General");
  const boardUrl=useRef<HTMLInputElement>(null);
  const serverUrl=useRef<HTMLInputElement>(null);
  const [settings,setSettings]=useState<Settings|null>(null);
@@ -113,6 +114,8 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
    dialog.current?.close();
    onClose();
  }
+ const sections=["General","States",...(settings?.mcpServerUrl||settings?.codexClients?["AI Agents"]:[])];
+ const current=sections.includes(section)?section:"General";
  return <dialog ref={dialog} id="board-setup" aria-labelledby="setup-heading"
    onCancel={event=>{event.preventDefault();close();}}>
    <header>
@@ -120,7 +123,11 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
      <button title="Reload setup" aria-label="Reload setup" disabled={locked} onClick={()=>{if(dirty&&!window.confirm("Discard unsaved names?"))return;setSettings(null);setInput("");setRemoving("");setReload(r=>r+1);}}><Icon name="refresh"/></button>
      <button aria-label="Close board setup" title="Close board setup" disabled={locked} onClick={close}><Icon name="close"/>Close</button>
    </header>
-   <section className="editor setup">
+   <div className="setup-layout">
+   <div className="setup-menu" role="group" aria-label="Setup sections">
+     {sections.map(item=><button key={item} disabled={locked} aria-pressed={item===current} onClick={()=>select(item)}>{item}</button>)}
+   </div>
+   <section aria-label="General" hidden={current!=="General"} className="editor setup">
    <label className="visibility-toggle"><input type="checkbox" checked={toolbarLabels}
      onChange={event=>onToolbarLabels(event.target.checked)}/>Show toolbar labels on this device</label>
 
@@ -137,7 +144,6 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
    {settings?.canRenameBoard&&<form className="rename" onSubmit={e=>{e.preventDefault();void renameBoard();}}>
      <NameField label="Board name" action="Rename board" original={settings.board.name} value={boardName} onChange={setBoardName} disabled={locked||nameConflict}/>
    </form>}
-   {settings?.canManageDeletedCards&&deletedCards}
    {settings?.boardUrl&&<details className="board-link">
      <summary>Board link and QR code</summary>
      <div className="name-field">
@@ -148,6 +154,8 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
      <p>Opening this link requires board access. {new URL(settings.boardUrl).hostname==="localhost"&&"This localhost link works only on the machine running the demo."}</p>
    </details>}
    {nameConflict&&<p role="alert">The board was renamed elsewhere. Copy your draft and reload setup to review the current name.</p>}
+   </section>
+   <section aria-label="States" hidden={current!=="States"} className="editor setup">
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}
    {settings?.columns.map(state=>state.kind==="Intermediate"&&settings.canOrganize?
      <div key={state.id}>
@@ -170,6 +178,8 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
      {input&&<p>{additions.some(n=>!n)?"Enter a name between each comma.":additions.join(" → ")}</p>}
      <button disabled={locked||additions.some(n=>!n)}>Add states</button>
    </form>}
+   </section>
+   <section aria-label="AI Agents" hidden={current!=="AI Agents"} className="editor setup">
    {settings?.mcpServerUrl&&<div>
      <div className="name-field">
        <label>MCP server URL<input ref={serverUrl} readOnly value={settings.mcpServerUrl} onFocus={e=>e.currentTarget.select()}/></label>
@@ -180,6 +190,7 @@ export function BoardSetup({deletedCards,intervalSeconds,onIntervalChange,pendin
    {settings?.codexClients&&<AgentSetup board={settings.board} url={settings.mcpServerUrl} initial={settings.codexClients} callback={settings.codexCallback} pending={pendingRegistration}
      locked={locked} saving={setSaving} notify={setStatus} mutate={mutate}/>}
    </section>
+   </div>
    <Notice {...status} progress={saving?"Saving…":undefined} onDismiss={()=>setStatus("")}/>
  </dialog>;
 }

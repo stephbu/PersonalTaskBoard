@@ -2,7 +2,7 @@
 
 ## Connect AI Agent
 
-1. Sign in as the installation Admin. Open your board and choose **Board setup → Connect AI Agent**.
+1. Sign in as the installation Admin. Open your board and choose **Board setup → AI Agents → Connect AI Agent**.
 2. Choose **New registration**, enter a name and select Reader or Contributor. Verify the board and loopback callback before choosing **Register agent**. Reader is the default.
 3. Copy the generated block to your local `~/.codex/config.toml`. It contains a public client ID and no credentials. A URL-only entry attempts unsupported dynamic registration with CLI 0.153.0. If replacing one, remove just that obsolete entry to avoid duplicate servers.
 4. Run the displayed login command. Select the intended board and permission in the consent screen. Contributor writes require **Contribute** here too.

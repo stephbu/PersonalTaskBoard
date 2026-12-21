@@ -5,15 +5,22 @@ import type {Card} from "./main";
 
 type Entry={card:Card;contentIfMatch:string;formerStateRemoved:boolean};
 type Page={entries:Entry[];nextCursor:string|null};
-type Props={boardId:string;principalId:string;columns:{id:string;name:string}[];locked:boolean;version:number;
+type Props={children:React.ReactNode;busy:boolean;onClose:()=>void;boardId:string;principalId:string;columns:{id:string;name:string}[];locked:boolean;version:number;
  restore:(entry:Entry,stateId:string)=>Promise<void>};
 
-export function DeletedCards({boardId,principalId,columns,locked,version,restore}:Props){
- const [open,setOpen]=useState(false),[page,setPage]=useState<Page|null>(null);
+export function DeletedCards({children,busy,onClose,boardId,principalId,columns,locked,version,restore}:Props){
+ const [page,setPage]=useState<Page|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
  const [selected,select]=useState(""),[replacement,choose]=useState("");
  const active=useRef<AbortController|null>(null);
- const heading=useRef<HTMLElement>(null);
+ const heading=useRef<HTMLHeadingElement>(null);
+ const dialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+   const node=dialog.current!;
+   node.showModal();
+   return()=>node.close();
+ },[]);
+ function close(){if(!busy){dialog.current?.close();onClose();}}
  async function load(cursor?:string){
    active.current?.abort();
    const controller=new AbortController();
@@ -31,14 +38,18 @@ export function DeletedCards({boardId,principalId,columns,locked,version,restore
    }finally{if(!controller.signal.aborted)setLoading(false);}
  }
  useEffect(()=>{
-   if(open){if(version)heading.current?.focus();void load();}
+   heading.current?.focus();void load();
    return()=>active.current?.abort();
- },[open,boardId,version]);
+ },[boardId,version]);
  const entry=page?.entries.find(item=>item.card.id===selected);
  const destination=columns.find(c=>c.id===(entry?.formerStateRemoved?replacement:entry?.card.columnId));
- return <details className="board-link deleted-cards" onToggle={e=>setOpen(e.currentTarget.open)}>
-   <summary ref={heading}>Deleted cards</summary>
-   {open&&<>
+ return <dialog ref={dialog} id="deleted-cards" aria-labelledby="deleted-heading"
+   onCancel={event=>{event.preventDefault();close();}}>
+   <header>
+     <h2 ref={heading} id="deleted-heading" tabIndex={-1}>Deleted cards</h2>
+     <button aria-label="Close deleted cards" disabled={busy} onClick={close}>Close</button>
+   </header>
+   <section className="editor setup deleted-cards">
      <div role="status">{loading?"Loading deleted cards…":error||(page?.entries.length===0?"No deleted cards.":"")}</div>
      <button type="button" disabled={locked||loading} onClick={()=>void load()}>Reload deleted cards</button>
      {page?.entries.map(item=><div className="deleted-row" key={item.card.id}>
@@ -60,6 +71,7 @@ export function DeletedCards({boardId,principalId,columns,locked,version,restore
        </>}
      </div>)}
      {page?.nextCursor&&<button type="button" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}>Load more deleted cards</button>}
-   </>}
- </details>;
+   </section>
+   {children}
+ </dialog>;
 }

@@ -37,11 +37,12 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Move between states** by dragging an unclaimed card into another column, including an empty one. The highlighted column shows **Move to bottom**. Clear the filter first.
 - **Reorder cards** by dragging onto the upper or lower half of another card in the same column. The highlighted edge marks the insertion point.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
-- **Customize the workflow** under the setup cog. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
-- **Set auto-refresh** in Board setup. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
-- **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in Setup.
-- **Copy a board link** or display its QR code under **Board setup → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
-- **Connect Codex** under **Board setup → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
+- **Customize the workflow** under **Board setup → States**. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
+- **Set auto-refresh** in **Board setup → General**. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
+- **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
+- **Restore deleted cards** from the trash icon on the board toolbar if you have permission.
+- **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
+- **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
 
 ## HTTP API examples
 

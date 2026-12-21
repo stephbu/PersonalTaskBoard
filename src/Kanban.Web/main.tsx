@@ -64,6 +64,7 @@ function App(){
    try{localStorage.setItem("ptb.toolbarLabels",String(show));}
    catch{setNotice("Toolbar preference applies only to this tab.","warning");}
  }
+ const [deletedOpen,setDeletedOpen]=useState(false);
  const [setupOpen,setSetupOpen]=useState(false);
  const [includeInactiveDone,setIncludeInactiveDone]=useState(false);
  const includeInactiveRef=useRef(false);includeInactiveRef.current=includeInactiveDone;
@@ -184,6 +185,7 @@ function App(){
  try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean;canManageDeletedCards:boolean}>(`/api/v1/boards/${encodeURIComponent(id)}/states`);
  if(epoch!==generation.current||sequence!==readSequence.current)return;
  setCanManageDeleted(result.canManageDeletedCards===true);
+ if(!result.canManageDeletedCards)setDeletedOpen(false);
  if(!result.canOrganize)setCanEditCards(false);
  const loaded=await Promise.all(result.columns.map(async c=>{
  let page=await request<Page>(`/api/v1/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}`);
@@ -192,7 +194,7 @@ function App(){
  return [c.id,page] as const;}));
  if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
  }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
- useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setCanEditCards(false);setCanManageDeleted(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
+ useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setDeletedOpen(false);setCanEditCards(false);setCanManageDeleted(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
  void refresh(boardId,epoch);
  },[boardId]);
  useEffect(()=>{
@@ -361,8 +363,8 @@ function App(){
    }
    refreshDeleted(v=>v+1);
    const refreshed=await refresh(boardId,generation.current);
-   const message=deleting?"Card deleted. Restore it from Board setup.":"Card restored at lowest priority.";
-   const notify=setupOpen?notifyRestore:setNotice;
+   const message=deleting?"Card deleted. Restore it from Deleted cards.":"Card restored at lowest priority.";
+   const notify=deletedOpen?notifyRestore:setNotice;
    notify(refreshed?message:message+" Refresh the board to see the change.",refreshed?"success":"warning");
  }
  async function changeDeletion(card:Card,stateId:string,deleting:boolean,ifMatch:string|undefined,formerStateRemoved=false){
@@ -371,7 +373,7 @@ function App(){
    const state=columns.find(c=>c.id===stateId);
    const input=state&&lifecycleInput(boardId,card,state,deleting?"delete":"restore",formerStateRemoved);
    if(!state||!input||!ifMatch){notify("Refresh the board and review the card again.","warning");return;}
-   const prompt=deleting?`Delete “${card.title}”? You can restore it from Board setup.`:
+   const prompt=deleting?`Delete “${card.title}”? You can restore it from Deleted cards.`:
      `Restore “${card.title}” to the bottom of ${state.name} without a claim?`;
    if(!window.confirm(prompt))return;
    const path=deleting?deletePath:restorePath;
@@ -434,7 +436,7 @@ function App(){
  if(sameCreate)finishCreate(confirmed.data.card);
  await refresh(boardId,generation.current);
  setNotice(sameCreate?"Card created.":"The original save is confirmed. Your current draft is kept; load the current card before editing further.");}catch(e){if(e instanceof RequestError&&e.status===410){original.expired=true;notifyRetry("The retry window expired. Refresh and check the saved cards before discarding this retry.","warning");}else{if(e instanceof RequestError&&e.status<500)pending.current=null;
- if(lifecyclePending&&setupOpen){refreshDeleted(v=>v+1);notifyRestore("Retry failed. Review the deleted cards and current board.",failureTone(e));}else error(e);}}finally{setBusy(false);}}
+ if(lifecyclePending&&deletedOpen){refreshDeleted(v=>v+1);notifyRestore("Retry failed. Review the deleted cards and current board.",failureTone(e));}else error(e);}}finally{setBusy(false);}}
  async function recoverySaved(){
    setOverride(null);
    setActivity(undefined);
@@ -518,7 +520,7 @@ function App(){
      setNotice(editingDraft?"Card created. Your other card draft is still open.":"Card created.");
    }catch(e){error(e);}finally{setBusy(false);}
  }
- const notifyRetry=setupOpen&&lifecyclePending?notifyRestore:setNotice;
+ const notifyRetry=deletedOpen&&lifecyclePending?notifyRestore:setNotice;
  const retryControls=<>
  {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
@@ -570,6 +572,7 @@ function App(){
      }}><Icon name={dir<0?"left":"right"}/></button>;
    })}</div>}
  {boardId&&<button title="Refresh" aria-label="Refresh" aria-busy={refreshing} disabled={busy||refreshing} onClick={()=>void manualRefresh()}><Icon name="refresh"/>{toolbarLabels&&"Refresh"}</button>}
+{boardId&&canManageDeleted&&<button aria-haspopup="dialog" aria-expanded={deletedOpen} title="Deleted cards" aria-label="Deleted cards" disabled={busy} onClick={()=>{notifyRestore("");setDeletedOpen(true);}}><Icon name="trash"/>{toolbarLabels&&"Deleted cards"}</button>}
 {boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}</nav>
  {canCreateBoard&&<dialog className="new-board" ref={newBoard} aria-labelledby="new-board-heading" onCancel={e=>{if(busy)e.preventDefault();}}>
    <form className="editor" onSubmit={e=>{e.preventDefault();void createBoard();}}>
@@ -581,13 +584,14 @@ function App(){
      <button className="primary" disabled={busy||!boardName.trim()}><Icon name="plus"/>Create board</button></div>
    </form>
  </dialog>}
- {setupOpen&&boardId&&<BoardSetup deletedCards={canManageDeleted&&<>
-   <DeletedCards boardId={boardId} principalId={principalId.current} columns={columns} version={deletedVersion}
+ {deletedOpen&&boardId&&canManageDeleted&&
+   <DeletedCards key={boardId} busy={busy} onClose={()=>setDeletedOpen(false)} boardId={boardId} principalId={principalId.current} columns={columns} version={deletedVersion}
      locked={busy||offline||!!pending.current||!canEditCards||!canManageDeleted}
-     restore={({card,formerStateRemoved,contentIfMatch},id)=>changeDeletion(card,id,false,contentIfMatch,formerStateRemoved)}/>
+     restore={({card,formerStateRemoved,contentIfMatch},id)=>changeDeletion(card,id,false,contentIfMatch,formerStateRemoved)}>
    {lifecyclePending&&retryControls}
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
- </>} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ </DeletedCards>}
+ {setupOpen&&boardId&&<BoardSetup intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>
