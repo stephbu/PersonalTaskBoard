@@ -28,6 +28,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         } catch(ArgumentException) { return Task.FromResult(MutationPipeline.Failure(Outcome.InvalidInput)); }
     }
     static string OperationName(BoardMutation mutation) => mutation switch {
+        ReorderStateMutation => "state.reorder.v1",
         AddStatesMutation => "states.add.v1", RemoveStateMutation => "state.remove.v1",
         CreateStateMutation => "state.create.v1", RenameStateMutation => "state.rename.v1",
         DeleteCardMutation => "card.delete.v1", RestoreCardMutation => "card.restore.v1",
@@ -39,7 +40,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
     };
     static BoardMutation Normalize(BoardMutation mutation) => mutation switch {
         AddStatesMutation m when m.Names is {Length: >0 and <=198} => m with {Names=m.Names.Select(n=>Text(n,200).Trim()).ToArray()},
-        RemoveStateMutation m => m,
+        ReorderStateMutation or RemoveStateMutation => mutation,
         CreateStateMutation m => m with {Name=Text(m.Name,200).Trim()},
         RenameStateMutation m => m with {Name=Text(m.Name,200).Trim()},
         SetupBoardMutation m => m with { Name = Text(m.Name, 200) },
@@ -81,6 +82,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         if (request is DeleteCardMutation or RestoreCardMutation or RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         var listBoard = request switch {
+            ReorderStateMutation reorder => reorder.BoardId,
             AddStatesMutation batch => batch.BoardId,
             CreateStateMutation single => single.BoardId,
             RemoveStateMutation removal => removal.BoardId,
@@ -88,7 +90,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         };
         if (listBoard is not null)
             return CanChangeList(tx, actor, listBoard) ? Outcome.Success : Outcome.PermissionDenied;
-        if (request is AddStatesMutation or CreateStateMutation or RemoveStateMutation) return Outcome.InvalidInput;
+        if (request is ReorderStateMutation or AddStatesMutation or CreateStateMutation or RemoveStateMutation) return Outcome.InvalidInput;
         if(request is RenameStateMutation rename) {
             var state=tx.ReadColumn(rename.ColumnId);
             return actor.IsDirectHuman && actor.Authorization is null && state is not null && tx.CanAccess(actor,new(state.BoardId,state.Id),BoardRole.Contributor)?Outcome.Success:Outcome.PermissionDenied;
@@ -123,6 +125,23 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             return ChangeDeletion(tx,deletion.CardId,true,null,deletion.ExpectedContent,deletion.ExpectedMetadata,deletion.ExpectedOrder);
         if(request is RestoreCardMutation restore)
             return ChangeDeletion(tx,restore.CardId,false,restore.DestinationColumnId,restore.ExpectedContent,restore.ExpectedMetadata,restore.ExpectedOrder);
+        if(request is ReorderStateMutation reorder) {
+            var board=tx.ReadBoard(reorder.BoardId)!;
+            if(reorder.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            if(reorder.ExpectedAdministration!=board.Administration)return new(Outcome.StalePrecondition);
+            var columns=tx.ListColumns(board.Id).ToList();
+            int from=columns.FindIndex(c=>c.Id==reorder.ColumnId && c.Kind=="Intermediate");
+            if(from<0)return new(Outcome.InvalidInput);
+            var moving=columns[from];
+            columns.RemoveAt(from);
+            int anchor=columns.FindIndex(c=>c.Id==reorder.AnchorId && c.Kind=="Intermediate");
+            if(anchor<0)return new(Outcome.InvalidInput);
+            int to=anchor+(reorder.Before?0:1);
+            columns.Insert(to,moving);
+            if(from!=to)tx.OrderStates(board.Id,columns.Where(c=>c.Kind=="Intermediate").Select(c=>c.Id).ToArray());
+            return new(Outcome.Success,new(Board:tx.ReadBoard(board.Id),Columns:columns.ToArray()),from!=to,
+                from==to?[]:["state.reordered"],[new(board.Id),..columns.Select(c=>new ResourceAccess(board.Id,c.Id))]);
+        }
         if(request is AddStatesMutation batch) {
             var board=tx.ReadBoard(batch.BoardId)!;
             if(batch.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);

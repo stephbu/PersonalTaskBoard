@@ -94,6 +94,7 @@ board_writes={
     'boards':('CreateBoard',()),
     'boards/rename':('RenameBoard',('expectedAdministration',)),
     'states':('CreateState',('expectedAdministration',)),
+    'states/reorder':('ReorderState',('expectedAdministration',)),
     'states/add':('AddStates',('expectedAdministration',)),
     'states/rename':('RenameState',('expectedAdministration',)),
     'states/remove':('RemoveState',('expectedAdministration','expectedSourceOrder','expectedDestinationOrder')),

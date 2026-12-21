@@ -127,6 +127,22 @@ internal static class BoardStatesProof {
         source=settings.Columns.Single(c=>c.Name=="QA");
         target=settings.Columns.Single(c=>c.Name=="Ship");
         Check((await f.Command((e,n)=>Remove(e,n))).Outcome==Outcome.AlreadyProcessing && await f.App.ReadColumnAsync(f.Owner,source.Id)!=null,"active claim blocks removal");
+        var middle=settings.Columns.Where(c=>c.Kind=="Intermediate").ToArray();
+        var reorder=new ReorderStateMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),board.Id,
+            middle[^1].Id,middle[0].Id,true,settings.Board.Administration);
+        foreach(var denied in new[]{reader,limited,bot})
+            Check((await f.App.ExecuteAsync(denied,reorder with {OperationContext=await f.Context(denied),OperationNonce=PhaseOneProof.Fixture.Nonce()})).Outcome==Outcome.PermissionDenied,
+                "only board-wide humans can reorder states");
+        Check((await f.Command((e,n)=>reorder with {OperationContext=e,OperationNonce=n,AnchorId=ready.Id})).Outcome==Outcome.InvalidInput,
+            "fixed endpoints cannot be reorder anchors");
+        Check((await f.App.ExecuteAsync(f.Owner,reorder)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,reorder)).Replayed,
+            "state reorder commits once with replay");
+        var after=(await f.App.ReadStateSettingsAsync(f.Owner,board.Id))!;
+        Check(after.Columns[0].Kind=="Ready" && after.Columns[1].Id==middle[^1].Id && after.Columns[^1].Kind=="Done" &&
+            after.Columns.All(c=>settings.Columns.Contains(c)) && after.Board.Administration!=settings.Board.Administration,
+            "persisted reorder changes only board administration");
+        Check((await f.Command((e,n)=>reorder with {OperationContext=e,OperationNonce=n})).Outcome==Outcome.StalePrecondition,
+            "stale reorder refused");
         f.Sql($"UPDATE Installation SET Generation='{Guid.NewGuid()}'");
         Check((await f.App.CardHistoryAsync(f.Owner,first.Id,recent.NextCursor)).Outcome==Outcome.StalePrecondition,"restore generation invalidates history cursor");
     }

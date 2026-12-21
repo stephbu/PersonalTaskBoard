@@ -1,6 +1,6 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 29 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants and human membership listing. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 30 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants and human membership listing. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body and any conditional headers for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -325,6 +325,7 @@ Use `GET /api/v1/boards/{id}/states` to obtain the board, its columns and the cu
 | `/states` | `boardId`, `name`, `expectedAdministration` from the board | Board-wide Contributor or Admin |
 | `/states/add` | `boardId`, ordered `names` array, `expectedAdministration` from the board | Board-wide Contributor or Admin |
 | `/states/rename` | `columnId`, `name`, `expectedAdministration` from the intermediate column | Contributor with access to that state or Admin |
+| `/states/reorder` | `boardId`, `columnId`, `anchorId`, `before`, board `expectedAdministration` | Board-wide Contributor or Admin |
 | `/states/remove` | `boardId`, `columnId`, `destinationId`, board `expectedAdministration`, `expectedSourceOrder`, `expectedDestinationOrder` | Board-wide Contributor or Admin |
 
 The response includes `data.board`. When returned, `data.columns` contains only the affected columns. For removal it contains the updated destination. Reload settings for the complete layout after a conflict. State removal requires a distinct same-board destination even if the source is empty. A live claim blocks removal.
@@ -413,10 +414,30 @@ Review reruns of eight synthetic Chromium scenarios passed, including a worker c
 
 ### Viewing board members
 
-Installation Admins can open **Board setup → Members** to inspect explicit human grants. The list shows stable principal IDs, roles, disabled accounts and allowed states. All states and no states are distinct. Automatic Admin access does not create a row. Agent registrations remain under AI Agents. The panel is read-only. Reload members to check for access changes.
+Installation Admins can open **Board setup → Members** to inspect explicit human grants. The list shows stable principal IDs, roles, disabled accounts and allowed states. All states and no states are distinct. Automatic Admin access does not create a row. Agent registrations remain under AI Agents. Reload members to check for access changes.
 
 `GET /api/v1/admin/boards/{id}/members` accepts a limit of 1–50 (default 50) and an optional URL-encoded cursor. Each entry includes the enabled flag and grant with its own administration revision and validator. No Google subject, email or credential is returned. Current human Admin authority is required on every page. Inaccessible boards return 404. Invalid cursors return 400. A change to the human grants or restore generation invalidates traversal with 409. The browser discards stale results before offering reload.
 
 `bash src/Build/verify.sh` passed including 18 frontend tests and isolated HTTP coverage for Reader and Contributor denial, agent exclusion, pagination and stale traversal. OpenAPI 3.1 validation passed. Synthetic Chromium checked the 320 px view, restricted and empty scopes, disabled status, pagination, stale clearing and Reader visibility. The cursor version relies on grants being inserted or revised in place. Before adding physical grant deletion, use a monotonically increasing membership version to prevent stale cursors becoming valid again.
 
 Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` for Members on Linux ARM64, including isolation and restart, with image `sha256:5a95b527f45558bb3b8bb92d263c99c43799da6c093f3930fea068968e297c57`. OpenAPI validation and the mobile Members, board setup, agent and color browser checks passed.
+
+### Changing a member’s role
+
+Under **Board setup → Members**, locate an existing grant by its stable principal ID. Choose **Make Contributor** or **Make Reader** and confirm the principal, board and role. A disabled account cannot be changed from this panel. Installation Admin status, invitations, agent access and state selection are separate from this action.
+
+The client submits the grant’s own revision and quoted validator to `POST /api/v1/grants`. It sends the existing state selection verbatim, preserving the distinction between all states, an empty selection and specific states. Missing scope or revision data disables the action. Worker-specific restrictions are omitted so the service preserves them.
+
+After a change or a stale revision, the list reloads from the first page. Review the refreshed grant before trying again. If the response is lost, close setup and use **Retry original save** to reuse the same operation. Reopen Members to review access.
+
+Role editing passed 20 frontend tests in `bash src/Build/verify.sh` and Apple container 1.2.0 verification via `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:eca4ea7c182c1ed5f19b2f4b41f6c990d1b1df2a0bedf22ee60ff97835f8eaf9`. A synthetic mobile browser tested cancellation, disabled accounts, both role changes, state scope, pre-send failure, stale revisions and lost-response retry. No live grants changed.
+
+### Reordering states in Board setup
+
+Under **Board setup → States**, drag an intermediate state by its left handle onto another intermediate state. Dragging down places it after that state. Dragging up places it before. Alternatively, tap the handle and choose **Move up** or **Move down**, or focus the handle and use the arrow keys. Ready and Done stay fixed. The color and remove actions are on the right. Color is personal and ordering is shared.
+
+`POST /api/v1/states/reorder` uses the current board administration revision, operation context, nonce and CSRF protections. It requires board-wide human Contributor access or a human installation Admin. The required boolean `before` selects placement relative to the anchor. Omitting it returns 400. Both state IDs must be distinct intermediate states on the same board. A change records `state.reordered`, advances board administration and returns the ordered columns. A no-op leaves the revision unchanged. A stale request returns 412. Reload setup and review the order before retrying.
+
+SQLite uses the existing intermediate-state row order in a single transaction. State IDs, card positions, grants, claims and per-state revisions stay intact. A future logical snapshot must serialize the ordered states, never physical SQLite row identifiers.
+
+`bash src/Build/verify.sh` passed with 20 frontend tests and SQLite and HTTP checks for permissions, fixed endpoints, stale writes, replay and preserved state revisions. OpenAPI 3.1 validation passed. Synthetic Chromium verified mouse drag, arrow keys, tap controls, draft preservation and 320 px layout. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:d4e020ee2459f609937f55fa851d03668b9c40ba1d0dd1a08ee470ebdef00a91`, including isolation and restart.

@@ -1,4 +1,5 @@
 const paths = {
+  grip:"M9 5h.8M15 5h.8M9 12h.8M15 12h.8M9 19h.8M15 19h.8",
   copy:"M9 9h12v12H9z M15 6V3H3v12h3",
   history:"M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2",
   warning:"M12 3 2 21h20Z M12 10v4m0 3v.2",

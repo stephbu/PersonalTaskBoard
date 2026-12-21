@@ -1,3 +1,4 @@
+import {StateHandle} from "./StateHandle";
 import {Members} from "./Members";
 import {ColorButton,type useColumnColors} from "./ColumnColors";
 import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
@@ -18,7 +19,7 @@ function NameField({label,original,value,onChange,disabled,action}:{
 }){
  const changed=value.trim()!==original&&value.trim().length>0;
  return <div className="name-field">
-   <label>{label}<input aria-label={label==="State name"?`State name for ${original}`:label}
+   <label>{label!=="State name"&&label}<input aria-label={label==="State name"?`State name for ${original}`:label}
      disabled={disabled} value={value} onChange={e=>onChange(e.target.value)} maxLength={200} required/></label>
    {changed&&<button type="submit" className="primary" title={action} aria-label={action} disabled={disabled}><Icon name="check"/></button>}
  </div>;
@@ -75,12 +76,13 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
      setStatus(error instanceof RequestError&&error.status===412?"Board changed. Reload setup to review the current name.":"Could not confirm the rename. Your draft is kept.",failureTone(error));
    }finally{setSaving(false);}
  }
- async function save(...[action,state]:["add"]|["rename"|"remove",State]){
+ async function save(...[action,state,anchorId,before]:["add"]|["rename"|"remove",State]|["reorder",State,string,boolean]){
    if(!settings||locked)return;
    if(action==="rename"&&(!names[state.id]?.trim()||names[state.id].trim()===state.name))return;
    const expectedAdministration=settings.board.administration;
    let body:object;
    if(action==="add")body={boardId,names:additions,expectedAdministration};
+   else if(action==="reorder")body={boardId,columnId:state.id,anchorId,before,expectedAdministration};
    else if(action==="rename")body={columnId:state.id,name:names[state.id],expectedAdministration:state.administration};
    else {
      const target=settings.columns.find(c=>c.id===destination);
@@ -92,17 +94,22 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
    try{
      const {data}=await mutate("/api/v1/states/"+action,body,
        action==="rename"?state.administrationIfMatch:settings.board.administrationIfMatch) as {data:Pick<Settings,"board"|"columns">};
-     const columns=settings.columns.filter(c=>action!=="remove"||c.id!==state?.id)
+     const columns=action==="reorder"?data.columns:settings.columns.filter(c=>action!=="remove"||c.id!==state?.id)
        .map(c=>data.columns.find(updated=>updated.id===c.id)??c);
      if(action==="add")columns.splice(columns.length-1,0,...data.columns);
      if(boardName===settings.board.name)setBoardName(data.board.name);
      else if(data.board.name!==settings.board.name)setNameConflict(true);
      onBoard(data.board);
      setSettings({...settings,board:data.board,columns});
-     if(action!=="remove")setNames(old=>({...old,...Object.fromEntries(data.columns.map(c=>[c.id,c.name]))}));
+     if(action==="rename"||action==="add")setNames(old=>({...old,...Object.fromEntries(data.columns.map(c=>[c.id,c.name]))}));
      if(action==="add")setInput("");
      setRemoving("");setDestination("");
      await onChanged();
+     if(action==="reorder"){
+       setStatus(`${state.name} moved to position ${columns.findIndex(c=>c.id===state.id)+1}.`);
+       requestAnimationFrame(()=>dialog.current?.querySelector<HTMLButtonElement>(`[data-movable="${CSS.escape(state.id)}"] .state-handle`)?.focus());
+       return;
+     }
      setStatus(action==="remove"?"State removed.":action==="rename"?"State renamed.":`Added ${data.columns.map(c=>c.name).join(", ")}.`);
    }catch(error){
      setStatus(error instanceof RequestError && error.status===412?"States or cards changed. Reload setup and review before retrying.":
@@ -157,38 +164,43 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
    </details>}
    {nameConflict&&<p role="alert">The board was renamed elsewhere. Copy your draft and reload setup to review the current name.</p>}
    </section>
-   <section aria-label="States" hidden={current!=="States"} className="editor setup">
+   <section aria-label="States" hidden={current!=="States"} className="editor setup state-list">
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}
-   <p>Choose a dot to set a column color on this device.</p>
-   {settings?.columns.map(state=><div className="state-row" key={state.id}>
-     <ColorButton stateName={state.name} value={colors.values.get(state.id)} disabled={locked}
-       onChange={name=>{
-         if(!colors.choose(state.id,name))setStatus("Color changed for this view only. Browser storage is unavailable.","warning");
-       }}/>
-     {state.kind==="Intermediate"&&settings.canOrganize?
-     <div>
+   {settings?.columns.map((state,index)=>{
+     const intermediate=state.kind==="Intermediate";
+     const movable=intermediate&&settings.canChangeList;
+     const neighbor=(i:number)=>settings.columns[i]?.kind==="Intermediate"?settings.columns[i].id:undefined;
+     return <div className="state-row" key={state.id} data-movable={movable?state.id:undefined}>
+       {movable&&<StateHandle name={state.name} disabled={locked} earlier={neighbor(index-1)} later={neighbor(index+1)}
+         move={(anchor,before)=>void save("reorder",state,anchor,before)}/>}
+       {intermediate&&settings.canOrganize?
        <form className="rename" onSubmit={e=>{e.preventDefault();void save("rename",state);}}>
          <NameField label="State name" action={`Rename state ${state.name}`} original={state.name} value={names[state.id]??state.name}
            onChange={value=>setNames({...names,[state.id]:value})} disabled={locked}/>
          {names[state.id]!==state.name&&names[state.id]?.includes(",")&&<p>Rename saves one name. To create separate columns, use New states below.</p>}
-         {settings.canChangeList&&<button type="button" aria-expanded={removing===state.id} disabled={locked} onClick={()=>{setRemoving(removing===state.id?"":state.id);setDestination("");}} title={`Remove ${state.name}`} aria-label={`Remove ${state.name}`}><Icon name="trash"/></button>}
-       </form>
-       {removing===state.id&&<form onSubmit={e=>{e.preventDefault();void save("remove",state);}}>
+       </form>:<strong>{state.name}</strong>}
+     <ColorButton stateName={state.name} value={colors.values.get(state.id)} disabled={locked}
+       onChange={name=>{
+         if(!colors.choose(state.id,name))setStatus("Color changed for this view only. Browser storage is unavailable.","warning");
+       }}/>
+         {movable&&<button type="button" aria-expanded={removing===state.id} disabled={locked} onClick={()=>{setRemoving(removing===state.id?"":state.id);setDestination("");}} title={`Remove ${state.name}`} aria-label={`Remove ${state.name}`}><Icon name="trash"/></button>}
+       {removing===state.id&&<form className="state-confirm" onSubmit={e=>{e.preventDefault();void save("remove",state);}}>
          <label>Move cards to<select required disabled={locked} value={destination} onChange={e=>setDestination(e.target.value)}>
            <option value="">Choose a state</option>{settings.columns.filter(c=>c.id!==state.id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
          </select></label>
          <button disabled={locked||!destination}>Confirm removal</button>
          <button type="button" disabled={locked} onClick={()=>setRemoving("")}>Cancel removal</button>
        </form>}
-     </div>:<p>{state.name} · {state.kind==="Intermediate"?"State":"Fixed state"}</p>}
-   </div>)}
+     </div>;
+   })}
    {settings?.canChangeList&&<form onSubmit={e=>{e.preventDefault();void save("add");}}>
-     <label>New states, separated by commas<input disabled={locked} value={input} placeholder="Design, Development, Testing" onChange={e=>setInput(e.target.value)} required/></label>
-     {input&&<p>{additions.some(n=>!n)?"Enter a name between each comma.":additions.join(" → ")}</p>}
-     <button disabled={locked||additions.some(n=>!n)}>Add states</button>
+     <input aria-label="New states, separated by commas" disabled={locked} value={input} placeholder="Add states (comma list)" onChange={e=>setInput(e.target.value)} required/>
+     <button aria-label="Add states" title="Add states" disabled={locked||additions.some(n=>!n)}><Icon name="plus"/></button>
+     {input&&additions.some(n=>!n)&&<p>Enter a name between each comma.</p>}
    </form>}
    </section>
-   {current==="Members"&&settings?.canViewMembers&&<Members boardId={boardId} columns={settings.columns}/>}
+   {current==="Members"&&settings?.canViewMembers&&<Members boardId={boardId} boardName={settings.board.name}
+     columns={settings.columns} locked={locked} saving={setSaving} notify={setStatus} mutate={mutate}/>}
    <section aria-label="AI Agents" hidden={current!=="AI Agents"} className="editor setup">
    {settings?.mcpServerUrl&&<div>
      <div className="name-field">

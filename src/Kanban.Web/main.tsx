@@ -392,6 +392,9 @@ function App(){
    await recoverySaved();
    return;
  }
+ if(original.path==="/api/v1/grants"){
+   setNotice("Role change confirmed. Reopen Members to review access.");return;
+ }
  if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }

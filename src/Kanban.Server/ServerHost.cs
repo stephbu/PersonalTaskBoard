@@ -225,6 +225,7 @@ public static class ServerHost {
         })).RequireAuthorization();
         app.MapBoardQueries(settings.Origin);
         app.MapPost("/api/v1/admin/claims/{claimId:guid}/recover", RecoverClaim).RequireAuthorization();
+        MapMutation<ReorderStateMutation>(app,"/api/v1/states/reorder");
         MapMutation<AddStatesMutation>(app,"/api/v1/states/add");
         MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
@@ -290,6 +291,7 @@ public static class ServerHost {
             RenameBoardMutation m=>(false,m.ExpectedAdministration),
             CreateStateMutation m=>(false,m.ExpectedAdministration),
             RenameStateMutation m=>(false,m.ExpectedAdministration),
+            ReorderStateMutation m=>(false,m.ExpectedAdministration),
             AddStatesMutation m=>(false,m.ExpectedAdministration),
             RemoveStateMutation m=>(false,m.ExpectedAdministration),
             _=>(false,null)

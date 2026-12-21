@@ -75,6 +75,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     BoardInfo CreateBoard(string name);
     BoardInfo RenameBoard(string id,string name);
     bool RemoveState(ColumnInfo source, ColumnInfo destination, string actor);
+    void OrderStates(string boardId,string[] intermediateIds);
     ColumnInfo CreateState(string boardId,string name);
     ColumnInfo RenameState(string columnId,string name);
     ColumnInfo[] CreateInitialColumns(string boardId);
@@ -138,6 +139,8 @@ public sealed record RenameStateMutation(string OperationContext,string Operatio
 public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers,CodexRegistration[]? CodexClients);
 public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration);
 
+public sealed record ReorderStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string AnchorId,
+    [property: System.Text.Json.Serialization.JsonRequired] bool Before, Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record AddStatesMutation(string OperationContext,string OperationNonce,string BoardId,string[] Names,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RemoveStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string DestinationId,
     Revision? ExpectedAdministration,Revision? ExpectedSourceOrder,Revision? ExpectedDestinationOrder):BoardMutation(OperationContext,OperationNonce);

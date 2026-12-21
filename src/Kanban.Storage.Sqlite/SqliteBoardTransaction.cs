@@ -221,6 +221,17 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
         Execute("UPDATE Boards SET Revision=Revision+1 WHERE Id=$id",("id",boardId));
         return ReadColumn(id)!;
     }
+    public void OrderStates(string boardId,string[] intermediateIds) {
+        // ListColumns uses rowid for intermediate order. Only the physical sort
+        // slots move. All references use the immutable text Id.
+        long slot=Convert.ToInt64(Scalar("SELECT MAX(rowid) FROM Columns"));
+        foreach(var id in intermediateIds){
+            if(Execute("UPDATE Columns SET rowid=$slot WHERE BoardId=$board AND Id=$id AND Kind='Intermediate'",
+                ("slot",checked(++slot)),("board",boardId),("id",id))!=1)
+                throw new InvalidOperationException("State disappeared during reorder");
+        }
+        Execute("UPDATE Boards SET Revision=Revision+1 WHERE Id=$id",("id",boardId));
+    }
     public ColumnInfo RenameState(string columnId,string name) {
         Execute("UPDATE Columns SET Name=$name,Revision=Revision+1 WHERE Id=$id",("name",name),("id",columnId));
         var state=ReadColumn(columnId)!;

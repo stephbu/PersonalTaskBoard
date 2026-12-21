@@ -177,7 +177,7 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
-[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [read-only Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins. Role editing in the UI and single-use invitations remain open.
+[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins and supports [confirmed role changes](phase-5-board-api.md#changing-a-members-role) that preserve state restrictions. Single-use invitations remain open.
 
 **Work**
 
@@ -252,16 +252,12 @@ Clean first setup and subsequent one-command Compose startup, host and WSL2; rea
 
 Verified public TLS renewal and restart behavior; durable Azure state; health/telemetry and backup status; real hosted M365 task processing. Record restrictions explicitly. Cloud credentials/domain/tenant details are prerequisites for this phase, not the local release.
 
-## Future feature — Compact state setup and column reordering
+## State setup and column ordering follow-ups
 
-- **Board setup → States** should show a compact ordered list with the color dot, state name and a dedicated grab handle. Show rename actions only while editing and keep removal separate from the drag target.
-- Replace the permanent add form with **+ Add state**. Expand an inline field at the insertion point, focus it, and support Enter or a checkmark to add and Escape to cancel. Keep comma-separated batch creation in input order. Preserve invalid drafts and show errors beside the field. Keep the new rows visible without closing setup.
-- Allow authorized users to reorder intermediate states with grab handles in the list and directly on board column headers. Show the insertion point while dragging. Leave Ready first and Done last. Dragging cards, scrolling horizontally and selecting text must not reorder columns.
-- Support mouse, touch and keyboard. Provide accessible move earlier/later actions without dragging, announce the new position, retain focus and allow cancellation. Keep touch targets at least 44 CSS pixels.
-- Persist a shared board order through a version-checked, audited command using stable state IDs and a neighboring anchor. Enforce board-wide state management permission. Reject stale changes and restore the current order without losing drafts. A reorder must preserve card priority, state IDs, colors, grants and claims.
-- Verify persistence across refresh and restart, concurrent edits, permission denial, fixed endpoints and narrow-screen scrolling. Confirm that adding and reordering states leave card drag and drop intact.
+[Compact state setup and shared ordering](phase-5-board-api.md#reordering-states-in-board-setup) are implemented in Phase 5. The remaining backlog is outside the Phase 5 exit criteria.
 
-This is a backlog item outside the Phase 5 exit criteria.
+- Add direct grab handles on board column headers. Preserve card dragging, horizontal scrolling, fixed endpoints and non-drag alternatives.
+- Consider expanding **+ Add state** at the insertion point with Enter, Escape, batch input, validation and focus retention. The current compact input appends states before Done.
 
 ## Future feature — Search history
 

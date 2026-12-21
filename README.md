@@ -37,13 +37,13 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Move between states** by dragging an unclaimed card into another column, including an empty one. The highlighted column shows **Move to bottom**. Clear the filter first.
 - **Reorder cards** by dragging onto the upper or lower half of another card in the same column. The highlighted edge marks the insertion point.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
-- **Customize the workflow** under **Board setup → States**. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
+- **Customize the workflow** under **Board setup → States**. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it. Drag the left handle to reorder intermediate states, or tap it for move buttons.
 - **Color a column** under **Board setup → States**. Select the dot beside any state, including Ready or Done. Choose one of 25 accents or **No color**. This preference stays in your browser for this account and board.
 - **Set auto-refresh** in **Board setup → General**. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
 - **Restore deleted cards** from the trash icon on the board toolbar if you have permission.
 - **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
-- **Review human access** under **Board setup → Members** as an installation administrator. Check each explicit grant’s role and allowed states.
+- **Manage human access** under **Board setup → Members** as an installation administrator. Review allowed states and switch existing members between Reader and Contributor without changing their state selection.
 - **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
 
 ## HTTP API examples
@@ -132,7 +132,7 @@ Use a Git client with SHA-256 repository support. The build requires Python 3.12
 
 1. From the repository root, run `bash src/Build/build.sh`. This resolves the supported .NET LTS stack, installs a local SDK and runs verification.
 2. Follow [Google sign-in and local HTTPS setup](docs/google-local-setup.md). Register the web client with the exact callback `https://localhost:7443/signin-google`. Set the administrator principal in private configuration. Keep credentials, keys and local settings out of Git.
-3. Start Apple Containers and run `python3 src/Build/demo.py up`. Open [the local board](https://localhost:7443/) and complete owner setup. See the [demo guide](docs/local-demo.md) for first sign-in, restart and volume management.
+3. Start Apple Containers and run `python3 src/Build/demo.py up`. The backend builds in a disposable .NET SDK container with [local dependency caches](docs/build-and-verification.md). Open [the local board](https://localhost:7443/) and complete owner setup. See the [demo guide](docs/local-demo.md) for first sign-in, restart and volume management.
 
 For subsequent checks with the recorded stack, run `bash src/Build/verify.sh`. After building the frontend, run `python3 src/Build/test-apple-containers.py` for Linux ARM64 verification.
 

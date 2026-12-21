@@ -1811,6 +1811,79 @@
           }
         }
       }
+    },
+    "/api/v1/states/reorder": {
+      "post": {
+        "operationId": "reorderState",
+        "summary": "Move an intermediate state before or after another intermediate state on this board. Requires a board-wide human Contributor or Admin.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderState"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UnavailableResource"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/ExpiredOperation"
+          },
+          "412": {
+            "$ref": "#/components/responses/StaleRevision"
+          },
+          "428": {
+            "$ref": "#/components/responses/MissingRevision"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Send the board administrationIfMatch verbatim. If supplied it must match expectedAdministration. Weak, wildcard and multiple values are rejected."
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3303,6 +3376,46 @@
           "entries",
           "nextCursor",
           "outcome"
+        ]
+      },
+      "ReorderState": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "boardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedAdministration": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "columnId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "anchorId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "boardId",
+          "expectedAdministration",
+          "columnId",
+          "anchorId",
+          "before"
         ]
       }
     },

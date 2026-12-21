@@ -86,8 +86,19 @@ internal static class PhaseThreeProof {
         Check(source.Name=="Verify" && destination.Name=="Ship" && added.Board!.Id==board.Id,
             "HTTP batch returns the board and new states in input order");
         Check((await owner.Mutate(add,Add)).Outcome==Outcome.StalePrecondition,"HTTP batch rejects stale board administration");
+        const string reorder="/api/v1/states/reorder";
+        ReorderStateMutation MoveBefore(string e,string n)=>new(e,n,board.Id,destination.Id,source.Id,true,added.Board!.Administration);
+        Check((await stranger.Mutate(reorder,MoveBefore)).Outcome==Outcome.PermissionDenied,"private board denies state reorder");
+        var orderContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var missingDirection=new {operationContext=orderContext.GetProperty("operationContext"),operationNonce=Guid.NewGuid().ToString("N"),
+            boardId=board.Id,columnId=source.Id,anchorId=destination.Id,expectedAdministration=added.Board!.Administration};
+        Check((await owner.Post(reorder,missingDirection,ifMatch:RevisionCodec.StrongTag(added.Board.Administration))).StatusCode==HttpStatusCode.BadRequest,
+            "HTTP state reorder requires an explicit direction");
+        var ordered=Data(await owner.Mutate(reorder,MoveBefore));
+        Check(ordered.Columns![^3].Id==destination.Id && ordered.Columns[^2].Id==source.Id &&
+            (await owner.Mutate(reorder,MoveBefore)).Outcome==Outcome.StalePrecondition,"HTTP state reorder respects anchor and rejects stale edits");
         RemoveStateMutation Remove(string e,string n)=>new(e,n,board.Id,source.Id,destination.Id,
-            added.Board!.Administration,source.Order,destination.Order);
+            ordered.Board!.Administration,source.Order,destination.Order);
         Check((await stranger.Mutate(remove,Remove)).Outcome==Outcome.PermissionDenied,"private board denies state removal");
         Check((await owner.Mutate(remove,(e,n)=>Remove(e,n) with {ExpectedDestinationOrder=null})).Outcome==Outcome.MissingPrecondition &&
             (await owner.Mutate(remove,(e,n)=>Remove(e,n) with {ExpectedSourceOrder=destination.Order})).Outcome==Outcome.StalePrecondition,
@@ -357,7 +368,7 @@ internal static class PhaseThreeProof {
             var content=mutation switch {
                 DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent,
                 AddStatesMutation m=>m.ExpectedAdministration, RemoveStateMutation m=>m.ExpectedAdministration,
-                RenameStateMutation m=>m.ExpectedAdministration, _=>null
+                RenameStateMutation m=>m.ExpectedAdministration, ReorderStateMutation m=>m.ExpectedAdministration, _=>null
             };
             var response=await Post(path,mutation,ifMatch:content is null?null:RevisionCodec.StrongTag(content));
             var wire=await response.Content.ReadFromJsonAsync<JsonElement>();
