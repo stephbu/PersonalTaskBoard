@@ -1,3 +1,4 @@
+import {ColorButton,type useColumnColors} from "./ColumnColors";
 import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
 import {QRCodeSVG} from "qrcode.react";
 import {AgentSetup,copyField,type Registration,type PendingRegistration} from "./AgentSetup";
@@ -9,7 +10,7 @@ import {request,RequestError} from "./api";
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
 type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Props={colors:ReturnType<typeof useColumnColors>;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -22,7 +23,7 @@ function NameField({label,original,value,onChange,disabled,action}:{
  </div>;
 }
 
-export function BoardSetup({intervalSeconds,onIntervalChange,pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegistration,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
  const [section,select]=useState(pendingRegistration?"AI Agents":"General");
  const boardUrl=useRef<HTMLInputElement>(null);
  const serverUrl=useRef<HTMLInputElement>(null);
@@ -157,8 +158,14 @@ export function BoardSetup({intervalSeconds,onIntervalChange,pendingRegistration
    </section>
    <section aria-label="States" hidden={current!=="States"} className="editor setup">
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}
-   {settings?.columns.map(state=>state.kind==="Intermediate"&&settings.canOrganize?
-     <div key={state.id}>
+   <p>Choose a dot to set a column color on this device.</p>
+   {settings?.columns.map(state=><div className="state-row" key={state.id}>
+     <ColorButton stateName={state.name} value={colors.values.get(state.id)} disabled={locked}
+       onChange={name=>{
+         if(!colors.choose(state.id,name))setStatus("Color changed for this view only. Browser storage is unavailable.","warning");
+       }}/>
+     {state.kind==="Intermediate"&&settings.canOrganize?
+     <div>
        <form className="rename" onSubmit={e=>{e.preventDefault();void save("rename",state);}}>
          <NameField label="State name" action={`Rename state ${state.name}`} original={state.name} value={names[state.id]??state.name}
            onChange={value=>setNames({...names,[state.id]:value})} disabled={locked}/>
@@ -172,7 +179,8 @@ export function BoardSetup({intervalSeconds,onIntervalChange,pendingRegistration
          <button disabled={locked||!destination}>Confirm removal</button>
          <button type="button" disabled={locked} onClick={()=>setRemoving("")}>Cancel removal</button>
        </form>}
-     </div>:<p key={state.id}>{state.name} · {state.kind==="Intermediate"?"State":"Fixed state"}</p>)}
+     </div>:<p>{state.name} · {state.kind==="Intermediate"?"State":"Fixed state"}</p>}
+   </div>)}
    {settings?.canChangeList&&<form onSubmit={e=>{e.preventDefault();void save("add");}}>
      <label>New states, separated by commas<input disabled={locked} value={input} placeholder="Design, Development, Testing" onChange={e=>setInput(e.target.value)} required/></label>
      {input&&<p>{additions.some(n=>!n)?"Enter a name between each comma.":additions.join(" → ")}</p>}

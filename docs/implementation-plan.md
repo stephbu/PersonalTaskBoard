@@ -167,6 +167,8 @@ Protocol tests cover code binding/expiry/single use, PKCE mismatch/downgrade, un
 
 ## Phase 5 — Complete board API and touch UI
 
+Board setup groups preferences, workflow states and agent controls. Deleted cards open from the toolbar. [Column accents](phase-5-board-api.md#column-accents) are personal display preferences scoped to the browser, account and board.
+
 Human Admins can [soft-delete and restore cards](phase-5-board-api.md#soft-delete-and-restore-api-r28) through the UI and HTTP API. The human Admin [override](phase-5-board-api.md#human-admin-override-of-a-claimed-card) and [claim recovery](phase-5-board-api.md#release-a-claim-without-editing-the-card) actions are implemented. [Worker results](phase-5-board-api.md#worker-results-in-card-history-r33) are available in card history through the UI, HTTP and MCP.
 
 [Cross-column drag](phase-5-board-api.md#moving-between-states-by-drag) uses the same movement command as Card details. Same-column drops use stable priority anchors. [Conditional writes](phase-5-board-api.md#board-setup-conditional-writes) cover board and state administration and [edits, moves, tags and ranking](phase-5-board-api.md#conditional-card-changes). Existing v1 clients retain the JSON revision contract.

@@ -369,3 +369,11 @@ On retry, a confirmed tag or priority write updates the open editor’s metadata
 ### Setup navigation verification
 
 `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` passed with the recorded stack and Apple container 1.2.0. Linux ARM64 image `sha256:7140c307ee101ddeb76aa2b08c9d79e9da3510d4fe99e756f6c1c717e0a025fc` passed isolation and restart checks. Synthetic Chromium tests covered switching sections with a draft, board and state revisions, 360 px layout, Escape and focus return, agent configuration, member restrictions, stale pages and restore retries. No live registration or demo data changes were involved.
+
+### Column accents
+
+In **Board setup → States**, select the dot beside a state. The [palette preview](column-accents.html) shows the 25 choices. A selection immediately adds a 10 px dot beside the column heading. **No color** restores the default. Escape dismisses the picker and keeps setup open. The state name, card surfaces and notification colors stay unchanged.
+
+Readers can personalize their own view. The browser stores palette names by account, board and stable state ID. Renaming a state preserves its accent. A new state with the same name gets its own ID and starts without an accent. Clearing site storage resets the preference. If saving fails, a warning explains that the choice is temporary. No color data enters board revisions, history, snapshots, HTTP requests or MCP responses.
+
+`bash src/Build/verify.sh` passed with 17 frontend tests including palette contrast and preference validation. Synthetic Chromium checks at 320 px and desktop width covered 44 px targets, fixed and intermediate states, clearing, reload, keyboard dismissal and absence of board writes. Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` with Linux ARM64 image `sha256:4eeb0220b2c9b6ce11af754af73e2c61a6e1adce25bf65b797a68964f9f51c26` including isolation and restart.

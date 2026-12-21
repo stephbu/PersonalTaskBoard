@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Column accents · PersonalTaskBoard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:5vh auto;padding:0 20px;max-width:1080px;background:#f6f9f7;color:#20392f;font:15px/1.5 system-ui}
+h1{font-size:26px;letter-spacing:-.7px;margin-bottom:4px}
+p{margin:0 0 18px;color:#52675d}
+main{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:10px;overflow:auto;padding:5px 4px 14px}
+article{background:#e9efeb;border-radius:10px;border:1px solid #dae4dd;padding-bottom:20px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;border-radius:8px;min-height:44px}
+button:focus-visible{outline:3px solid #155e48;outline-offset:1px}
+article button{display:flex;align-items:center;gap:8px;width:100%;height:56px;padding:12px;font-weight:650;border-bottom:1px solid #d6e1da;border-radius:9px 9px 0 0}
+article button[aria-pressed=true]{box-shadow:inset 0 -2px #35564a}
+i{width:10px;height:10px;border-radius:50%;background:var(--ink);flex:none}
+small{background:#d6e3da;padding:1px 7px;border-radius:15px}
+section{background:white;border:1px solid #d6e1da;margin:7px;border-radius:7px;padding:12px;font-size:14px}
+aside{background:white;border:1px solid #d6e1da;border-radius:14px;display:flex;flex-wrap:wrap;align-items:center;gap:24px;padding:22px;max-width:640px;margin:18px auto}
+#grid{display:grid;grid-template-columns:repeat(5,44px);gap:2px}
+#grid button{display:grid;place-content:center}
+#grid button:hover{background:#edf4ef}
+#grid b{background:var(--ink);border-radius:50%;width:30px;height:30px;color:white;display:grid;place-items:center}
+#grid [aria-pressed=true] b:after{content:'✓';font-weight:800}
+footer{flex:1;min-width:200px}
+output{display:block;font-weight:650;margin:8px 0}
+footer button{border:1px solid #bccfc5;padding:0 12px;margin-right:4px}
+@media(max-width:540px){body{padding:0 8px}aside{padding:10px;gap:10px}main{grid-template-columns:repeat(2,minmax(0,1fr))}article button{padding:6px;gap:5px}article{padding-bottom:0}section{padding:5px;font-size:12px}}
+</style>
+<h1>Column accents</h1>
+<p>Choose a column, then try a color. This preview won’t change your board.</p>
+<main></main>
+<aside><div id="grid" role="group" aria-label="Accent colors"></div>
+<footer><strong id="state"></strong><output aria-live="polite"></output>
+<p>Keep the color in the header. Leave cards, counts and backgrounds neutral so warnings still stand out.</p>
+<button id="clear">No color</button><button id="reset">Reset</button></footer></aside>
+<script>
+const palette=[
+ ['Graphite','46545B'],['Slate','607280'],['Pewter','697472'],['Stone','776D65'],['Umber','715547'],
+ ['Navy','355377'],['Denim','496FA0'],['Lake','357892'],['Petrol','286A77'],['Teal','21796F'],
+ ['Pine','295C48'],['Jade','357857'],['Sage','58795D'],['Moss','677747'],['Olive','72713B'],
+ ['Indigo','535E99'],['Iris','7065A0'],['Heather','82659A'],['Plum','81547B'],['Mulberry','824C66'],
+ ['Rosewood','905465'],['Clay','9B5950'],['Copper','985D39'],['Ochre','88662C'],['Bronze','776137']
+];
+const lanes=[
+ ['Ready','Sketch the trail map','Check bus connections'],
+ ['Writing','Draft the lake loop guide','Describe the old bridge'],
+ ['Review','Verify walking times'],
+ ['Done','Choose a cover photo']
+];
+const defaults=[1,6,16,11];
+let chosen=defaults.slice(),active=1;
+const get=s=>document.querySelector(s);
+const headers=lanes.map(([name,...cards],index)=>{
+ const lane=document.createElement('article');
+ lane.innerHTML='<button><i></i>'+name+'<small>'+cards.length+'</small></button>';
+ for(const text of cards){
+   const card=document.createElement('section');
+   card.textContent=text;
+   lane.append(card);
+ }
+ get('main').append(lane);
+ const button=lane.querySelector('button');
+ button.onclick=()=>{active=index;render()};
+ return button;
+});
+const swatches=palette.map(([name,hex],index)=>{
+ const button=document.createElement('button');
+ button.title=name+' #'+hex;
+ button.setAttribute('aria-label',name);
+ button.style.setProperty('--ink','#'+hex);
+ button.innerHTML='<b aria-hidden="true"></b>';
+ button.onclick=()=>{chosen[active]=index;render()};
+ get('#grid').append(button);
+ return button;
+});
+function render(){
+ headers.forEach((button,index)=>{
+   const color=palette[chosen[index]];
+   button.querySelector('i').hidden=!color;
+   button.style.setProperty('--ink',color?'#'+color[1]:'transparent');
+   button.setAttribute('aria-pressed',String(index===active));
+ });
+ swatches.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===chosen[active])));
+ get('#state').textContent=lanes[active][0];
+ const color=palette[chosen[active]];
+ get('output').textContent=color?color.join('  #'):'No color';
+}
+get('#clear').onclick=()=>{chosen[active]=-1;render()};
+get('#reset').onclick=()=>{chosen=defaults.slice();render()};
+render();
+</script></html>

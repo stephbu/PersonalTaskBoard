@@ -38,6 +38,7 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Reorder cards** by dragging onto the upper or lower half of another card in the same column. The highlighted edge marks the insertion point.
 - **Filter in place** with plain text or prefixes such as `tag:maps`, `state:"Field check"` and `assignedto:"Quality-1"`. Combine filters to narrow the board. Clear the field with **×**.
 - **Customize the workflow** under **Board setup → States**. Add intermediate states in one batch, for example `Writing, Field check, Review`. Edit a name and select the checkmark to save it.
+- **Color a column** under **Board setup → States**. Select the dot beside any state, including Ready or Done. Choose one of 25 accents or **No color**. This preference stays in your browser for this account and board.
 - **Set auto-refresh** in **Board setup → General**. Choose 5, 10, 30 or 60 seconds on this device. Refresh pauses while the tab is hidden or offline.
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
 - **Restore deleted cards** from the trash icon on the board toolbar if you have permission.

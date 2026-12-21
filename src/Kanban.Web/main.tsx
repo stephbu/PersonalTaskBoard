@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {Accent,useColumnColors} from "./ColumnColors";
 import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import "./style.css";
@@ -26,6 +27,7 @@ function linkedBoard(){
 function App(){
  const principalId=useRef("");
  const [authenticated,setAuthenticated]=useState<boolean|null>(null),[boards,setBoards]=useState<Board[]>([]),[boardId,setBoardId]=useState("");
+ const colors=useColumnColors(principalId.current,boardId);
  const [canManageDeleted,setCanManageDeleted]=useState(false);
  const [deletedVersion,refreshDeleted]=useState(0);
  const [restoreNotice,notifyRestore]=useNotice();
@@ -591,7 +593,7 @@ function App(){
    {lifecyclePending&&retryControls}
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
  </DeletedCards>}
- {setupOpen&&boardId&&<BoardSetup intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>
@@ -600,7 +602,7 @@ function App(){
  <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
  <div className="workspace"><div ref={lanes} className="board" aria-label="Board columns">{columns.map(column=>{
  const cards=filter.active?(filter.groups.get(column.id)??[]):pages[column.id]?.cards??[];
- return <section {...columnProps(column.id)} className="column" key={column.id} aria-label={column.name}><h2><strong>{column.name}</strong><span>{cards.length}</span>
+ return <section {...columnProps(column.id)} className="column" key={column.id} aria-label={column.name}><h2>{colors.values.has(column.id)&&<Accent name={colors.values.get(column.id)}/>}<strong>{column.name}</strong><span>{cards.length}</span>
  {canEditCards&&column.id===createLane?.id&&<button ref={plus} aria-haspopup="dialog" className="add-card" aria-controls={creating?"new-card":undefined} title="New card" aria-label={creating?"New card draft":"New card"} aria-expanded={creating} disabled={busy} onClick={()=>{
    if(creating){createField.current?.focus();return;}
    setCreateColumn(column.id);setCreating(true);
