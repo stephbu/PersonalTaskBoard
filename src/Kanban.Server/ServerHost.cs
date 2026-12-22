@@ -74,12 +74,18 @@ public static class ServerHost {
                 o.Cookie.SameSite=SameSiteMode.Lax;o.Cookie.Path="/";o.ExpireTimeSpan=TimeSpan.FromHours(8);o.SlidingExpiration=false;
                 o.Events.OnRedirectToLogin=c=>{c.Response.StatusCode=401;return Task.CompletedTask;};
                 o.Events.OnRedirectToAccessDenied=c=>{c.Response.StatusCode=403;return Task.CompletedTask;};
+                o.Events.OnSigningIn=async c=> {
+                    if(settings.Owner is null||GoogleIdentity.Actor(c.Principal!) is not {} actor)return;
+                    var store=c.HttpContext.RequestServices.GetRequiredService<IBoardStore>();
+                    var revision=await store.TransactAsync(tx=>tx.ReadHuman(actor.PrincipalId)?.Administration.Counter??1,c.HttpContext.RequestAborted);
+                    ((ClaimsIdentity)c.Principal!.Identity!).AddClaim(new(GoogleIdentity.RevisionClaim,revision.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                };
                 o.Events.OnValidatePrincipal=async c=> {
                     var actor=GoogleIdentity.Actor(c.Principal!);
                     if(actor is null) {c.RejectPrincipal();return;}
                     if(settings.Owner is not null) {
                         var store=c.HttpContext.RequestServices.GetRequiredService<IBoardStore>();
-                        var enabled=await store.TransactAsync(tx=>tx.RegisterHuman(actor.PrincipalId,GoogleIdentity.Issuer,c.Principal!.FindFirst(GoogleIdentity.SubjectClaim)!.Value),c.HttpContext.RequestAborted);
+                        var enabled=await store.TransactAsync(tx=>tx.RegisterHuman(actor.PrincipalId,GoogleIdentity.Issuer,c.Principal!.FindFirst(GoogleIdentity.SubjectClaim)!.Value)&&tx.IsActorActive(actor),c.HttpContext.RequestAborted);
                         if(!enabled) c.RejectPrincipal();
                     }
                 };
@@ -237,6 +243,8 @@ public static class ServerHost {
         MapMutation<DeleteCardMutation>(app,"/api/v1/admin/cards/delete");
         MapMutation<RestoreCardMutation>(app,"/api/v1/admin/cards/restore");
         MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
+        MapMutation<SetHumanStatusMutation>(app,"/api/v1/admin/accounts/status");
+        MapMutation<RemoveMemberMutation>(app,"/api/v1/admin/members/remove");
         MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");
         if(settings.Owner is not null) {
             app.MapOAuthFoundation();app.MapOAuthConsent();app.MapAgentSetup();
@@ -289,6 +297,8 @@ public static class ServerHost {
             EditCardMutation m=>(false,m.ExpectedContent),
             TagCardMutation m=>(false,m.ExpectedMetadata),
             RankCardMutation m=>(false,m.ExpectedMetadata),
+            SetHumanStatusMutation m=>(false,m.ExpectedAdministration),
+            RemoveMemberMutation m=>(false,m.ExpectedAdministration),
             GrantBoardMutation m=>(false,m.ExpectedAdministration),
             RenameBoardMutation m=>(false,m.ExpectedAdministration),
             CreateStateMutation m=>(false,m.ExpectedAdministration),

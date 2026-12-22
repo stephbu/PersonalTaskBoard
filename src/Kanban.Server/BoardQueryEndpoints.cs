@@ -22,6 +22,12 @@ internal static class BoardQueryEndpoints {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
         }).RequireAuthorization();
+        app.MapGet("/api/v1/admin/accounts",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
+            c.Response.Headers.CacheControl="no-store";
+            var page=await boards.ListAccountsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
+            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(
+                new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
+        }).RequireAuthorization();
         app.MapGet("/api/v1/admin/boards/{id}/members",async(string id,int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
             c.Response.Headers.CacheControl="no-store";
             var page=await boards.ListMembersAsync(GoogleIdentity.Actor(c.User)!,id,limit??50,cursor,c.RequestAborted);

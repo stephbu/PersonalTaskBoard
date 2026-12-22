@@ -15,6 +15,8 @@ test('People separates authorized users, new invitations and pending responses',
  const expiresAt='2030-04-30T12:00:00Z';
  const administration={counter:1};
  const writes=[];
+ let enabled=true;
+ let removed=false,scope=null;
  let pending=[],admin=true,signedIn=true;
  await page.route('**/*',async route=>{
    const req=route.request();
@@ -37,8 +39,20 @@ test('People separates authorized users, new invitations and pending responses',
      case 'GET /api/v1/boards/'+board.id+'/states':json={board,columns,canViewMembers:admin};break;
      case 'GET /api/v1/columns/ready/cards':
      case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
-     case 'GET '+base+'/members':json={entries:[{enabled:true,grant:{principalId:'google:alex',boardId:board.id,
-       role:1,administration,administrationIfMatch:'"v1"',columns:null}}]};break;
+     case 'GET '+base+'/members':json={entries:removed?[]:[{enabled:true,grant:{principalId:'google:alex',boardId:board.id,
+       role:1,administration,administrationIfMatch:'"v1"',columns:scope}}]};break;
+     case 'GET /api/v1/admin/accounts':
+       json={entries:[{principalId:'owner',administrator:true,enabled:true,administration},
+         {principalId:'google:alex',administrator:false,enabled,administration}]};break;
+     case 'POST /api/v1/admin/accounts/status':
+       enabled=req.postDataJSON().enabled;json={data:{}};break;
+     case 'POST /api/v1/admin/members/remove':
+       assert.equal(req.headers()['if-match'],'"v1"');
+       removed=true;json={data:{}};break;
+     case 'POST /api/v1/grants':
+       assert.equal(req.headers()['if-match'],'"v1"');
+       scope=req.postDataJSON().columns;
+       json={data:{}};break;
      case 'GET '+base+'/invitations':json={entries:pending};break;
      case 'POST /api/v1/operation-contexts':json={operationContext:'fixture'};break;
      case 'POST /api/v1/admin/invitations':
@@ -59,6 +73,39 @@ test('People separates authorized users, new invitations and pending responses',
  await page.getByText('google:alex').waitFor();
  assert.equal(await button('Authorized Users').getAttribute('aria-pressed'),'true');
  await fits();
+ await page.getByText('Edit state access').tap();
+ assert(await button('Save state access').isDisabled());
+ await page.getByLabel('All current and future states').tap();
+ await page.getByRole('checkbox',{name:'Done'}).tap();
+ await fits();
+ page.once('dialog',d=>d.accept());
+ await button('Save state access').tap();
+ await page.locator('.members article p').getByText('Ready',{exact:true}).waitFor();
+ const grant=writes.shift();
+ assert.deepEqual(grant.columns,['ready']);
+ assert.equal(grant.role,1);
+ assert.deepEqual(grant.expectedAdministration,administration);
+ page.once('dialog',d=>d.dismiss());
+ await button('Remove member').tap();
+ assert.equal(writes.length,0);
+ page.once('dialog',d=>d.accept());
+ await button('Remove member').tap();
+ await page.getByText('No explicit human grants.').waitFor();
+ const removal=writes.shift();
+ assert.equal(removal.principalId,'google:alex');
+ assert.deepEqual(removal.expectedAdministration,administration);
+ await button('All Accounts').tap();
+ await button('Disable account').waitFor();
+ await fits();
+ for(const value of [false,true]){
+   page.once('dialog',d=>{assert.match(d.message(),/across this installation/);return d.accept();});
+   await button(value?'Enable account':'Disable account').tap();
+   await button(value?'Disable account':'Enable account').waitFor();
+   const status=writes.shift();
+   assert.equal(status.principalId,'google:alex');
+   assert.equal(status.enabled,value);
+   assert.deepEqual(status.expectedAdministration,administration);
+ }
  await button('Invites').tap();
  await page.getByLabel('Google account email').fill(recipient);
  await button('Create invitation link').tap();

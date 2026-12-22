@@ -396,8 +396,11 @@ function App(){
  if(original.path.startsWith("/api/v1/admin/invitations")){
    setNotice("Invitation change confirmed. Open People → Pending Responses to review it.");return;
  }
- if(original.path==="/api/v1/grants"){
-   setNotice("Role change confirmed. Reopen People to review access.");return;
+ if(original.path==="/api/v1/admin/accounts/status"){
+   setNotice("Account change confirmed. Reopen All Accounts to review status.");return;
+ }
+ if(original.path==="/api/v1/grants"||original.path==="/api/v1/admin/members/remove"){
+   setNotice("Membership change confirmed. Reopen People to review access.");return;
  }
  if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;

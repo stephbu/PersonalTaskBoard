@@ -9,6 +9,7 @@ namespace Kanban.Server;
 
 public static class GoogleIdentity {
     public const string Issuer="https://accounts.google.com";
+    internal const string RevisionClaim="kanban:human-revision";
     internal const string SourceClaim="kanban:source", IssuerClaim="kanban:issuer", SubjectClaim="kanban:subject", SessionClaim="kanban:session";
     internal const string AuthoritativeEmailClaim="kanban:google-email-authoritative";
     public static bool ValidSubject(string? subject)=>subject is {Length:>0 and <=255} && !subject.Any(char.IsControl);
@@ -35,7 +36,9 @@ public static class GoogleIdentity {
             principal.FindFirst(SessionClaim)?.Value is not {Length:64} sid) return null;
         var subject=principal.FindFirst(SubjectClaim)!.Value;
         var id=PrincipalId(Issuer,subject);
-        return principal.FindFirst(ClaimTypes.NameIdentifier)?.Value==id ? new(id,sid) : null;
+        // Cookies issued before account status management belong to the initial revision.
+        if(!long.TryParse(principal.FindFirst(RevisionClaim)?.Value??"1",out var revision)||revision<1)return null;
+        return principal.FindFirst(ClaimTypes.NameIdentifier)?.Value==id ? new(id,sid,revision) : null;
     }
     public static bool SafeReturnUrl(string? value) {
         if(value is null) return true;
@@ -48,7 +51,7 @@ public static class GoogleIdentity {
 }
 
 // Created only from the server-protected Google cookie. Never a request DTO or auth flag.
-internal sealed record HumanActor(string PrincipalId,string HumanSessionId):IAuthenticatedActor {
+internal sealed record HumanActor(string PrincipalId,string HumanSessionId,long? HumanRevision):IAuthenticatedActor {
     public bool IsDirectHuman=>true;
     public WorkerBinding? Worker=>null;
 }

@@ -171,13 +171,28 @@ internal static class PhaseFourProof {
         var priorApproval=await delegation.ApproveAsync(f.Owner,prior.Continuation!,[new(board.Id,BoardRole.Contributor)],true,priorView.Review!);
         var priorExchange=await delegation.ExchangeAsync("refresh-probe",null,priorApproval.Code!,request.RedirectUri,request.Resource,verifier);
         Check(priorExchange.Issued is {RefreshToken:null},"enabling refresh after review cannot upgrade an earlier short-lived consent");
-        async Task<IssuedAccessToken> Connection() {
-            var start=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
-            var approved=await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
+        async Task<IssuedAccessToken> Connection(IAuthenticatedActor? person=null) {
+            person??=f.Owner;
+            var start=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(person,start.Continuation!);
+            var approved=await delegation.ApproveAsync(person,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
             return (await delegation.ExchangeAsync("refresh-probe",null,approved.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
         }
         Task<CodeExchange> Rotate(string token,string? scope=null)=>refresh.RotateAsync("refresh-probe",null,token,request.Resource,scope);
         Task<RefreshFamily> Family(string token)=>f.Store.Transactions.TransactAsync(tx=>tx.ReadRefreshFamily(tx.ReadRefresh(OAuthRules.Hash(token))!.FamilyId)!);
+        f.Identity("person");
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,"person",board.Id,BoardRole.Contributor,null));
+        var humanToken=await Connection(new PhaseOneProof.Actor("person",true,"separate-session"));
+        var ownerToken=await Connection();
+        foreach(var enabled in new[]{false,true}) {
+            var human=await f.Store.Transactions.TransactAsync(tx=>tx.ReadHuman("person")!);
+            Check((await f.Command((e,n)=>new SetHumanStatusMutation(e,n,"person",enabled,human.Administration))).Outcome==Outcome.Success,
+                "human status update succeeds");
+        }
+        var revokedFamily=await Family(humanToken.RefreshToken!);
+        Check(revokedFamily.Revoked && (await Rotate(humanToken.RefreshToken!)).Error=="invalid_grant" &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.ReadAccessToken(OAuthRules.Hash(humanToken.AccessToken))!.Revoked &&
+                tx.ReadDelegation(revokedFamily.GrantId)!.Revoked) && !(await Family(ownerToken.RefreshToken!)).Revoked,
+            "human disable permanently revokes only that person's delegation, access token and refresh family");
         var codeStart=await delegation.BeginAsync(request);var codeView=await delegation.InspectAsync(f.Owner,codeStart.Continuation!);
         var codeApproval=await delegation.ApproveAsync(f.Owner,codeStart.Continuation!,[new(board.Id,BoardRole.Contributor)],true,codeView.Review!);
         var codeTokens=(await delegation.ExchangeAsync("refresh-probe",null,codeApproval.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;

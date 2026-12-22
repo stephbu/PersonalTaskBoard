@@ -1,3 +1,4 @@
+import {Accounts} from "./Accounts";
 import {roleName} from "./memberRole";
 import {useEffect,useRef,useState,type ComponentProps} from "react";
 import {Members} from "./Members";
@@ -9,7 +10,7 @@ import {failureTone} from "./Notice";
 type Props=ComponentProps<typeof Members>;
 type Pending={email:string;role:1|2;expiresAt:string;administration:unknown};
 type Link={url:string;expiresAt:string};
-const views=["Authorized Users","Invites","Pending Responses"] as const;
+const views=["Authorized Users","Invites","Pending Responses","All Accounts"] as const;
 
 export function People(props:Props){
  const {boardId,boardName,locked,saving,notify,mutate}=props;
@@ -54,6 +55,7 @@ export function People(props:Props){
      {views.map(label=><button key={label} disabled={locked} aria-pressed={view===label}
        onClick={()=>{setLink(null);select(label);}}>{label}</button>)}
    </div>
+   {view==="All Accounts"&&<Accounts {...props}/>}
    {view==="Authorized Users"&&<Members {...props}/>}
    {view==="Invites"&&<form className="editor setup" onSubmit={e=>{e.preventDefault();void issue(email,role);}}>
      <label>Google account email<input type="email" required maxLength={320} value={email} disabled={locked}

@@ -84,6 +84,7 @@ for path,methods in human['paths'].items():
 reads={
     'admin/boards/{id}/invitations':'PendingInvitations',
     'admin/oauth-clients/{id}':'OAuthClient',
+    'admin/accounts':'AccountPage',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
     'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
@@ -124,6 +125,8 @@ writes={
     **{path:(command,() if command in creates else ('expectedAdministration',))
        for path,(command,_) in admin_commands.items()},
     **board_writes,
+    'admin/accounts/status':('SetHumanStatus',('expectedAdministration',)),
+    'admin/members/remove':('RemoveMember',('expectedAdministration',)),
     'grants':('GrantBoard',()),
     'operation-contexts':('ContextRequest',()),
     'admin/claims/{claimId}/recover':('RecoverClaim',()),
@@ -179,6 +182,12 @@ for route,(command,revisions) in writes.items():
         if command in {'ProvisionClient','RegisterClient'}:
             assert defaults=={'confidential'},route
             assert schema['then']['properties']['redirects']['minItems']==1,route
+    if route=='admin/accounts/status':
+        result='SetHumanStatusResult'
+        assert 'enabled' in schemas[command]['required']
+    if route=='admin/members/remove':
+        result='RemoveMemberResult'
+        assert {'412','428'}<=set(op['responses'])
     if route=='grants':
         result='GrantResult'
         assert {'412','428'}<=set(op['responses'])

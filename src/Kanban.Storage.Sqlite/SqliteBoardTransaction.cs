@@ -93,6 +93,26 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         Execute("UPDATE Columns SET OrderRevision=OrderRevision+1 WHERE Id=$source OR Id=$dest",("source",card.ColumnId),("dest",destination));
         return true;
     }
+    HumanAccount Account(object[] row) {
+        var id=(string)row[0];
+        return new(id,(long)row[1]==1,id==administrator,Version("identity:"+id,RevisionDomain.Administration,(long)row[2]));
+    }
+    public HumanAccount? ReadHuman(string principalId)=>Rows(
+        "SELECT Id,Enabled,Revision FROM Identities WHERE Kind='Human' AND Id=$id",("id",principalId)).Select(Account).SingleOrDefault();
+    public long HumanVersion()=>Convert.ToInt64(Scalar("SELECT COALESCE(SUM(Revision),0) FROM Identities WHERE Kind='Human'"));
+    public HumanAccount[] ListHumans(string after,int take)=>Rows(
+        "SELECT Id,Enabled,Revision FROM Identities WHERE Kind='Human' AND Id>$after ORDER BY Id LIMIT $take",
+        ("after",after),("take",take)).Select(Account).ToArray();
+    public void SetHumanStatus(HumanAccount account,bool enabled) {
+        var id=account.PrincipalId;
+        if(id==administrator||Execute("UPDATE Identities SET Enabled=$enabled,Revision=Revision+1 WHERE Kind='Human' AND Id=$id AND Revision=$v",
+            ("id",id),("enabled",enabled?1:0),("v",account.Administration.Counter))!=1)
+            throw new InvalidOperationException("Invalid human status change");
+        if(enabled)return;
+        Execute("UPDATE DelegatedGrants SET Revoked=1,Revision=Revision+1 WHERE HumanId=$id AND Revoked=0",("id",id));
+        Execute("UPDATE RefreshFamilies SET Revoked=1 WHERE GrantId IN (SELECT Id FROM DelegatedGrants WHERE HumanId=$id)",("id",id));
+        Execute("UPDATE AccessTokens SET Revoked=1 WHERE GrantId IN (SELECT Id FROM DelegatedGrants WHERE HumanId=$id)",("id",id));
+    }
     public bool IsEnabled(string id) => Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Identities WHERE Id=$id AND Enabled=1",("id",id))) == 1;
     public bool IsHumanAdministrator(IAuthenticatedActor actor) => actor.IsDirectHuman && actor.Authorization is null && actor.PrincipalId == administrator && IsEnabled(actor.PrincipalId);
     public bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability=ColumnCapability.General) {
@@ -131,7 +151,6 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         var tags = Rows("SELECT Tag FROM CardTags WHERE CardId=$id ORDER BY Tag",("id",id)).Select(row=>(string)row[0]).ToArray();
         return new(new(id,(string)r[0],(string)r[1],(string)r[2],r[3] is DBNull ? null : (string)r[3],tags,(long)r[4]!=0,Version(id,RevisionDomain.ContentState,(long)r[5]),Version(id,RevisionDomain.Metadata,(long)r[6])),(long)r[7]);
     }
-    // Grants are inserted or revised in place, including when a state is removed.
     // Immutable issue and terminal events are read under the same immediate
     // transaction as the grant. Ignore unrelated audit reasons, which need not be JSON.
     public string[] PendingInvitations(string boardId) => Rows("""
@@ -149,8 +168,30 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         .Select(row=>(string)row[0]).ToArray();
 
     const string HumanGrants = " FROM BoardGrants g JOIN Identities i ON i.Id=g.PrincipalId WHERE g.BoardId=$board AND i.Kind='Human'";
-    public long HumanGrantVersion(string boardId) =>
-        Convert.ToInt64(Scalar("SELECT COALESCE(SUM(g.Revision+i.Revision),0)"+HumanGrants,("board",boardId)));
+    // The immutable removal receipt keeps both grant validators and member cursors
+    // monotonic across delete/recreate, even after operation results expire.
+    const string RemovedMembers = """
+        WITH removed AS MATERIALIZED (
+            SELECT Reason FROM Audit WHERE Generation=$generation AND EventType='member.removed'
+        )
+        """;
+    public long HumanGrantVersion(string boardId) {
+        var active=Convert.ToInt64(Scalar("SELECT COALESCE(SUM(g.Revision+i.Revision),0)"+HumanGrants,("board",boardId)));
+        return checked(active+Convert.ToInt64(Scalar(RemovedMembers+"""
+            SELECT COALESCE(SUM(json_extract(Reason,'$.weight')+1),0) FROM removed
+            WHERE json_extract(Reason,'$.BoardId')=$board
+            """,("generation",Generation.ToString()),("board",boardId))));
+    }
+    public long? RemoveHumanGrant(GrantInfo grant) {
+        if(grant.PrincipalId==administrator)return null;
+        var weight=Scalar("SELECT g.Revision+i.Revision"+HumanGrants+" AND g.PrincipalId=$p",
+            ("board",grant.BoardId),("p",grant.PrincipalId));
+        if(weight is not long value)return null;
+        if(Execute("DELETE FROM BoardGrants WHERE BoardId=$board AND PrincipalId=$p AND Revision=$v",
+            ("board",grant.BoardId),("p",grant.PrincipalId),("v",grant.Administration.Counter))!=1)
+            throw new InvalidOperationException("Lost membership predicate");
+        return value;
+    }
     public BoardMember[] ListHumanGrants(string boardId,string afterId,int take) =>
         Rows("SELECT g.PrincipalId,i.Enabled"+HumanGrants+" AND g.PrincipalId>$after ORDER BY g.PrincipalId LIMIT $take",
             ("board",boardId),("after",afterId),("take",take))
@@ -300,7 +341,11 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
     }
     public GrantInfo WriteGrant(string principal,string board,BoardRole role,string[]? columns,string[]? claimSources,string[]? destinations,GrantInfo? previous) {
         var args=new (string,object?)[] { ("p",principal),("b",board),("role",(int)role),("all",columns is null?1:0),("claims",claimSources is null?1:0),("destinations",destinations is null?1:0),("v",previous?.Administration.Counter) };
-        if(previous is null) Execute("INSERT INTO BoardGrants(PrincipalId,BoardId,Role,AllColumns,ClaimAllColumns,DestinationAllColumns) VALUES($p,$b,$role,$all,$claims,$destinations)",args);
+        if(previous is null) Execute(RemovedMembers+"""
+            INSERT INTO BoardGrants(PrincipalId,BoardId,Role,AllColumns,ClaimAllColumns,DestinationAllColumns,Revision)
+            SELECT $p,$b,$role,$all,$claims,$destinations,COALESCE(MAX(json_extract(Reason,'$.Counter')),0)+1
+            FROM removed WHERE json_extract(Reason,'$.PrincipalId')=$p AND json_extract(Reason,'$.BoardId')=$b
+            """,[..args,("generation",Generation.ToString())]);
         else if(Execute("UPDATE BoardGrants SET Role=$role,AllColumns=$all,ClaimAllColumns=$claims,DestinationAllColumns=$destinations,Revision=Revision+1 WHERE PrincipalId=$p AND BoardId=$b AND Revision=$v",args)!=1) throw new InvalidOperationException("Lost grant predicate");
         void ReplaceColumns(string table,string[]? values) {
             Execute("DELETE FROM "+table+" WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board));

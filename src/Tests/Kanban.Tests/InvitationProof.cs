@@ -74,7 +74,62 @@ internal static class InvitationProof {
         await Success(await admin.Post(create+"/cancel",new CancelInvitation(await Context(admin),Nonce(),boardId,revision)));
         Check((await admin.Post(create,new InviteMember(await Context(admin),Nonce(),boardId,email,BoardRole.Contributor,revision))).StatusCode==HttpStatusCode.PreconditionFailed,
             "stale Show link cannot recreate a canceled invitation");
+        const string remove="/api/v1/admin/members/remove";
+        var original=joined.GetProperty("data").GetProperty("grant").Deserialize<GrantInfo>(JsonSerializerOptions.Web)!;
+        var command=new RemoveMemberMutation(await Context(admin),Nonce(),original.PrincipalId,boardId,original.Administration);
+        var tag=RevisionCodec.StrongTag(original.Administration);
+        Check((await recipient.Post(remove,command with {OperationContext=await Context(recipient)})).StatusCode==HttpStatusCode.Forbidden,
+            "members cannot remove grants");
+        Check((await admin.Post(remove,command with {ExpectedAdministration=null})).StatusCode==(HttpStatusCode)428,
+            "removal requires a revision");
+        var store=host.App.Services.GetRequiredService<IBoardStore>();
+        Task<long> Version()=>store.TransactAsync(tx=>tx.HumanGrantVersion(boardId));
+        var beforeRemoval=await Version();
+        await Success(await admin.Post(remove,command,ifMatch:tag));
+        var afterRemoval=await Version();
+        Check(afterRemoval==beforeRemoval+1,"removal advances membership cursor");
+        var states=$"/api/v1/boards/{boardId}/states";
+        Check(!(await recipient.Get(states)).IsSuccessStatusCode &&
+            (await Success(await admin.Get($"/api/v1/admin/boards/{boardId}/members"))).GetProperty("entries").GetArrayLength()==0,
+            "removal takes effect in existing session");
+        var fresh=await Success(await admin.Post(create,request with {operationNonce=Nonce()}));
+        var newToken=Token(fresh.GetProperty("data").GetProperty("invitation").GetProperty("url").GetString()!);
+        await Success(await recipient.Post(accept,redeem with {token=newToken,operationNonce=Nonce()}));
+        Check(await Version()>afterRemoval,"replacement advances membership cursor");
+        Check((await Success(await admin.Post(remove,command,ifMatch:tag))).GetProperty("replayed").GetBoolean() &&
+            (await admin.Post(remove,command with {OperationNonce=Nonce()},ifMatch:tag)).StatusCode==HttpStatusCode.PreconditionFailed &&
+            (await recipient.Get(states)).IsSuccessStatusCode,"replay and stale removal preserve replacement grant");
+        await AccountStatus(admin,recipient,original.PrincipalId,states);
+        Check((await (await Login("recipient",email)).Get(states)).IsSuccessStatusCode,"fresh login restores retained membership");
         await Storage(host.App.Services.GetRequiredService<IInvitationProtector>());
+    }
+    static async Task AccountStatus(Browser admin,Browser recipient,string id,string states) {
+        const string accounts="/api/v1/admin/accounts",status=accounts+"/status";
+        async Task<HumanAccount[]> List()=>(await Success(await admin.Get(accounts))).GetProperty("entries")
+            .Deserialize<HumanAccount[]>(JsonSerializerOptions.Web)!;
+        var entries=await List();
+        var owner=entries.Single(a=>a.Administrator);
+        var target=entries.Single(a=>a.PrincipalId==id);
+        var cursor=(await Success(await admin.Get(accounts+"?limit=1"))).GetProperty("nextCursor").GetString()!;
+        var disable=new SetHumanStatusMutation(await Context(admin),Nonce(),id,false,target.Administration);
+        Check((await recipient.Get(accounts)).StatusCode==HttpStatusCode.NotFound&&
+            (await recipient.Post(status,disable with {OperationContext=await Context(recipient)})).StatusCode==HttpStatusCode.Forbidden,
+            "human directory and status require Admin");
+        Check((await admin.Post(status,disable with {PrincipalId=owner.PrincipalId,ExpectedAdministration=owner.Administration,OperationNonce=Nonce()})).StatusCode==HttpStatusCode.Forbidden,
+            "owner protected from disable");
+        Check((await admin.Post(status,new{disable.OperationContext,disable.OperationNonce,disable.PrincipalId,disable.ExpectedAdministration})).StatusCode==HttpStatusCode.BadRequest,
+            "omitting enabled never disables");
+        await Success(await admin.Post(status,disable));
+        Check((await recipient.Get(states)).StatusCode==HttpStatusCode.Unauthorized&&
+            (await admin.Get(accounts+"?cursor="+Uri.EscapeDataString(cursor))).StatusCode==HttpStatusCode.Conflict,
+            "disable invalidates sessions and account pagination");
+        var disabled=(await List()).Single(a=>a.PrincipalId==id);
+        var enable=disable with {Enabled=true,OperationNonce=Nonce()};
+        Check(!disabled.Enabled&&(await admin.Post(status,enable)).StatusCode==HttpStatusCode.PreconditionFailed,
+            "stale enable denied");
+        await Success(await admin.Post(status,enable with {ExpectedAdministration=disabled.Administration,OperationNonce=Nonce()}));
+        Check((await Success(await admin.Post(status,disable))).GetProperty("replayed").GetBoolean()&&
+            (await recipient.Get(states)).StatusCode==HttpStatusCode.Unauthorized,"reenable does not revive old cookie or replay disable");
     }
     static async Task Storage(IInvitationProtector protector) {
         using var f=new PhaseOneProof.Fixture();

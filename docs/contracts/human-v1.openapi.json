@@ -2681,6 +2681,208 @@
           }
         }
       }
+    },
+    "/api/v1/admin/members/remove": {
+      "post": {
+        "operationId": "removeMember",
+        "summary": "Human Admin only. Remove an explicit human board membership.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveMember"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveMemberResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UnavailableResource"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/ExpiredOperation"
+          },
+          "412": {
+            "$ref": "#/components/responses/StaleRevision"
+          },
+          "428": {
+            "$ref": "#/components/responses/MissingRevision"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional on update only. Supply the quoted administrationIfMatch from this grant alongside expectedAdministration."
+          }
+        ],
+        "description": "Use the current grant revision. Installation Admin and agent access cannot be removed here. Pending invitations are independent."
+      }
+    },
+    "/api/v1/admin/accounts": {
+      "get": {
+        "operationId": "listHumanAccounts",
+        "summary": "List human accounts across all boards.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "description": "Installation Admin only. A change to the directory invalidates the cursor."
+      }
+    },
+    "/api/v1/admin/accounts/status": {
+      "post": {
+        "operationId": "setHumanStatus",
+        "summary": "Enable or disable a human account across all boards.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHumanStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetHumanStatusResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UnavailableResource"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/ExpiredOperation"
+          },
+          "412": {
+            "$ref": "#/components/responses/StaleRevision"
+          },
+          "428": {
+            "$ref": "#/components/responses/MissingRevision"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional quoted strong validator for the matching identity revision."
+          }
+        ],
+        "description": "Installation Admin only. The owner is protected. Disabling revokes sessions and delegated access while preserving memberships."
+      }
     }
   },
   "components": {
@@ -5407,6 +5609,187 @@
           "committedAt",
           "retainUntil",
           "data"
+        ]
+      },
+      "RemoveMemberResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil",
+          "data"
+        ]
+      },
+      "RemoveMember": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "boardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "principalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedAdministration": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "boardId",
+          "principalId",
+          "expectedAdministration"
+        ]
+      },
+      "SetHumanStatusResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retainUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          }
+        },
+        "required": [
+          "outcome",
+          "replayed",
+          "committedAt",
+          "retainUntil",
+          "data"
+        ]
+      },
+      "SetHumanStatus": {
+        "type": "object",
+        "properties": {
+          "operationContext": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "operationNonce": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          },
+          "principalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedAdministration": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationContext",
+          "operationNonce",
+          "principalId",
+          "expectedAdministration",
+          "enabled"
+        ]
+      },
+      "AccountPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "principalId": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "administrator": {
+                  "type": "boolean"
+                },
+                "administration": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              },
+              "required": [
+                "principalId",
+                "enabled",
+                "administrator",
+                "administration"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entries",
+          "nextCursor",
+          "outcome"
         ]
       }
     },

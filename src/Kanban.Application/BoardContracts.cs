@@ -20,6 +20,10 @@ public sealed record DeletedCard(Card Card,bool FormerStateRemoved) {
 public sealed record DeletedCardPage(Outcome Outcome,DeletedCard[] Entries,string? NextCursor);
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
+public sealed record HumanAccount(string PrincipalId,bool Enabled,bool Administrator,Revision Administration);
+public sealed record AccountPage(Outcome Outcome,HumanAccount[] Entries,string? NextCursor);
+public sealed record SetHumanStatusMutation(string OperationContext,string OperationNonce,string PrincipalId,
+    [property:System.Text.Json.Serialization.JsonRequired] bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record BoardMember(GrantInfo Grant,bool Enabled);
 public sealed record MemberPage(Outcome Outcome,BoardMember[] Entries,string? NextCursor);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
@@ -63,6 +67,11 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     ColumnInfo? ReadColumn(string id);
     IReadOnlyList<ColumnInfo> ListColumns(string boardId);
     CardInfo? ReadCard(string id);
+    HumanAccount? ReadHuman(string principalId);
+    long HumanVersion();
+    HumanAccount[] ListHumans(string after,int take);
+    void SetHumanStatus(HumanAccount account,bool enabled);
+    long? RemoveHumanGrant(GrantInfo grant);
     long HumanGrantVersion(string boardId);
     BoardMember[] ListHumanGrants(string boardId,string afterId,int take);
     GrantInfo? ReadGrant(string principalId, string boardId);
@@ -110,6 +119,8 @@ public sealed record TagCardMutation(string OperationContext, string OperationNo
     Revision? ExpectedMetadata) : BoardMutation(OperationContext, OperationNonce);
 public sealed record RankCardMutation(string OperationContext, string OperationNonce, string CardId, string AnchorId,
     bool Before, Revision? ExpectedMetadata, Revision? ExpectedOrder) : BoardMutation(OperationContext, OperationNonce);
+public sealed record RemoveMemberMutation(string OperationContext,string OperationNonce,string PrincipalId,string BoardId,
+    Revision? ExpectedAdministration) : BoardMutation(OperationContext,OperationNonce);
 public sealed record GrantBoardMutation(string OperationContext, string OperationNonce, string PrincipalId, string BoardId,
     BoardRole Role, string[]? Columns, Revision? ExpectedAdministration = null, ColumnSelection? ClaimSources = null, ColumnSelection? MoveDestinations = null) : BoardMutation(OperationContext, OperationNonce);
 

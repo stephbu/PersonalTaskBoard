@@ -35,6 +35,8 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         SetupBoardMutation => "owner.setup.v1", MoveCardMutation => "card.move.v1",
         RenameBoardMutation => "board.rename.v1", CreateBoardMutation => "board.create.v1", CreateCardMutation => "card.create.v1",
         EditCardMutation => "card.edit.v1", TagCardMutation => "card.tags.v1",
+        SetHumanStatusMutation => "human.status.v1",
+        RemoveMemberMutation => "board.member.remove.v1",
         RankCardMutation => "card.rank.v1", GrantBoardMutation => "board.grant.v1",
         _ => throw new ArgumentException("Unknown operation")
     };
@@ -55,6 +57,8 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         TagCardMutation m when m.Tags is { Length: <= 50 } => m with {
             Tags = RoutingTags.Normalize(m.Tags) },
         RankCardMutation m => m,
+        SetHumanStatusMutation m when !string.IsNullOrWhiteSpace(m.PrincipalId)=>m,
+        RemoveMemberMutation m when !string.IsNullOrWhiteSpace(m.BoardId)&&!string.IsNullOrWhiteSpace(m.PrincipalId)=>m,
         GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor => m with { Columns = m.Columns?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), ClaimSources=Selection(m.ClaimSources), MoveDestinations=Selection(m.MoveDestinations) },
         _ => throw new ArgumentException("Invalid mutation")
     };
@@ -79,7 +83,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         && (tx.IsHumanAdministrator(actor) || tx.ReadGrant(actor.PrincipalId,boardId) is { Columns: null });
 
     static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
-        if (request is DeleteCardMutation or RestoreCardMutation or RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation)
+        if (request is DeleteCardMutation or RestoreCardMutation or RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation or RemoveMemberMutation or SetHumanStatusMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         var listBoard = request switch {
             ReorderStateMutation reorder => reorder.BoardId,
@@ -217,6 +221,24 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             }
             return new(Outcome.Success, new(Card: card, Columns: [tx.ReadColumn(card.ColumnId)!]), true, ["card.created"], [new(card.BoardId, card.ColumnId, card.Id),new(card.BoardId,card.ColumnId)]);
         }
+        if(request is SetHumanStatusMutation status) {
+            if(status.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            var account=tx.ReadHuman(status.PrincipalId);
+            if(account is null)return new(Outcome.NotFound);
+            if(account.Administrator)return new(Outcome.PermissionDenied);
+            if(account.Administration!=status.ExpectedAdministration)return new(Outcome.StalePrecondition);
+            if(account.Enabled==status.Enabled)return new(Outcome.Success,new());
+            tx.SetHumanStatus(account,status.Enabled);
+            return new(Outcome.Success,new(),true,[status.Enabled?"human.enabled":"human.disabled"],Reason:account.PrincipalId);
+        }
+        if(request is RemoveMemberMutation removal) {
+            if(removal.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            var membership=tx.ReadGrant(removal.PrincipalId,removal.BoardId);
+            if(membership is null||membership.Administration!=removal.ExpectedAdministration)return new(Outcome.StalePrecondition);
+            if(tx.RemoveHumanGrant(membership) is not long weight)return new(Outcome.InvalidInput);
+            var receipt=JsonSerializer.Serialize(new{membership.BoardId,membership.PrincipalId,membership.Administration.Counter,weight});
+            return new(Outcome.Success,new(),true,["member.removed"],Reason:receipt);
+        }
         if (request is GrantBoardMutation grant) {
             if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId) ||
                 (new[]{grant.Columns,grant.ClaimSources?.Columns,grant.MoveDestinations?.Columns}.Any(list=>list is not null && list.Any(id=>tx.ReadColumn(id)?.BoardId!=grant.BoardId)))) return new(Outcome.InvalidInput);
@@ -352,6 +374,21 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         try{return JsonSerializer.Deserialize<T>(Convert.FromBase64String(cursor));}
         catch(Exception e) when(e is FormatException or JsonException){return null;}
     }
+    sealed record AccountCursor(Guid Generation,long Version,string After);
+    public Task<AccountPage> ListAccountsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        store.TransactAsync<AccountPage>(tx=>{
+            if(!tx.IsHumanAdministrator(actor))return new(Outcome.PermissionDenied,[],null);
+            if(limit is <1 or >50)return new(Outcome.InvalidInput,[],null);
+            var version=tx.HumanVersion();
+            var position=cursor is null?null:DecodeCursor<AccountCursor>(cursor);
+            if(cursor!=null&&string.IsNullOrEmpty(position?.After))return new(Outcome.InvalidInput,[],null);
+            if(position!=null&&(position.Generation!=tx.Generation||position.Version!=version))
+                return new(Outcome.StalePrecondition,[],null);
+            var rows=tx.ListHumans(position?.After??"",limit+1);
+            var next=rows.Length>limit?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                new AccountCursor(tx.Generation,version,rows[limit-1].PrincipalId))):null;
+            return new(Outcome.Success,rows.Take(limit).ToArray(),next);
+        },ct);
     sealed record MemberCursor(Guid Generation,string BoardId,long GrantVersion,string AfterPrincipal);
     public Task<MemberPage> ListMembersAsync(IAuthenticatedActor actor,string boardId,int limit,string? cursor,CancellationToken ct=default) =>
         store.TransactAsync(tx=>{

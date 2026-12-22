@@ -418,7 +418,7 @@ Installation Admins can open **Board setup → People → Authorized Users** to 
 
 `GET /api/v1/admin/boards/{id}/members` accepts a limit of 1–50 (default 50) and an optional URL-encoded cursor. Each entry includes the enabled flag and grant with its own administration revision and validator. No Google subject, email or credential is returned. Current human Admin authority is required on every page. Inaccessible boards return 404. Invalid cursors return 400. A change to the human grants or restore generation invalidates traversal with 409. The browser discards stale results before offering reload.
 
-`bash src/Build/verify.sh` passed including 18 frontend tests and isolated HTTP coverage for Reader and Contributor denial, agent exclusion, pagination and stale traversal. OpenAPI 3.1 validation passed. Synthetic Chromium checked the 320 px view, restricted and empty scopes, disabled status, pagination, stale clearing and Reader visibility. The cursor version relies on grants being inserted or revised in place. Before adding physical grant deletion, use a monotonically increasing membership version to prevent stale cursors becoming valid again.
+`bash src/Build/verify.sh` passed including 18 frontend tests and isolated HTTP coverage for Reader and Contributor denial, agent exclusion, pagination and stale traversal. OpenAPI 3.1 validation passed. Synthetic Chromium checked the 320 px view, restricted and empty scopes, disabled status, pagination, stale clearing and Reader visibility. The cursor version accounts for [removed grants](#removing-a-member) as well as current grants.
 
 Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` for Members on Linux ARM64, including isolation and restart, with image `sha256:5a95b527f45558bb3b8bb92d263c99c43799da6c093f3930fea068968e297c57`. OpenAPI validation and the mobile Members, board setup, agent and color browser checks passed.
 
@@ -502,3 +502,33 @@ Set `Invitations:LifetimeDays` to 1–365 days, default 7. The deadline uses tra
 Verification passed with `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` using the recorded stack in `src/Build/stack.json`. Linux ARM64 image `sha256:4097d566f535c08195b1b721e2ded928fde98c9ba236f8da83082d12d6dd742d` passed restricted-write and restart checks. All five Chromium cases passed with `node --test --test-concurrency=1 src/Tests/Web/*.browser.cjs`, including simulated sign-in navigation with the invitation token absent from request URLs.
 
 If a pending receipt cannot be decrypted, the board’s invitation operations fail closed. Restore access to the original Data Protection keys or wait for that receipt to expire. Skipping unreadable receipts could allow duplicate invitations.
+
+### Editing state access
+
+In **People → Authorized Users**, open **Edit state access** for an enabled member. Clear **All current and future states** to choose individual states. Selecting every current state explicitly excludes future states. Clearing every state hides the states and retains board membership. Choose **Save state access** and confirm the board, principal and selection.
+
+The client preserves the role and submits the existing grant revision and quoted validator. The API distinguishes unrestricted access (`null`) from no visible states (`[]`). A stale revision reloads the list for review. Closing the editor discards unsaved selections.
+
+State access passed `bash src/Build/verify.sh` (21 frontend tests and 44 registered human API operations), all five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0 and the recorded stack. Linux ARM64 image `sha256:937f56f119aa17e097de3deb4e903676360725f01f8084aa8f38fa90fbaa5e32` passed restricted writes and restart checks. The 320 px touch fixture verifies narrowing a Reader grant with its original validator.
+
+### Removing a member
+
+Under **Board setup → People → Authorized Users**, choose **Remove member** and confirm the principal and board. This removes the explicit human grant, including its state restrictions, even for disabled accounts. It leaves other boards and the account unchanged. Pending invitations are independent. Cancel any outstanding links separately to prevent rejoining.
+
+`POST /api/v1/admin/members/remove` requires a direct human Admin session, CSRF protection, the operation context and nonce, board ID, principal ID and current grant administration revision. The UI also supplies the quoted grant validator in `If-Match`. A missing revision returns 428. An absent or replaced grant returns 412 for a fresh operation. Installation Admin and agent access are excluded.
+
+SQLite deletes the grant and dependent selections in the same transaction as the audit entry and replay result. For this generation, each removal entry retains the deleted grant counter and its contribution to the membership cursor version. Adding that contribution plus one to the live sum advances the cursor even on deletion. A replacement grant starts above the last removed counter. These checks scan the generation’s audit entries, independently of operation-result retention.
+
+Verification passed with `bash src/Build/verify.sh` (45 registered HTTP operations), OpenAPI validation, five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 using the recorded stack. Linux ARM64 image `sha256:b9e48c78407fb43fc7d898afbaaefba34c702e5fd8e851b061ec2a74b2b3c9a5` passed isolation and restart checks. The isolated HTTP proof covers denial, immediate loss of access, rejoining and stale removal. Additional cursor assertions passed on the host with `--invitation-proof`.
+
+### Human account status
+
+Installation Admins can open **Board setup → People → All Accounts** to review people across the installation, including people without board memberships. Match the stable principal ID against Authorized Users. The configured owner has no disable action. Agent identities are managed separately.
+
+**Disable account** denies subsequent authenticated requests on every board. Existing memberships remain. The same SQLite transaction revokes that person’s delegated grants, refresh families and access tokens. **Enable account** restores eligibility for the retained memberships after fresh Google sign-in. New consent is required for delegated access. For a single board, use **Remove member** instead.
+
+- `GET /api/v1/admin/accounts` returns up to 50 human identities per page, with status, owner flag and identity administration revision. A directory change invalidates the cursor. Reload after HTTP 409.
+- `POST /api/v1/admin/accounts/status` requires the human Admin cookie, CSRF token, operation context and nonce, principal ID, explicit boolean `enabled` and `expectedAdministration` from the directory. Missing revision returns 428 and stale revision returns 412. The service refuses owner changes and excludes agent identities.
+- Google cookies carry the identity revision at sign-in. Cookies issued before this change map to the initial revision. The server checks current status and revision at cookie validation and again for transactional actor checks. Both status transitions advance the revision, so an old session stays invalid after re-enabling.
+
+Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation, five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0 and the recorded stack. Linux ARM64 image `sha256:795bd63001fe36878cdf60f70d697f0d0eabfb8acabeb1f470eb1dd6469b5bc5` passed isolation and restart checks. Isolated OIDC and SQLite tests cover owner protection, stale updates, old cookies, re-enabling and selective delegated revocation. No live account was changed.

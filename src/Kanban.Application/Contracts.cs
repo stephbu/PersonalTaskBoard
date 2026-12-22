@@ -16,7 +16,7 @@ public sealed record RecordedOperation(OperationKey Key, string CanonicalInputHa
     CommandResult Result, DateTimeOffset RetainUntil);
 // Actors are created only by trusted server authentication, never deserialized from requests.
 // No production authentication path is provided by this contract assembly.
-public interface IAuthenticatedActor { TokenBinding? Authorization => null; string PrincipalId { get; } bool IsDirectHuman { get; } string? HumanSessionId { get; } WorkerBinding? Worker { get; } }
+public interface IAuthenticatedActor { long? HumanRevision=>null; TokenBinding? Authorization => null; string PrincipalId { get; } bool IsDirectHuman { get; } string? HumanSessionId { get; } WorkerBinding? Worker { get; } }
 public static class InputRules {
     public static string WorkerName(string value) {
         ArgumentNullException.ThrowIfNull(value);

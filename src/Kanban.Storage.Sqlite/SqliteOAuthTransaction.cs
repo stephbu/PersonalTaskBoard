@@ -90,6 +90,9 @@ VALUES($hash,$generation,$issuer,$resource,$principal,$client,$credential,$grant
         ("client",token.ClientId),("credential",token.CredentialId),("grant",token.GrantId),("scopes",token.Scopes),("expires",token.ExpiresAt.ToUnixTimeMilliseconds()),("code",token.CodeHash),("family",token.FamilyId));
     public bool RevokeAccessToken(string hash,string clientId)=>Execute("UPDATE AccessTokens SET Revoked=1 WHERE Hash=$hash AND ClientId=$client AND Revoked=0",("hash",hash),("client",clientId))==1;
     public bool IsActorActive(IAuthenticatedActor actor) {
+        if(actor.HumanRevision is long revision)
+            return actor.IsDirectHuman && actor.Authorization is null &&
+                ReadHuman(actor.PrincipalId) is { Enabled:true } human && human.Administration.Counter==revision;
         if(!IsEnabled(actor.PrincipalId)) return false;
         if(actor.Authorization is null) return true;
         if(actor.IsDirectHuman) return false;
