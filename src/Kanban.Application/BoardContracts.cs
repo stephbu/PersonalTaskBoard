@@ -151,7 +151,8 @@ public sealed record CreateStateMutation(string OperationContext,string Operatio
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
 public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers,CodexRegistration[]? CodexClients);
-public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration);
+public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration,
+    [property:System.Text.Json.Serialization.JsonIgnore] bool Enabled);
 
 public sealed record ReorderStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string AnchorId,
     [property: System.Text.Json.Serialization.JsonRequired] bool Before, Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);

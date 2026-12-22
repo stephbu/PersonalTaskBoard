@@ -140,7 +140,7 @@ Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `pyth
 
 ### Connect AI Agent
 
-[Setup instructions](codex-cli-setup.md). Board setup requests active Codex registrations with `includeClients=true` for human installation Admins. Ordinary polling omits this query. The UI uses the existing explicit provisioning and client status mutations. An unchanged retry retains the generated ID and operation envelope. Disabling a client affects all its boards.
+[Setup instructions](codex-cli-setup.md). Board setup requests active and disabled Codex registrations with `includeClients=true` for human installation Admins. Ordinary polling omits this query. The UI uses the existing explicit provisioning and client status mutations. An unchanged retry retains the generated ID and operation envelope. Disabling a client affects all its boards.
 
 - Host verification with `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` passed the public Reader registration query. The final frontend built during demo recreation. Isolated Chromium at 360 px verified Reader defaults, configuration and login copy with a simulated clipboard, and the revocation UI. Codex parsed the sample TOML.
 - Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py`. Runtime image manifest list `sha256:be37b8395a989368d076a3e8b3e3130d619a11684911a65787882741833cf876`. The smoke runtime reported NoNewPrivs and Seccomp both zero.
@@ -532,3 +532,11 @@ Installation Admins can open **Board setup → People → All Accounts** to revi
 - Google cookies carry the identity revision at sign-in. Cookies issued before this change map to the initial revision. The server checks current status and revision at cookie validation and again for transactional actor checks. Both status transitions advance the revision, so an old session stays invalid after re-enabling.
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation, five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0 and the recorded stack. Linux ARM64 image `sha256:795bd63001fe36878cdf60f70d697f0d0eabfb8acabeb1f470eb1dd6469b5bc5` passed isolation and restart checks. Isolated OIDC and SQLite tests cover owner protection, stale updates, old cookies, re-enabling and selective delegated revocation. No live account was changed.
+
+### Reactivating Codex clients
+
+For an installation Admin requesting board states with `includeClients=true`, `codexClients` continues to contain only active registrations. The additional `disabledCodexClients` list uses the same public fields and filters for board grant, enabled agent identity, resource and registered callback. Both lists are null for non-Admins and ordinary polling.
+
+**AI Agents → Disabled clients → Enable client** confirms the public client ID and installation-wide effect. The action posts the latest client administration revision to `/api/v1/admin/oauth-clients/status`. It preserves the existing client ID and board role. A stale request requires reloading setup. Revoked connections stay revoked, so login and consent must be repeated.
+
+Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 with the recorded stack. Linux ARM64 image `sha256:6e76043e9e6d65c1414304dd71ae53b066dcdca7ccbfe9d5ffa70cd7b1c6432a` passed isolation and restart checks. Isolated HTTP tests verify Reader denial, stale revisions and rejected old bearer access. All five serial Chromium fixtures passed, including cancellation and confirmation for two same-name clients at 320 px. No live client was changed.

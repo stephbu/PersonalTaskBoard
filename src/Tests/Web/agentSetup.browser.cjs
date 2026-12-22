@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 
-test('Register and revoke one of two same-name clients on touch',async t=>{
+test('Register, revoke and re-enable one of two same-name clients on touch',async t=>{
  const browser=await chromium.launch({chromiumSandbox:true});
  t.after(()=>browser.close());
  const page=await browser.newPage({hasTouch:true,viewport:{width:320,height:680},serviceWorkers:'block'});
@@ -37,7 +37,12 @@ test('Register and revoke one of two same-name clients on touch',async t=>{
        json={data:{security:{client:{name:body.name,id:body.clientId,administration:'new'}}}};
        break;
      }
-     case 'POST /api/v1/admin/oauth-clients/status':revocations.push(request.postDataJSON());json={};break;
+     case 'POST /api/v1/admin/oauth-clients/status':{
+       const body=request.postDataJSON();
+       revocations.push(body);
+       json={data:{security:{client:{id:body.clientId,enabled:body.enabled,administration:body.enabled?'enabled':'disabled'}}}};
+       break;
+     }
      default:return route.fulfill({status:404});
    }
    await route.fulfill({json});
@@ -93,4 +98,17 @@ test('Register and revoke one of two same-name clients on touch',async t=>{
  assert.equal(revocations[0].expectedAdministration,'new');
  assert.equal(await page.locator('.agent-row').count(),1);
  await contributor.waitFor();
+ await page.getByText('Disabled clients (1)').tap();
+ assert(await page.locator('#board-setup').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ page.once('dialog',dialog=>dialog.dismiss());
+ await button('Enable client').tap();
+ assert.equal(revocations.length,1);
+ page.once('dialog',dialog=>dialog.accept());
+ await button('Enable client').tap();
+ await login.waitFor();
+ assert.equal(revocations[1].clientId,created.clientId);
+ assert.equal(revocations[1].expectedAdministration,'disabled');
+ assert.equal(revocations[1].enabled,true);
+ assert.equal(await login.inputValue(),'codex mcp login '+created.clientId+' --scopes kanban.read');
+ assert.equal(await page.locator('.agent-row').count(),2);
 });

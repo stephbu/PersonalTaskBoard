@@ -11,7 +11,7 @@ import {request,RequestError} from "./api";
 
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
-type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;canViewMembers:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
+type Settings={boardUrl:string;codexCallback:string;codexClients?:Registration[]|null;disabledCodexClients?:Registration[]|null;mcpServerUrl:string;board:Board;canRenameBoard:boolean;canViewMembers:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
 type Props={colors:ReturnType<typeof useColumnColors>;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;pendingRegistration?:PendingRegistration;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
@@ -209,7 +209,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
      </div>
      <p>All boards share this URL. Each agent needs OAuth authorization and access to this board.</p>
    </div>}
-   {settings?.codexClients&&<AgentSetup board={settings.board} url={settings.mcpServerUrl} initial={settings.codexClients} callback={settings.codexCallback} pending={pendingRegistration}
+   {settings?.codexClients&&<AgentSetup board={settings.board} url={settings.mcpServerUrl} initial={settings.codexClients} disabledClients={settings.disabledCodexClients??[]} callback={settings.codexCallback} pending={pendingRegistration}
      locked={locked} saving={setSaving} notify={setStatus} mutate={mutate}/>}
    </section>
    </div>

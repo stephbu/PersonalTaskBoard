@@ -10,6 +10,8 @@
 
 To recover the configuration, expand its row under **Codex registrations**. Each row shows the name, board role and last eight characters of the public client ID. Use **Connect AI Agent** again to add another registration. **Revoke client access** disables that client across all boards and revokes its tokens. Other registrations are independent.
 
+To reuse the same public ID, open **Disabled clients** in **AI Agents**. Verify the full ID and board role, select **Enable client** and confirm the installation-wide change. Copy the login command from the reopened registration and complete a new consent. Old tokens stay revoked. Only registrations with an enabled agent identity and a grant on this board appear here.
+
 ## Manual registration for the local proof
 
 Phase 4 is pre-release. See [implementation evidence and refresh gate](phase-4-oauth-mcp.md). Use a clean schema-4 installation for this proof; preserve the older installation rather than upgrading its database directly.

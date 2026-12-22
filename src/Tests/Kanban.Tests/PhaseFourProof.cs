@@ -397,7 +397,7 @@ internal static class PhaseFourProof {
             "board validator cannot replace grant validator");
         var readerSettings=await (await stranger.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
         Check(!readerSettings.GetProperty("canManageDeletedCards").GetBoolean(),"Reader has no deleted-card controls");
-        Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
+        Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null && readerSettings.GetProperty("disabledCodexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
         Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.PermissionDenied,"Reader cannot provision a public client");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
         var protectedCard=Data(await owner.Mutate("/api/v1/cards",(e,n)=>
@@ -519,6 +519,22 @@ internal static class PhaseFourProof {
             .SequenceEqual(["card.restored","card.deleted"]),"restored card exposes both attributed lifecycle events");
         var revoke=await owner.Mutate("/api/v1/admin/credentials/revoke",(e,n)=>new RevokeCredentialMutation(e,n,registered.IssuedCredential!.Credential.Id,registered.IssuedCredential.Credential.Administration));
         Check(revoke.Outcome==Outcome.Success,"human Admin revokes workload lineage through the shared HTTP service");
+        var publicClient=bundleData.Security!.Client!;
+        const string statusPath="/api/v1/admin/oauth-clients/status";
+        var off=await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,publicClient.Id,false,publicClient.Administration));
+        var paused=Data(off).Security!.Client!;
+        var pausedSetup=await (await owner.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(!paused.Enabled && pausedSetup.GetProperty("codexClients").GetArrayLength()==0 &&
+            pausedSetup.GetProperty("disabledCodexClients").EnumerateArray().Single().GetProperty("id").GetString()==paused.Id,
+            "disabled client remains separate from active registrations");
+        Check((await stranger.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,paused.Id,true,paused.Administration))).Outcome==Outcome.PermissionDenied &&
+            (await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,paused.Id,true,publicClient.Administration))).Outcome==Outcome.StalePrecondition,
+            "Reader and stale client reactivation denied");
+        var on=await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,paused.Id,true,paused.Administration));
+        using var oldConnection=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=100,method="tools/list"})};
+        oldConnection.Headers.Authorization=new("Bearer",delegatedAccess.GetProperty("access_token").GetString());
+        Check(Data(on).Security!.Client!.Enabled && (await host.Client.SendAsync(oldConnection)).StatusCode==HttpStatusCode.Unauthorized,
+            "client reactivation does not restore revoked bearer access");
         var bundleAgent=bundleData.Security!.Agent!;
         var disabled=await owner.Mutate("/api/v1/admin/agents/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,false,bundleAgent.Administration));
         Check(disabled.Outcome==Outcome.Success && !Data(disabled).Security!.Agent!.Enabled,"human Admin disables only a registered agent through revision-checked API");

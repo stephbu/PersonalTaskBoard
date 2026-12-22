@@ -6,7 +6,7 @@ export type Registration={id:string;name:string;role:1|2;administration:unknown}
 export type PendingRegistration={clientId:string;name:string;role:1|2};
 type Props={
  callback:string;pending?:PendingRegistration;
- board:{id:string;name:string}; url:string; initial:Registration[];
+ board:{id:string;name:string}; url:string; initial:Registration[];disabledClients:Registration[];
  locked:boolean; saving:(busy:boolean)=>void; notify:ReturnType<typeof useNotice>[1];
  mutate:(path:string,body:object)=>Promise<unknown>
 };
@@ -27,8 +27,16 @@ function CopyText({label,value,notify}:{label:string;value:string;notify:Props["
  </div>;
 }
 
-export function AgentSetup({callback,pending,board,url,initial,locked,saving,notify,mutate}:Props){
- const [clients,setClients]=useState(initial),[selected,select]=useState<string|typeof newRegistration|null>(pending?newRegistration:null);
+export function AgentSetup({callback,pending,board,url,initial,disabledClients,locked,saving,notify,mutate}:Props){
+ const [selected,select]=useState<string|typeof newRegistration|null>(pending?newRegistration:null);
+ const [registrations,setRegistrations]=useState(()=>[
+   ...initial.map(c=>({...c,enabled:true})),...disabledClients.map(c=>({...c,enabled:false}))
+ ]);
+ const clients=registrations.filter(c=>c.enabled),inactive=registrations.filter(c=>!c.enabled);
+ function update(client:Registration,enabled:boolean){
+   setRegistrations(previous=>[{...client,enabled},...previous.filter(c=>c.id!==client.id)]);
+   select(enabled?client.id:null);
+ }
  const isRegistering=selected===newRegistration;
  const [name,setName]=useState(pending?.name??"Codex CLI"),[role,setRole]=useState<1|2>(pending?.role??1);
  const [id,setId]=useState(()=>pending?.clientId??newId());
@@ -42,22 +50,29 @@ export function AgentSetup({callback,pending,board,url,initial,locked,saving,not
        clientId:id,name:name.trim(),boardId:board.id,role,confidential:false,redirects:[{uri:callback}]
      }) as {data:{security:{client:Omit<Registration,"role">}}};
      const client=data.security.client;
-     setClients([{...client,role},...clients.filter(c=>c.id!==client.id)]);select(client.id);
+     update({...client,role},true);
      requestAnimationFrame(()=>firstRow.current?.focus());
      setId(newId());setRole(1);setName("Codex CLI");
      notify("Agent registered. Sign in with Codex to authorize access.");
    }catch(e){notify("Registration unconfirmed. Retry unchanged or reload setup to check.",failureTone(e));}
    finally{saving(false);}
  }
- async function revoke(client:Registration){
-   if(locked||!window.confirm(`Disable “${client.name}” (ID ending in ${client.id.slice(-8)}) and revoke its connections across all boards?`))return;
+ async function setStatus(client:Registration,enabled:boolean){
+   if(locked||pending||!client.administration)return;
+   const label=`“${client.name}” (ID ending in ${client.id.slice(-8)})`;
+   if(!window.confirm(enabled
+     ?`Enable ${label} across all boards? A new login and consent are required. Revoked connections stay revoked.`
+     :`Disable ${label} and revoke its connections across all boards?`))return;
    saving(true);
    try{
-     await mutate("/api/v1/admin/oauth-clients/status",{clientId:client.id,enabled:false,expectedAdministration:client.administration});
-     setClients(clients.filter(c=>c.id!==client.id));select(null);
-     requestAnimationFrame(()=>connect.current?.focus());
-     notify("Codex client disabled and access revoked.");
-   }catch(e){notify("Revocation unconfirmed. Reload setup to check.",failureTone(e));}
+     const {data}=await mutate("/api/v1/admin/oauth-clients/status",{clientId:client.id,enabled,expectedAdministration:client.administration}) as
+       {data:{security:{client:{id:string;enabled:boolean;administration:unknown}}}};
+     const saved=data.security.client;
+     if(saved.id!==client.id||saved.enabled!==enabled||!saved.administration)throw new Error("Unconfirmed status");
+     update({...client,administration:saved.administration},enabled);
+     requestAnimationFrame(()=> (enabled?firstRow:connect).current?.focus());
+     notify(enabled?"Client enabled. Sign in again with Codex.":"Codex client disabled and access revoked.");
+   }catch(e){notify("Client status unconfirmed. Reload setup to check.",failureTone(e));}
    finally{saving(false);}
  }
  return <div className="agent-setup">
@@ -88,8 +103,17 @@ client_id = "${current.id}"
 callback_url = "${callback}"
 callback_port = ${new URL(callback).port}`}/>
      <CopyText notify={notify} label="Login command" value={`codex mcp login ${current.id} --scopes kanban.read${current.role===2?",kanban.write":""}`}/>
-     <button disabled={locked} type="button" onClick={()=>void revoke(current)}>Revoke client access</button>
+     <button disabled={locked||!!pending||!current.administration} type="button" onClick={()=>void setStatus(current,false)}>Revoke client access</button>
    </div>}
    </div>)}
+   {inactive.length>0&&<details className="disabled-clients">
+     <summary>Disabled clients ({inactive.length})</summary>
+     {inactive.map(client=><div key={client.id} className="agent-config">
+       <strong>{client.name} · {roleName(client.role)}</strong>
+       <code>{client.id}</code>
+       <button type="button" disabled={locked||!!pending||!client.administration}
+         onClick={()=>void setStatus(client,true)}>Enable client</button>
+     </div>)}
+   </details>}
  </div>;
 }

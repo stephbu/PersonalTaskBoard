@@ -290,3 +290,5 @@ body:has(.card-dialog[open]){overflow:hidden}
 .member-scope label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
 .member-scope input{flex:none}
 .members .remove-member{color:#982425;background:#fff;border-color:#ce9797}
+.disabled-clients summary{min-height:44px;line-height:44px;cursor:pointer}
+.disabled-clients .agent-config>button{color:#165941}

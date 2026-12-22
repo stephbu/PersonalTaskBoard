@@ -6,7 +6,9 @@ internal static class BoardQueryEndpoints {
         app.MapGet("/api/v1/boards/{id}/states",async(string id,bool? includeClients,HttpContext c,BoardApplication boards)=> {
             var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted,includeClients==true);
             return settings is null?Results.NotFound():Results.Json(new {
-                boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CanManageDeletedCards,canViewMembers=settings.CanViewMembers,settings.CodexClients,
+                boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CanManageDeletedCards,canViewMembers=settings.CanViewMembers,
+                codexClients=settings.CodexClients?.Where(client=>client.Enabled),
+                disabledCodexClients=settings.CodexClients?.Where(client=>!client.Enabled),
                 mcpServerUrl=OAuthRules.Resource,codexCallback=OAuthRules.CodexCallback
             });
         }).RequireAuthorization();

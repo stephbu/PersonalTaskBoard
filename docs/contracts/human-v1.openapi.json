@@ -3237,33 +3237,22 @@
               "null"
             ],
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "integer",
-                  "format": "int64"
-                },
-                "administration": {
-                  "$ref": "#/components/schemas/Revision"
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "role",
-                "administration"
-              ]
+              "$ref": "#/components/schemas/CodexRegistration"
             }
           },
           "canViewMembers": {
             "type": "boolean",
             "description": "True only for a human installation Admin."
+          },
+          "disabledCodexClients": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodexRegistration"
+            },
+            "description": "Disabled public Codex clients for this board with enabled agent identities. Admin only, when includeClients is true."
           }
         },
         "required": [
@@ -5790,6 +5779,30 @@
           "entries",
           "nextCursor",
           "outcome"
+        ]
+      },
+      "CodexRegistration": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "administration": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "administration"
         ]
       }
     },

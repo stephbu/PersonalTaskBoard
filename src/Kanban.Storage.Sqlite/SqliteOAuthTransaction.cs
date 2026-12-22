@@ -35,17 +35,17 @@ internal sealed partial class SqliteBoardTransaction {
         return id;
     }
     public CodexRegistration[] ListCodexClients(string boardId)=>Rows("""
-        SELECT c.Id,c.Name,g.Role,c.Revision,c.Redirects FROM OAuthClients c
+        SELECT c.Id,c.Name,g.Role,c.Revision,c.Redirects,c.Enabled FROM OAuthClients c
         JOIN BoardGrants g ON g.PrincipalId=c.PrincipalId
         JOIN Identities i ON i.Id=c.PrincipalId
-        WHERE g.BoardId=$board AND c.Enabled=1 AND i.Enabled=1 AND c.Confidential=0
+        WHERE g.BoardId=$board AND i.Kind='Agent' AND i.Enabled=1 AND c.Confidential=0
           AND g.Role IN (1,2) AND c.Resource=$resource AND c.Id GLOB 'codex-*'
         ORDER BY c.Name,c.Id
         """,("board",boardId),("resource",OAuthRules.Resource))
         .Where(row=>JsonSerializer.Deserialize<RegisteredRedirect[]>((string)row[4]) is
             [{Uri:OAuthRules.CodexCallback,DynamicLoopbackPort:false}])
         .Select(row=>new CodexRegistration((string)row[0],(string)row[1],(BoardRole)(long)row[2],
-            Version("oauth-client:"+(string)row[0],RevisionDomain.Administration,(long)row[3]))).ToArray();
+            Version("oauth-client:"+(string)row[0],RevisionDomain.Administration,(long)row[3]),(long)row[5]==1)).ToArray();
 
     public OAuthClient? ReadOAuthClient(string id) {
         var row=Rows("SELECT Name,PrincipalId,Confidential,Redirects,Enabled,Revision,Resource FROM OAuthClients WHERE Id=$id",("id",id)).SingleOrDefault();
