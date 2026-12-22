@@ -174,7 +174,8 @@ Detailed agreed operational requirements are in [operations.md](operations.md):
 | R6.13 | Resolve latest supported .NET LTS at build, coherent SDK/target/runtime, record resolved versions/digests |
 | R6.14 | Verified pre-migration snapshot; failed backup/migration blocks upgrade readiness, not an already-running board on ordinary backup failure |
 | R6.15 | OpenAPI `/api/v1` and explicit stable MCP tool contracts; additive changes only within a version; breaking contract gets explicit migration |
-| R6.16 | Liveness/readiness and configurable OTel traces/metrics/logs via OTLP; collector optional; no sensitive payloads |
+| R6.16 | Startup, liveness, readiness, Admin wellness and configurable OTel traces/metrics/logs via OTLP; collector optional; no sensitive payloads |
+| R6.17 | Phase 8 orchestrated deployment on Kubernetes and Azure Container Apps (ACA), with safe instance replacement, ingress, health probes and verified durable storage |
 
 [Container disk layout](container-disk-layout.md) separately specifies application data, key, certificate, ACME, secret and scratch boundaries. No public infrastructure or certificate automation has been provisioned.
 

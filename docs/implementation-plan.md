@@ -226,7 +226,7 @@ Verify every cleared claim has an attributed restore/recovery event and prior hi
 **Work**
 
 - Package one ASP.NET + built-React image, non-root where practical, with documented `/data`, certificate/key/secret and staging mounts from the disk-layout contract. Provide minimal Compose startup and WSL2 equivalents; keep development cert generation/trust outside the image.
-- Add full readiness/liveness, OTel traces/metrics/logs via optional configurable OTLP, runtime/build metadata and Admin operational status. Begin instrumentation in earlier phases and finalize coverage/redaction here. No mandatory collector or product vendor.
+- Implement [startup, liveness, readiness and Admin wellness](operations.md#r616-health-and-opentelemetry), OTel traces/metrics/logs via optional configurable OTLP, runtime/build metadata and Admin operational status. Begin instrumentation in earlier phases and finalize coverage/redaction here. No mandatory collector or product vendor.
 - Verify configured latest-LTS build resolution, asset generation, migrations and pre-upgrade backup on container recreation. Preserve the actual resolved artifact/digests for rollback, without silently changing a running deployment.
 - Add real Codex desktop and GitHub Copilot VS Code/CLI setup and end-to-end tests. Do not assume desktop environment variables, callback formats or credential sharing match CLI. Distinguish per-connection OAuth state from named worker sessions.
 - Apply the per-client refresh gate independently to Codex desktop, GitHub Copilot in VS Code and GitHub Copilot CLI; Codex CLI evidence alone does not certify their credential stores or recovery behavior.
@@ -241,6 +241,7 @@ Clean first setup and subsequent one-command Compose startup, host and WSL2; rea
 
 **Work**
 
+- Implement [R6.17 orchestrated deployment](operations.md#r617-orchestrated-deployments-phase-8). Evaluate Azure Container Apps and Kubernetes separately. Supply reproducible configuration for validated targets and record unsupported combinations.
 - Select Azure hosting with SQLite-compatible durable local storage; one instance only. Verify mounted filesystem locking/durability and data preservation under replacement, not just nominal volume availability.
 - Configure public domain and canonical base URL, OAuth callbacks/resource/issuer, credential separation and intentional migration from localhost. Do not silently accept old audience/callback assumptions.
 - Choose one workable ACME helper/challenge path or optional platform-managed TLS. Direct Kestrel is supported; no required reverse proxy. Keep helper state/certificates outside snapshots and test renewal/activation/reload or controlled restart.
@@ -296,7 +297,8 @@ This is a grouped coverage index, not a substitute for the source requirements o
 | R6.3, R6.6, R6.8–R6.10: deployment; container disk layout | 0, 7–8 | Host/WSL2 recreation and mount persistence; certificate trust; SQLite filesystem checks; public TLS renewal/activation and Azure durability |
 | R6.11, R6.13: capacity and builds | 0, 7 | Measured representative worker/card fixtures; coherent resolved LTS build/test artifacts and recorded versions/digests |
 | R6.15: published contracts | 0, 4–5, 7–8 | Version advertisement; OpenAPI/MCP baselines and compatibility checks; semantic cases; explicit migration for breaking changes |
-| R6.16: health and telemetry | 0, 7 | Maintenance/migration readiness; redaction/correlation; bounded exporter failure isolation; backup warnings without ordinary downtime |
+| R6.16: health and telemetry | 0, 7 | Probe status transitions during startup, storage failure, recovery and draining; separate wellness alerts; redaction/correlation; bounded exporter failure isolation; backup warnings without ordinary downtime |
+| R6.17: orchestrated deployment | 8 | Per-target probe and ingress checks, overlapping rollout with a single writer, termination during a write, rescheduling with data and keys intact, failed mount refusal and safe rollback under R6.14 |
 | R1.8: named client rollout | 4, 7–8 | Exact-version sign-in/session/claim/finish proofs for each client; separate refresh evidence; recorded connectivity/unsupported limits |
 
 ## Completion definition
