@@ -82,6 +82,7 @@ for path,methods in human['paths'].items():
         assert method=='post' and op['security']==[{'SessionCookie':[],'CsrfCookie':[],'CsrfHeader':[]}],path
 
 reads={
+    'admin/oauth-clients/{id}':'OAuthClient',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
     'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
@@ -99,7 +100,21 @@ board_writes={
     'states/rename':('RenameState',('expectedAdministration',)),
     'states/remove':('RemoveState',('expectedAdministration','expectedSourceOrder','expectedDestinationOrder')),
 }
+# Administration revisions travel in the JSON body for these endpoints.
+admin_commands={
+    'admin/agents':('RegisterAgent','AgentResult'),
+    'admin/agents/status':('SetAgentStatus','AgentResult'),
+    'admin/oauth-clients':('RegisterClient','RegisterClientResult'),
+    'admin/oauth-clients/provision':('ProvisionClient','ProvisionClientResult'),
+    'admin/oauth-clients/status':('SetClientStatus','ClientResult'),
+    'admin/credentials/rotate':('RotateCredential','RotateCredentialResult'),
+    'admin/credentials/revoke':('RevokeCredential','RevokeCredentialResult'),
+    'admin/delegations/revoke':('RevokeDelegation','RevokeDelegationResult'),
+}
+creates={'RegisterAgent','RegisterClient','ProvisionClient'}
 writes={
+    **{path:(command,() if command in creates else ('expectedAdministration',))
+       for path,(command,_) in admin_commands.items()},
     **board_writes,
     'grants':('GrantBoard',()),
     'operation-contexts':('ContextRequest',()),
@@ -136,6 +151,19 @@ for route,(command,revisions) in writes.items():
     body=op['requestBody']
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'
+    if route in admin_commands:
+        result=admin_commands[route][1]
+        schema=schemas[command]
+        defaults={key for key,value in schema['properties'].items() if value.get('default') is False}
+        assert set(schema['properties'])-defaults==set(schema['required']),route
+        if revisions: assert {'412','428'}<=set(op['responses']),route
+        data=schemas[result]['properties']['data']
+        assert 'security' in data['required'],route
+        if command in {'SetAgentStatus','SetClientStatus'}:
+            assert defaults=={'enabled'},route
+        if command in {'ProvisionClient','RegisterClient'}:
+            assert defaults=={'confidential'},route
+            assert schema['then']['properties']['redirects']['minItems']==1,route
     if route=='grants':
         result='GrantResult'
         assert {'412','428'}<=set(op['responses'])
@@ -164,3 +192,9 @@ for route,(command,revisions) in writes.items():
         for field in revisions:
             assert schemas[command]['properties'][field]['$ref']=='#/components/schemas/Revision',field
 print('PASS human HTTP routes, request and response schemas, session, CSRF and board/state/card/grant revision predicates')
+
+
+assert schemas['ProvisionClient']['properties']['role']['enum']==[1,2]
+assert 'secret' not in schemas['OAuthClient']['properties']
+assert 'secret' not in schemas['Credential']['properties']
+print('PASS human OAuth administration request and response contracts')

@@ -1,5 +1,6 @@
 using Kanban.Application;
 using System.Security.Cryptography;
+if (args is ["--human-contract",var path]) { await HumanContractProof.RunAsync(path); return; }
 if (args is ["--sqlite-proof"]) { await PhaseOneProof.RunAsync(); return; }
 if (args is ["--sqlite-restart-proof", ..]) { PhaseOneProof.CheckRestartProcess(args); return; }
 if (args is ["--worker-replay-proof", ..]) { PhaseTwoProof.CheckRestartProcess(args); return; }

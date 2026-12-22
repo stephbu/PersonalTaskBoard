@@ -17,3 +17,4 @@ npm run build --prefix src/Kanban.Web
 mkdir -p src/Kanban.Server/wwwroot
 cp -R src/Kanban.Web/dist/. src/Kanban.Server/wwwroot/
 sh src/Build/dotnet-build.sh /tmp/ptb-publish
+dotnet run --project src/Tests/Kanban.Tests -c Release --no-build -- --human-contract "$PWD/docs/contracts/human-v1.openapi.json"

@@ -1,0 +1,71 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+internal static class HumanContractProof {
+    public static async Task RunAsync(string path) {
+        using var contract=JsonDocument.Parse(File.ReadAllBytes(path));
+        var expected=contract.RootElement.GetProperty("paths").EnumerateObject()
+            .SelectMany(route=>route.Value.EnumerateObject().Select(op=>op.Name.ToUpperInvariant()+" "+route.Name))
+            .ToHashSet(StringComparer.Ordinal);
+        await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false);
+        var routes=(IEndpointRouteBuilder)host.App;
+        var actual=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var endpoint in routes.DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>()) {
+            var pattern=endpoint.RoutePattern.RawText;
+            if(pattern is null || !pattern.StartsWith("/api/v1/",StringComparison.Ordinal))continue;
+            var methods=endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()
+                ?? throw new InvalidOperationException("Missing HTTP method for "+pattern);
+            foreach(var method in methods.HttpMethods) {
+                var key=method+" "+pattern.Replace("{claimId:guid}","{claimId}",StringComparison.Ordinal);
+                if(!actual.Add(key))throw new InvalidOperationException("Duplicate endpoint: "+key);
+            }
+        }
+        if(!actual.SetEquals(expected))
+            throw new InvalidOperationException("Undocumented: "+string.Join(", ",actual.Except(expected))+
+                " Missing: "+string.Join(", ",expected.Except(actual)));
+        Console.WriteLine($"PASS {actual.Count} registered human API operations match OpenAPI");
+        await CheckAdminDefaults(new PhaseThreeProof.Browser(host));
+    }
+
+    static async Task CheckAdminDefaults(PhaseThreeProof.Browser owner) {
+        await owner.Login("owner");
+        async Task<JsonElement> Post(string route,object body) {
+            using var response=await owner.Post("/api/v1/"+route,body);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        async Task<JsonElement> Command(string route,object fields) {
+            var context=await Post("operation-contexts",new{});
+            var request=JsonSerializer.SerializeToElement(fields).EnumerateObject()
+                .ToDictionary(p=>p.Name,p=>p.Value);
+            request["operationContext"]=context.GetProperty("operationContext");
+            request["operationNonce"]=JsonSerializer.SerializeToElement(Guid.NewGuid().ToString("N"));
+            return (await Post(route,request)).GetProperty("data");
+        }
+        var board=(await Command("setup",new{name="Contract board"})).GetProperty("board");
+        var redirects=new[]{new{uri="http://127.0.0.1:7444/callback"}};
+        var provision=await Command("admin/oauth-clients/provision",new{
+            name="Test agent",clientId="proof-one",boardId=board.GetProperty("id"),role=1,redirects});
+        var agent=provision.GetProperty("security").GetProperty("agent");
+        var principalId=agent.GetProperty("id");
+        var registration=await Command("admin/oauth-clients",new{
+            name="Test client",clientId="proof-two",principalId,redirects});
+        foreach(var data in new[]{provision,registration}) {
+            var security=data.GetProperty("security");
+            if(security.GetProperty("client").GetProperty("confidential").GetBoolean() ||
+               security.GetProperty("issuedCredential").ValueKind!=JsonValueKind.Null)
+                throw new InvalidOperationException("Unexpected credential for default public registration");
+        }
+        var client=registration.GetProperty("security").GetProperty("client");
+        var clientStatus=await Command("admin/oauth-clients/status",new{
+            clientId="proof-two",expectedAdministration=client.GetProperty("administration")});
+        var agentStatus=await Command("admin/agents/status",new{
+            principalId,expectedAdministration=agent.GetProperty("administration")});
+        if(clientStatus.GetProperty("security").GetProperty("client").GetProperty("enabled").GetBoolean() ||
+           agentStatus.GetProperty("security").GetProperty("agent").GetProperty("enabled").GetBoolean())
+            throw new InvalidOperationException("Unexpected v1 status default");
+        Console.WriteLine("PASS v1 public registration and disabled status defaults over HTTP");
+    }
+}

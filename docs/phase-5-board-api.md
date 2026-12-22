@@ -463,3 +463,22 @@ The device settings test checks manual refresh at a nonzero scroll position, the
 Card details disables saving, changing priority and reloading while offline. The local draft stays open. On reconnect, a fresh ownership read determines whether content can be edited. If a worker claimed the card during the interruption, the title stays locked and the Contributor can save tags separately.
 
 The touch browser proof reproduced an enabled priority button offline before the fix. It then verified that title and tag drafts survived a simulated disconnect, new claim and subsequent release, with no automatic writes. All four browser checks passed sequentially alongside 20 frontend unit tests.
+
+### OAuth administration contract
+
+The [human OpenAPI draft](contracts/human-v1.openapi.json) covers nine additional installation Admin operations. These routes require a Google-authenticated human Admin. Writes also require CSRF protection, an operation context and a nonce. Use the relevant resource’s administration revision for status, rotation or revocation.
+
+| Route under `/api/v1/admin/` | Purpose |
+| --- | --- |
+| `POST agents`, `POST agents/status` | Register a separate identity or change its enabled status |
+| `GET oauth-clients/{id}`, `POST oauth-clients` | Read client metadata or register a client for an existing identity |
+| `POST oauth-clients/provision` | Create an agent, client and grant on one board in one transaction |
+| `POST oauth-clients/status` | Enable or disable a client across boards |
+| `POST credentials/rotate`, `POST credentials/revoke` | Issue a replacement credential or revoke an individual credential |
+| `POST delegations/revoke` | Revoke one delegated grant |
+
+Treat confidential issuance results as secrets. Never include them in logs or screenshots. Client metadata reads exclude secrets. Public Codex registration requires a callback and uses no client secret.
+
+Always send `enabled` and `confidential` explicitly. **Omitting `enabled` disables the target** on the v1 status endpoints when the caller supplies a valid revision. Omitting `confidential` selects public registration and requires at least one redirect. Use exact HTTPS callbacks or numeric HTTP loopback callbacks. Dynamic port matching applies only when explicitly enabled for loopback.
+
+OpenAPI 3.1 validation passed. Existing paths and schemas were unchanged. The host verification script compares method and path pairs from the ASP.NET test server with the draft. All 39 operations matched. Isolated HTTP tests confirmed the registration and status defaults for both agents and clients. This checks route coverage and selected behaviors. It does not validate every response against its schema.
