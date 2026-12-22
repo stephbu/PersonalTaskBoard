@@ -82,6 +82,7 @@ for path,methods in human['paths'].items():
         assert method=='post' and op['security']==[{'SessionCookie':[],'CsrfCookie':[],'CsrfHeader':[]}],path
 
 reads={
+    'admin/boards/{id}/invitations':'PendingInvitations',
     'admin/oauth-clients/{id}':'OAuthClient',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
@@ -112,7 +113,14 @@ admin_commands={
     'admin/delegations/revoke':('RevokeDelegation','RevokeDelegationResult'),
 }
 creates={'RegisterAgent','RegisterClient','ProvisionClient'}
+invitation_commands={
+    'admin/invitations':('InviteMember','InviteResult',()),
+    'admin/invitations/cancel':('CancelInvitation','CancelInvitationResult',('expectedAdministration',)),
+    'invitations/preview':('PreviewInvitation','InvitationPreview',()),
+    'invitations/accept':('AcceptInvitation','GrantResult',()),
+}
 writes={
+    **{path:(command,revisions) for path,(command,_,revisions) in invitation_commands.items()},
     **{path:(command,() if command in creates else ('expectedAdministration',))
        for path,(command,_) in admin_commands.items()},
     **board_writes,
@@ -151,6 +159,13 @@ for route,(command,revisions) in writes.items():
     body=op['requestBody']
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'
+    if route in invitation_commands:
+        result=invitation_commands[route][1]
+        if command=='InviteMember':
+            assert schemas[command]['properties']['role']['default']==1
+        if command in {'PreviewInvitation','AcceptInvitation'}:
+            assert schemas[command]['properties']['token']['writeOnly']
+            assert 'email' not in schemas[command]['properties']
     if route in admin_commands:
         result=admin_commands[route][1]
         schema=schemas[command]
@@ -187,7 +202,7 @@ for route,(command,revisions) in writes.items():
     if command in ('RecoverClaim','DeleteCard','RestoreCard'):
         assert any(p['in']=='header' and p['name']=='If-Match' and p['required'] for p in op['parameters'])
         if command=='RecoverClaim': assert 'reason' in schemas[command]['required']
-    if command!='ContextRequest':
+    if command not in ('ContextRequest','PreviewInvitation'):
         assert {'operationContext','operationNonce',*revisions}<=set(schemas[command]['required']),route
         for field in revisions:
             assert schemas[command]['properties'][field]['$ref']=='#/components/schemas/Revision',field

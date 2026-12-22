@@ -16,3 +16,7 @@ export function roleChange(boardId:string,{enabled,grant}:Member){
    ifMatch:grant.administrationIfMatch
  };
 }
+
+export function roleName(role:number){
+ return role===1?"Reader":role===2?"Contributor":"Unknown role";
+}

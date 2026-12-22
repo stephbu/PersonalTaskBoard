@@ -24,7 +24,9 @@ public sealed record BoardMember(GrantInfo Grant,bool Enabled);
 public sealed record MemberPage(Outcome Outcome,BoardMember[] Entries,string? NextCursor);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
-public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null);
+public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    InvitationLink? Invitation = null);
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
     string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
@@ -53,6 +55,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     Guid Generation { get; }
     DateTimeOffset Now { get; }
     bool IsEnabled(string principalId);
+    string[] PendingInvitations(string boardId);
     bool IsHumanAdministrator(IAuthenticatedActor actor);
     bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability = ColumnCapability.General);
     bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource);

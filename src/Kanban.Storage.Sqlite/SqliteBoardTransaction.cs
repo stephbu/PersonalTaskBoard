@@ -132,6 +132,22 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         return new(new(id,(string)r[0],(string)r[1],(string)r[2],r[3] is DBNull ? null : (string)r[3],tags,(long)r[4]!=0,Version(id,RevisionDomain.ContentState,(long)r[5]),Version(id,RevisionDomain.Metadata,(long)r[6])),(long)r[7]);
     }
     // Grants are inserted or revised in place, including when a state is removed.
+    // Immutable issue and terminal events are read under the same immediate
+    // transaction as the grant. Ignore unrelated audit reasons, which need not be JSON.
+    public string[] PendingInvitations(string boardId) => Rows("""
+        WITH issued AS MATERIALIZED (
+            SELECT Reason FROM Audit WHERE Generation=$generation AND EventType='invitation.issued'
+        )
+        SELECT json_extract(Reason,'$.sealedTicket') FROM issued
+        WHERE json_extract(Reason,'$.boardId')=$board AND json_extract(Reason,'$.expires')>$now
+          AND json_extract(Reason,'$.id') NOT IN (
+            SELECT Reason FROM Audit WHERE Generation=$generation
+              AND EventType IN ('invitation.accepted','invitation.canceled') AND Reason IS NOT NULL
+          )
+        ORDER BY json_extract(Reason,'$.expires'),json_extract(Reason,'$.id')
+        """,("generation",Generation.ToString()),("board",boardId),("now",Now.ToUnixTimeMilliseconds()))
+        .Select(row=>(string)row[0]).ToArray();
+
     const string HumanGrants = " FROM BoardGrants g JOIN Identities i ON i.Id=g.PrincipalId WHERE g.BoardId=$board AND i.Kind='Human'";
     public long HumanGrantVersion(string boardId) =>
         Convert.ToInt64(Scalar("SELECT COALESCE(SUM(g.Revision+i.Revision),0)"+HumanGrants,("board",boardId)));

@@ -414,7 +414,7 @@ Review reruns of eight synthetic Chromium scenarios passed, including a worker c
 
 ### Viewing board members
 
-Installation Admins can open **Board setup → Members** to inspect explicit human grants. The list shows stable principal IDs, roles, disabled accounts and allowed states. All states and no states are distinct. Automatic Admin access does not create a row. Agent registrations remain under AI Agents. Reload members to check for access changes.
+Installation Admins can open **Board setup → People → Authorized Users** to inspect explicit human grants. The list shows stable principal IDs, roles, disabled accounts and allowed states. All states and no states are distinct. Automatic Admin access does not create a row. Agent registrations remain under AI Agents. Reload members to check for access changes.
 
 `GET /api/v1/admin/boards/{id}/members` accepts a limit of 1–50 (default 50) and an optional URL-encoded cursor. Each entry includes the enabled flag and grant with its own administration revision and validator. No Google subject, email or credential is returned. Current human Admin authority is required on every page. Inaccessible boards return 404. Invalid cursors return 400. A change to the human grants or restore generation invalidates traversal with 409. The browser discards stale results before offering reload.
 
@@ -424,11 +424,11 @@ Apple container 1.2.0 passed `python3 src/Build/test-apple-containers.py` for Me
 
 ### Changing a member’s role
 
-Under **Board setup → Members**, locate an existing grant by its stable principal ID. Choose **Make Contributor** or **Make Reader** and confirm the principal, board and role. A disabled account cannot be changed from this panel. Installation Admin status, invitations, agent access and state selection are separate from this action.
+Under **Board setup → People → Authorized Users**, locate an existing grant by its stable principal ID. Choose **Make Contributor** or **Make Reader** and confirm the principal, board and role. A disabled account cannot be changed from this panel. Installation Admin status, invitations, agent access and state selection are separate from this action.
 
 The client submits the grant’s own revision and quoted validator to `POST /api/v1/grants`. It sends the existing state selection verbatim, preserving the distinction between all states, an empty selection and specific states. Missing scope or revision data disables the action. Worker-specific restrictions are omitted so the service preserves them.
 
-After a change or a stale revision, the list reloads from the first page. Review the refreshed grant before trying again. If the response is lost, close setup and use **Retry original save** to reuse the same operation. Reopen Members to review access.
+After a change or a stale revision, the list reloads from the first page. Review the refreshed grant before trying again. If the response is lost, close setup and use **Retry original save** to reuse the same operation. Reopen People to review access.
 
 Role editing passed 20 frontend tests in `bash src/Build/verify.sh` and Apple container 1.2.0 verification via `python3 src/Build/test-apple-containers.py` on Linux ARM64 image `sha256:eca4ea7c182c1ed5f19b2f4b41f6c990d1b1df2a0bedf22ee60ff97835f8eaf9`. A synthetic mobile browser tested cancellation, disabled accounts, both role changes, state scope, pre-send failure, stale revisions and lost-response retry. No live grants changed.
 
@@ -482,3 +482,23 @@ Treat confidential issuance results as secrets. Never include them in logs or sc
 Always send `enabled` and `confidential` explicitly. **Omitting `enabled` disables the target** on the v1 status endpoints when the caller supplies a valid revision. Omitting `confidential` selects public registration and requires at least one redirect. Use exact HTTPS callbacks or numeric HTTP loopback callbacks. Dynamic port matching applies only when explicitly enabled for loopback.
 
 OpenAPI 3.1 validation passed. Existing paths and schemas were unchanged. The host verification script compares method and path pairs from the ASP.NET test server with the draft. All 39 operations matched. Isolated HTTP tests confirmed the registration and status defaults for both agents and clients. This checks route coverage and selected behaviors. It does not validate every response against its schema.
+
+### People and invitations
+
+Installation Admins open **Board setup → People**.
+
+- **Authorized Users** shows explicit human grants, state restrictions and role changes. Installation Admins have implicit access.
+- **Invites** creates a single-use link for a Google account email and all states on this board. Reader is the default. Choose Contributor explicitly to allow editing. Share the link privately. No email is sent.
+- **Pending Responses** shows unexpired invitations awaiting acceptance. Show link generates another copy for the same invitation without extending its deadline. Cancel invitation invalidates all copies. To change a pending role, cancel the invitation first.
+
+The recipient previews the board and role before accepting. A verified Google email must match, ignoring case. Membership binds to the stable Google issuer and subject. A second invitation cannot replace an existing grant. An Admin must use Authorized Users to change it. The localhost demo requires the recipient to use a separate browser profile on the same host.
+
+The [HTTP contract](contracts/human-v1.openapi.json) includes Admin issuance, listing and cancellation, plus recipient preview and acceptance. The opaque token travels in a URL fragment, which the app removes before making API requests. If sign-in is required, the app temporarily saves the token in tab session storage across the Google redirect. Tokens travel to the API in POST bodies only. Preview requires a session and CSRF but grants no access. Keep invitation links, request bodies and issuance responses out of logs.
+
+Set `Invitations:LifetimeDays` to 1–365 days, default 7. The deadline uses transaction time and stays fixed. Data Protection uses separate purposes for the recipient link and the encrypted issuance receipt. Only an opaque ID is used to match acceptance or cancellation to the issuance. The current SQLite implementation derives pending invitations from immutable audit events in the active installation generation. It needs no schema migration, but scans the generation’s journal. Review projection performance and exclude protected invitation material from portable exports before Phase 6. The grant, acceptance and retry result commit together. An old generation cannot redeem a link.
+
+`InvitationProof` uses an isolated OIDC backchannel and real SQLite to check authorization, CSRF, email verification, tampering, replay, role preservation, expiry, cancellation and competing subjects. The 320 px touch browser test uses synthetic responses. Live two-account Google redemption remains open.
+
+Verification passed with `bash src/Build/verify.sh` and `python3 src/Build/test-apple-containers.py` using the recorded stack in `src/Build/stack.json`. Linux ARM64 image `sha256:4097d566f535c08195b1b721e2ded928fde98c9ba236f8da83082d12d6dd742d` passed restricted-write and restart checks. All five Chromium cases passed with `node --test --test-concurrency=1 src/Tests/Web/*.browser.cjs`, including simulated sign-in navigation with the invitation token absent from request URLs.
+
+If a pending receipt cannot be decrypted, the board’s invitation operations fail closed. Restore access to the original Data Protection keys or wait for that receipt to expire. Skipping unreadable receipts could allow duplicate invitations.

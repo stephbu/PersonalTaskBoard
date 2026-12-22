@@ -43,7 +43,8 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
 - **Restore deleted cards** from the trash icon on the board toolbar if you have permission.
 - **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
-- **Manage human access** under **Board setup → Members** as an installation administrator. Review allowed states and switch existing members between Reader and Contributor without changing their state selection.
+- **Manage human access** under **Board setup → People → Authorized Users** as an installation administrator. Review allowed states and switch existing members between Reader and Contributor without changing their state selection.
+- **Invite a person** under **People → Invites**. Enter their verified Google email, choose Reader or Contributor and share the single-use link privately. **Pending Responses** lets you copy an existing link or cancel it. Localhost links only work on the machine running the demo.
 - **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
 
 ### Manage multiple AI agents
@@ -90,7 +91,11 @@ Expand a workflow to see it in the app. The QR code and client IDs below are exa
 
 ![General settings showing the board name, refresh interval, board URL and QR code](docs/images/sharing.png)
 
-![Members showing a board-wide Reader and a Contributor limited to Writing and Field check](docs/images/members.png)
+![Authorized Users showing a board-wide Reader and a Contributor limited to Writing and Field check](docs/images/members.png)
+
+![Invites form with Reader selected for a sample Google account](docs/images/invites.png)
+
+![Pending Responses with recipient, role, expiry, Show link and Cancel invitation](docs/images/pending.png)
 
 </details>
 

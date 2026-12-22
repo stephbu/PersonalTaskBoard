@@ -1,5 +1,6 @@
 using Kanban.Application;
 using System.Security.Cryptography;
+if (args is ["--invitation-proof"]) { await InvitationProof.RunAsync(); return; }
 if (args is ["--human-contract",var path]) { await HumanContractProof.RunAsync(path); return; }
 if (args is ["--sqlite-proof"]) { await PhaseOneProof.RunAsync(); return; }
 if (args is ["--sqlite-restart-proof", ..]) { PhaseOneProof.CheckRestartProcess(args); return; }
@@ -37,4 +38,5 @@ await PhaseFourProof.RunAsync();
 await PhaseFiveSearchProof.RunAsync();
 await AdministratorPrincipalProof.RunAsync();
 await BoardStatesProof.RunAsync();
+await InvitationProof.RunAsync();
 sealed class Clock : TimeProvider { public DateTimeOffset Utc=DateTimeOffset.Parse("2026-12-15T12:00:00Z"); public override DateTimeOffset GetUtcNow()=>Utc; }

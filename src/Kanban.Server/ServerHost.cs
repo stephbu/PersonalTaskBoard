@@ -62,6 +62,7 @@ public static class ServerHost {
         });
         var visibility=builder.Configuration.GetSection("Visibility").Get<DoneVisibilityPolicy>()??new();visibility.Validate();builder.Services.AddSingleton(visibility);
         builder.Services.AddSingleton<MutationPipeline>();builder.Services.AddSingleton<BoardApplication>();builder.Services.AddSingleton<BoardSearch>();
+        builder.Services.AddSingleton<IInvitationProtector,InvitationProtector>();builder.Services.AddSingleton<BoardInvitations>();
         var oauthTiming=new OAuthTimingPolicy {AccessLifetime=TimeSpan.FromMinutes(builder.Configuration.GetValue("OAuth:AccessLifetimeMinutes",60)),RefreshIdle=TimeSpan.FromDays(builder.Configuration.GetValue("OAuth:RefreshIdleDays",30))};
         oauthTiming.Validate();builder.Services.TryAddSingleton(oauthTiming);
         builder.Services.TryAddSingleton<IRefreshIssuanceGate,VerifiedRefreshGate>();
@@ -224,6 +225,7 @@ public static class ServerHost {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
         app.MapBoardQueries(settings.Origin);
+        app.MapInvitations(settings.Origin);
         app.MapPost("/api/v1/admin/claims/{claimId:guid}/recover", RecoverClaim).RequireAuthorization();
         MapMutation<ReorderStateMutation>(app,"/api/v1/states/reorder");
         MapMutation<AddStatesMutation>(app,"/api/v1/states/add");

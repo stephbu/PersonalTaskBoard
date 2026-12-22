@@ -10,6 +10,7 @@ import {CardHistory} from "./CardHistory";
 import {initialRefresh,scheduleRefresh} from "./refresh";
 import {priorityChange,stateMove,type PriorityChange,type StateMove} from "./priority";
 import {usePriorityDrag} from "./usePriorityDrag";
+import {InvitationLanding,readInvitation} from "./InvitationLanding";
 import {BoardSetup} from "./BoardSetup";
 import {DeletedCards} from "./DeletedCards";
 import {deletePath,restorePath,lifecycleInput} from "./cardLifecycle";
@@ -392,8 +393,11 @@ function App(){
    await recoverySaved();
    return;
  }
+ if(original.path.startsWith("/api/v1/admin/invitations")){
+   setNotice("Invitation change confirmed. Open People → Pending Responses to review it.");return;
+ }
  if(original.path==="/api/v1/grants"){
-   setNotice("Role change confirmed. Reopen Members to review access.");return;
+   setNotice("Role change confirmed. Reopen People to review access.");return;
  }
  if(original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
@@ -653,4 +657,5 @@ function App(){
  </div></>}
  </main>;
 }
-createRoot(document.getElementById("root")!).render(<App/>);
+const invitation=readInvitation();
+createRoot(document.getElementById("root")!).render(invitation?<InvitationLanding token={invitation}/>:<App/>);

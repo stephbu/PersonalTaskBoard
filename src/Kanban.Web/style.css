@@ -280,3 +280,8 @@ body:has(.card-dialog[open]){overflow:hidden}
 .members code{font-size:12px;user-select:all}
 .members [role=status]:empty{display:none}
 .members article button{margin:8px 0 0 auto}
+.people{min-width:0}
+.people-nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px 12px;border-bottom:1px solid #cad6ce}
+.people-nav button{flex:auto;font-size:14px}
+.people-nav button[aria-pressed=true]{background:#d2eade;border-color:#357857;color:#114e36}
+.people form p{order:0;overflow-wrap:anywhere}

@@ -177,13 +177,13 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
-[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins and supports [confirmed role changes](phase-5-board-api.md#changing-a-members-role) that preserve state restrictions. Single-use invitations remain open.
+[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins and supports [confirmed role changes](phase-5-board-api.md#changing-a-members-role) that preserve state restrictions. The [People tab](phase-5-board-api.md#people-and-invitations) separates Authorized Users, Invites and Pending Responses.
 
 **Remaining Phase 5 work**
 
 | Area | Next deliverable |
 | --- | --- |
-| Invitations and membership | Issue copyable, single-use links bound to a verified email, board and role. Default to Reader and seven days. Prove atomic Google redemption, expiry, duplicate handling and no silent role elevation. Complete access removal and state-scope editing. |
+| Invitations and membership | Confirm the invitation journey with separate live Google identities. Complete access removal and state-scope editing. |
 | Identity and client administration | Complete human account status management. Expose the existing registered-agent, client, credential rotation and revocation operations in the Admin UI, including permission scopes and selected claim sources and move destinations. |
 | Behavior settings | Provide editable global defaults and board overrides, including Done inactivity, explicit disable, reset to inherit and effective value/source. Enforce the separate human Admin and board Contributor permissions. |
 | Contracts and acceptance | Keep the [human API](phase-5-board-api.md#oauth-administration-contract) current as endpoints are added. Verify actual payloads, permission failures and shared HTTP/MCP outcomes. Complete Chrome and Edge touchscreen, focus and on-screen keyboard acceptance at 1920 × 720 and record the results against the exit criteria below. |

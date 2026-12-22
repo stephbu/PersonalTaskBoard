@@ -1,5 +1,5 @@
 import {StateHandle} from "./StateHandle";
-import {Members} from "./Members";
+import {People} from "./People";
 import {ColorButton,type useColumnColors} from "./ColumnColors";
 import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
 import {QRCodeSVG} from "qrcode.react";
@@ -123,7 +123,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
    dialog.current?.close();
    onClose();
  }
- const sections=["General","States",...(settings?.canViewMembers?["Members"]:[]),...(settings?.mcpServerUrl||settings?.codexClients?["AI Agents"]:[])];
+ const sections=["General","States",...(settings?.canViewMembers?["People"]:[]),...(settings?.mcpServerUrl||settings?.codexClients?["AI Agents"]:[])];
  const current=sections.includes(section)?section:"General";
  return <dialog ref={dialog} id="board-setup" aria-labelledby="setup-heading"
    onCancel={event=>{event.preventDefault();close();}}>
@@ -199,7 +199,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,pendingRegis
      {input&&additions.some(n=>!n)&&<p>Enter a name between each comma.</p>}
    </form>}
    </section>
-   {current==="Members"&&settings?.canViewMembers&&<Members boardId={boardId} boardName={settings.board.name}
+   {current==="People"&&settings?.canViewMembers&&<People boardId={boardId} boardName={settings.board.name}
      columns={settings.columns} locked={locked} saving={setSaving} notify={setStatus} mutate={mutate}/>}
    <section aria-label="AI Agents" hidden={current!=="AI Agents"} className="editor setup">
    {settings?.mcpServerUrl&&<div>
