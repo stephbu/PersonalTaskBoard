@@ -457,3 +457,9 @@ Run the browser proofs with `node --test --test-concurrency=1 src/Tests/Web/*.br
 This exercises the production web bundle with intercepted responses. It does not establish server concurrency, physical touch keyboard behavior or branded Chrome and Edge compatibility.
 
 The device settings test checks manual refresh at a nonzero scroll position, then selects 10, 30 and 60 seconds from Board setup while a new card is open. It verifies each interval boundary and checks that the last selection survives a board reload. Going offline keeps the draft editable and disables **Create card**. The test edits the draft offline and requests form submission directly. Neither board nor Ready polling continues while offline. Reconnecting refreshes both once and enables submission without sending a write. The test reproduced the previously enabled offline button before the fix. All three browser tests passed sequentially.
+
+### Card details after a disconnect
+
+Card details disables saving, changing priority and reloading while offline. The local draft stays open. On reconnect, a fresh ownership read determines whether content can be edited. If a worker claimed the card during the interruption, the title stays locked and the Contributor can save tags separately.
+
+The touch browser proof reproduced an enabled priority button offline before the fix. It then verified that title and tag drafts survived a simulated disconnect, new claim and subsequent release, with no automatic writes. All four browser checks passed sequentially alongside 20 frontend unit tests.

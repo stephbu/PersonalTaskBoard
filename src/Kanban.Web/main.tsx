@@ -334,7 +334,7 @@ function App(){
  const nextCard=index<0?undefined:page?.cards[index+1];
  async function rank(before:boolean){
    const anchor=before?previousCard:nextCard;
-   if(!selected||busy||!canEditCards||!page||!anchor)return;
+   if(!selected||busy||offline||!canEditCards||!page||!anchor)return;
    const change=priorityChange(selected,anchor,before,page.orderRevision);
    if(change)await savePriority(change,selected.metadataIfMatch);
  }
@@ -439,10 +439,10 @@ function App(){
  }
  const tagsOnly=contentDirty&&tagsDirty&&contentReadOnly&&!override;
  const saveContent=!tagsOnly&&(contentDirty||Boolean(override));
- const canSave=canEditCards&&!busy&&!pending.current&&!recovery&&(saveContent||tagsDirty)&&
+ const canSave=canEditCards&&!busy&&!offline&&!pending.current&&!recovery&&(saveContent||tagsDirty)&&
    (!saveContent||Boolean(title.trim())&&(override?overrideReady&&Boolean(override.reason.trim()):!contentReadOnly));
  async function save(){
-   if(!selected||busy||!canEditCards||pending.current)return;
+   if(!selected||busy||offline||!canEditCards||pending.current)return;
    if(recovery?(!overrideReady||!override?.reason.trim()):!canSave)return;
    const original=selected,start=disconnects.current;
    const sent=parseTags(tags);
@@ -640,11 +640,11 @@ function App(){
  <form id="card-fields" onSubmit={e=>{e.preventDefault();void save();}}><label>Title<input disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={title} onChange={e=>setTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={override?!!recovery||!overrideReady:contentReadOnly} value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label>
  <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards||!!recovery} value={tags} onChange={e=>setTags(e.target.value)} rows={3}/></label>
  </form>
- {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}
+ {canEditCards&&<><div className="priority" aria-label="Card priority"><strong>Priority</strong><button title="Move up in priority" aria-label="Move up in priority" disabled={busy||offline||!previousCard} onClick={()=>void rank(true)}><Icon name="up"/></button><button title="Move down in priority" aria-label="Move down in priority" disabled={busy||offline||!nextCard} onClick={()=>void rank(false)}><Icon name="down"/></button></div><form onSubmit={e=>{e.preventDefault();void move();}}><label>Move to state<select disabled={busy||!!override||contentReadOnly} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Choose a destination</option>{columns.filter(c=>c.id!==selected.columnId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button disabled={busy||!!override||editingDraft||!destination||contentReadOnly}><Icon name="move"/>Move</button></form>{editingDraft&&<p>Save your edits before moving this card.</p>}</>}
  <div className="card-actions">
  {canManageDeleted&&canEditCards&&!override&&<button type="button" className="delete-card" disabled={!canDelete}
    onClick={()=>void changeDeletion(selected,selected.columnId,true,activity?.contentIfMatch)}><Icon name="trash"/>Delete card</button>}
- <button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button>
+ <button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||offline||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button>
  {canEditCards&&!recovery&&<button form="card-fields" type="submit" className={override?"end-claim":"primary"} disabled={!canSave}>
    {override?"End claim and save":tagsOnly?"Save tags":"Save changes"}
  </button>}

@@ -144,3 +144,39 @@ test('Device intervals preserve a new card through polling, disconnection and re
  await button('Board setup').tap();
  assert.equal(await interval.inputValue(),'60');
 });
+
+test('An offline edit keeps drafts and rechecks ownership on reconnect',async t=>{
+ const {page,lane,button,posts}=await openBoard(t);
+ await lane.locator('.card').nth(24).tap();
+ await page.getByText('Not currently claimed').waitFor();
+ const title=page.getByRole('textbox',{name:'Title',exact:true});
+ const tags=page.getByRole('textbox',{name:/Routing tags/});
+ await title.fill('Review east gate');
+ await tags.fill('FIELD');
+ const controls=['Move up in priority','Move down in priority','Reload current card'];
+ for(const name of controls)assert(await button(name).isEnabled(),name);
+ await page.context().setOffline(true);
+ await page.locator('.offline-status').waitFor();
+ await tags.fill('FIELD\nMAPS');
+ await tags.evaluate(field=>field.form.requestSubmit());
+ for(const name of [...controls,'Save tags'])assert(await button(name).isDisabled(),name);
+ assert.equal(await title.isEditable(),false);
+ assert.deepEqual(posts,[]);
+ await page.route('https://fixture.invalid/api/v1/cards/task24/activity',route=>route.fulfill({json:{
+   principalId:'agent',principalName:'Field notes',workerName:'Surveyor',claimExpiresAt:'2026-01-01T00:12:00Z'
+ }}),{times:1});
+ await page.context().setOffline(false);
+ await page.getByText(/Processing: Surveyor/).waitFor();
+ assert.equal(await title.inputValue(),'Review east gate');
+ assert.equal(await tags.inputValue(),'FIELD\nMAPS');
+ assert.equal(await title.isEditable(),false);
+ assert(await button('Save tags').isEnabled());
+ for(const name of controls)assert(await button(name).isEnabled(),name);
+ await page.clock.fastForward(5000);
+ await page.getByText('Not currently claimed').waitFor();
+ assert.equal(await title.inputValue(),'Review east gate');
+ assert.equal(await tags.inputValue(),'FIELD\nMAPS');
+ assert(await title.isEditable());
+ assert(await button('Save changes').isEnabled());
+ assert.deepEqual(posts,[]);
+});
