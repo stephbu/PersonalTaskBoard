@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 
-test('Polling retains selection, scroll and draft until a stale edit is reconciled',async t=>{
+async function openBoard(t){
  const browser=await chromium.launch({chromiumSandbox:true});
  t.after(()=>browser.close());
  const page=await browser.newPage({hasTouch:true,viewport:{width:1920,height:720},serviceWorkers:'block'});
@@ -15,19 +15,22 @@ test('Polling retains selection, scroll and draft until a stale edit is reconcil
    tags:[],metadata:'m1',contentState:'v1',contentIfMatch:'"v1"'
  }));
  const edits=[];
- let boardReads=0,readyReads=0;
+ const reads={board:0,ready:0};
+ const posts=[];
  await page.route('**/*',async route=>{
    const req=route.request();
    const {origin,pathname}=new URL(req.url());
    if(origin!=='https://fixture.invalid')return route.abort();
+   if(pathname==='/boards/'+board.id)return route.fulfill({path:'src/Kanban.Web/dist/index.html'});
    if(pathname==='/'||/^\/assets\/[\w.-]+$/.test(pathname))
      return route.fulfill({path:'src/Kanban.Web/dist'+(pathname==='/'?'/index.html':pathname)});
+   if(req.method()==='POST')posts.push(pathname);
    let json;
    switch(req.method()+' '+pathname){
      case 'GET /api/v1/session':json={principalId:'editor',csrfToken:'fixture'};break;
      case 'GET /api/v1/boards':json={boards:[board]};break;
-     case 'GET /api/v1/boards/sample/states':boardReads++;json={board,columns,canOrganize:true};break;
-     case 'GET /api/v1/columns/ready/cards':readyReads++;json={cards,orderRevision:'o1'};break;
+     case 'GET /api/v1/boards/sample/states':reads.board++;json={board,columns,canOrganize:true};break;
+     case 'GET /api/v1/columns/ready/cards':reads.ready++;json={cards,orderRevision:'o1'};break;
      case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
      case 'GET /api/v1/cards/task24/activity':
        json={workerName:null,principalName:null,principalId:null,claimExpiresAt:null};break;
@@ -44,6 +47,13 @@ test('Polling retains selection, scroll and draft until a stale edit is reconcil
  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
  await page.goto('https://fixture.invalid/');
  const lane=page.locator('.cards').first();
+ const button=name=>page.getByRole('button',{name,exact:true});
+ await lane.locator('.card').first().waitFor();
+ return {page,lane,button,cards,edits,reads,posts};
+}
+
+test('Polling retains selection, scroll and draft until a stale edit is reconciled',async t=>{
+ const {page,lane,button,cards,edits,reads}=await openBoard(t);
  const card=lane.locator('.card').nth(24);
  await card.tap();
  await page.getByText('Not currently claimed').waitFor();
@@ -53,20 +63,19 @@ test('Polling retains selection, scroll and draft until a stale edit is reconcil
  const scroll=await lane.evaluate(e=>e.scrollTop);
  assert(scroll>0);
  cards[24]={...cards[24],title:'Updated by another editor',contentState:'v2',contentIfMatch:'"v2"'};
- const initialBoardReads=boardReads,initialReadyReads=readyReads;
+ const initialBoardReads=reads.board,initialReadyReads=reads.ready;
  await page.clock.fastForward(4999);
- assert.equal(boardReads,initialBoardReads);
- assert.equal(readyReads,initialReadyReads);
+ assert.equal(reads.board,initialBoardReads);
+ assert.equal(reads.ready,initialReadyReads);
  assert.equal(await card.locator('strong').innerText(),'Route 24');
  await page.clock.fastForward(1);
  await card.getByText(cards[24].title).waitFor();
- assert.equal(boardReads,initialBoardReads+1);
- assert.equal(readyReads,initialReadyReads+1);
+ assert.equal(reads.board,initialBoardReads+1);
+ assert.equal(reads.ready,initialReadyReads+1);
  assert.equal(await card.getAttribute('aria-pressed'),'true');
  assert.equal(await lane.evaluate(e=>e.scrollTop),scroll);
  assert.equal(await title.inputValue(),draft);
  assert.equal(edits.length,0);
- const button=name=>page.getByRole('button',{name,exact:true});
  await button('Save changes').tap();
  await page.locator('button').getByText(/Your draft is kept/).waitFor();
  assert.equal(edits.length,1);
@@ -83,4 +92,55 @@ test('Polling retains selection, scroll and draft until a stale edit is reconcil
    assert.equal(await title.inputValue(),replace?cards[24].title:draft);
  }
  assert.equal(edits.length,1);
+});
+
+test('Device intervals preserve a new card through polling, disconnection and reconnect',async t=>{
+ const {page,lane,button,cards,reads,posts}=await openBoard(t);
+ await lane.locator('.card').last().scrollIntoViewIfNeeded();
+ const scroll=await lane.evaluate(e=>e.scrollTop);
+ assert(scroll>0);
+ cards[0].title='Refreshed manually';
+ await button('Refresh').tap();
+ await lane.getByText(cards[0].title).waitFor();
+ assert.equal(await lane.evaluate(e=>e.scrollTop),scroll);
+ await button('New card').tap();
+ const draft=page.getByLabel('Title (required)',{exact:true});
+ const title='Survey the east trail';
+ await draft.fill(title);
+ const setup=page.getByRole('dialog',{name:'New card'}).getByRole('button',{name:'Board setup'});
+ const interval=page.getByLabel('Auto-refresh on this device');
+ for(const seconds of [10,30,60]){
+   await setup.tap();
+   await interval.selectOption(String(seconds));
+   await button('Close board setup').tap();
+   const before={...reads};
+   cards[0].title='Update at '+seconds;
+   await page.clock.fastForward(seconds*1000-1);
+   assert.deepEqual(reads,before);
+   await page.clock.fastForward(1);
+   await lane.getByText(cards[0].title).waitFor();
+   assert.deepEqual(reads,{board:before.board+1,ready:before.ready+1});
+   assert.equal(await draft.inputValue(),title);
+ }
+ const before={...reads};
+ await page.context().setOffline(true);
+ await page.locator('.offline-status').waitFor();
+ assert(await button('Create card').isDisabled());
+ const revised=title+' at sunrise';
+ await draft.fill(revised);
+ await draft.evaluate(field=>field.form.requestSubmit());
+ await page.clock.fastForward(60000);
+ assert.deepEqual(posts,[]);
+ assert.deepEqual(reads,before);
+ cards[0].title='Reconnected';
+ await page.context().setOffline(false);
+ await lane.getByText('Reconnected').waitFor();
+ assert.deepEqual(reads,{board:before.board+1,ready:before.ready+1});
+ assert.equal(await draft.inputValue(),revised);
+ assert(await button('Create card').isEnabled());
+ assert.deepEqual(posts,[]);
+ await draft.fill('');
+ await page.reload();
+ await button('Board setup').tap();
+ assert.equal(await interval.inputValue(),'60');
 });

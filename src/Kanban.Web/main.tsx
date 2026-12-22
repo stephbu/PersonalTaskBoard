@@ -524,7 +524,7 @@ function App(){
      tags:createTags.split(/\r?\n/).map(t=>t.trim()).filter(Boolean)};
  }
  async function create(){
-   if(busy||!canEditCards)return;
+   if(busy||offline||!canEditCards)return;
    const input=createInput();
    if(exceedsTagLimits(input.tags)){
      setNotice("Use up to 50 tags, each up to 80 characters.","warning");return;
@@ -614,7 +614,7 @@ function App(){
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>
  <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
  <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={createTags} onChange={e=>setCreateTags(e.target.value)} rows={3}/></label>
- <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
+ <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||offline||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
  <div className="workspace"><div ref={lanes} className="board" aria-label="Board columns">{columns.map(column=>{
  const cards=filter.active?(filter.groups.get(column.id)??[]):pages[column.id]?.cards??[];
  return <section {...columnProps(column.id)} className="column" key={column.id} aria-label={column.name}><h2>{colors.values.has(column.id)&&<Accent name={colors.values.get(column.id)}/>}<strong>{column.name}</strong><span>{cards.length}</span>
