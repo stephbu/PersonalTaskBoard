@@ -2,6 +2,8 @@
 
 Prerequisites: Python 3.12+, curl with a working system TLS trust store, Node 24.3+ and npm. Run from repository root:
 
+For focused backend, web and contract commands, see the [test strategy](test-strategy.md).
+
 ```sh
 bash src/Build/build.sh
 ```

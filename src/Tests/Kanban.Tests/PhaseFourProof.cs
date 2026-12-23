@@ -14,9 +14,18 @@ internal static class PhaseFourProof {
     static void Check(bool condition,string name) {if(!condition)throw new Exception("OAuth foundation: "+name);checks++;Console.WriteLine("PASS OAuth "+name);}
     static MutationData Data(CommandResult result)=>JsonSerializer.Deserialize<MutationData>(result.Payload!)!;
     public static async Task RunAsync() {
-        Rules();await CredentialsAndCurrentAccess();await ExpiryAndGeneration();await DelegationAndCode();await RefreshCandidate();await HttpAndMcp(false);await HttpAndMcp(true);
+        foreach (var (_, run) in Suites()) await run();
         Console.WriteLine($"Phase 4 foundation checks: {checks}");
     }
+    public static (string Name, Func<Task> Run)[] Suites() => [
+        ("oauth-rules", () => { Rules(); return Task.CompletedTask; }),
+        ("oauth-credentials-access", CredentialsAndCurrentAccess),
+        ("oauth-expiry-generation", ExpiryAndGeneration),
+        ("oauth-delegation-code", DelegationAndCode),
+        ("oauth-refresh", RefreshCandidate),
+        ("oauth-http-mcp", () => HttpAndMcp(false)),
+        ("oauth-http-mcp-refresh", () => HttpAndMcp(true))
+    ];
     static void Rules() {
         const string verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
         Check(OAuthRules.VerifyPkce(challenge,verifier),"RFC 7636 S256 vector");
@@ -525,9 +534,24 @@ internal static class PhaseFourProof {
         Check(clientList.Headers.CacheControl?.NoStore==true && clientRow.GetProperty("id").GetString()=="transport-client" &&
             clientRow.GetProperty("principalId").GetString()==principal && clientRow.GetProperty("agentEnabled").GetBoolean() &&
             clientRow.EnumerateObject().Count()==6,"confidential directory excludes public clients and credentials");
-        var rotation=await owner.Mutate("/api/v1/admin/credentials/rotate",(e,n)=>new RotateCredentialMutation(e,n,"transport-client",
-            clientRow.GetProperty("administration").Deserialize<Revision>(JsonSerializerOptions.Web)));
-        Check(rotation.Outcome==Outcome.Success,"client directory provides current rotation revision");
+        const string rotatePath="/api/v1/admin/credentials/rotate";
+        var issueContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var rotateRequest=new RotateCredentialMutation(issueContext.GetProperty("operationContext").GetString()!,
+            Guid.NewGuid().ToString("N"),"transport-client",clientRow.GetProperty("administration").Deserialize<Revision>(JsonSerializerOptions.Web));
+        Check((await owner.Post(rotatePath,rotateRequest,csrf:false)).StatusCode==HttpStatusCode.BadRequest,
+            "rotation requires CSRF protection");
+        using var rotation=await owner.Post(rotatePath,rotateRequest);
+        var issuedBody=await rotation.Content.ReadFromJsonAsync<JsonElement>();
+        var issuance=issuedBody.GetProperty("data").GetProperty("security").GetProperty("issuedCredential");
+        Check(rotation.IsSuccessStatusCode && rotation.Headers.CacheControl?.NoStore==true &&
+            issuance.GetProperty("credential").GetProperty("clientId").GetString()=="transport-client" &&
+            issuance.GetProperty("secret").GetString() is {Length:43},"rotation returns a non-cacheable issuance for the selected client");
+        using var retryRotation=await owner.Post(rotatePath,rotateRequest);
+        var recoveredRotation=await retryRotation.Content.ReadFromJsonAsync<JsonElement>();
+        Check(retryRotation.Headers.CacheControl?.NoStore==true && recoveredRotation.GetProperty("replayed").GetBoolean() &&
+            recoveredRotation.GetProperty("data").GetProperty("security").GetProperty("issuedCredential").GetRawText()==issuance.GetRawText() &&
+            (await owner.Post(rotatePath,rotateRequest with {OperationNonce=Guid.NewGuid().ToString("N")})).StatusCode==HttpStatusCode.PreconditionFailed,
+            "lost-response rotation retry returns the same credential and stale new issuance fails");
         var firstCredentials=await owner.Get(credentials+"&limit=1");
         var firstPage=await firstCredentials.Content.ReadFromJsonAsync<JsonElement>();
         var continuation=credentials+"&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);

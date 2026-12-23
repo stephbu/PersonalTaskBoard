@@ -41,9 +41,24 @@ internal static class PhaseTwoProof {
         })));
     }
     public static async Task RunAsync() {
-        await Sessions();await ClaimsAndPreferences();await CapacityRaces();await MetadataClaimRaces();await StateRemovalRace();await FinishAndMetadata();
-        await TerminalRaces();await PermissionsAndActivity();await CapabilityGrants();await ClockAndIdlePolicy();await ReplayProtection();await ExpiryAndCleanup();await OpportunisticExpiry();await AtomicFailures();
+        foreach (var (_, run) in Suites()) await run();
     }
+    public static (string Name, Func<Task> Run)[] Suites() => [
+        ("worker-sessions", Sessions),
+        ("worker-claims-preferences", ClaimsAndPreferences),
+        ("worker-capacity-races", CapacityRaces),
+        ("worker-metadata-races", MetadataClaimRaces),
+        ("worker-state-removal", StateRemovalRace),
+        ("worker-finish-metadata", FinishAndMetadata),
+        ("worker-terminal-races", TerminalRaces),
+        ("worker-permissions-activity", PermissionsAndActivity),
+        ("worker-capability-grants", CapabilityGrants),
+        ("worker-clock-idle", ClockAndIdlePolicy),
+        ("worker-replay-protection", ReplayProtection),
+        ("worker-expiry-cleanup", ExpiryAndCleanup),
+        ("worker-opportunistic-expiry", OpportunisticExpiry),
+        ("worker-atomic-failures", AtomicFailures)
+    ];
     static async Task Sessions() {
         using var f=new Fixture();var app=App(f);var principal=Principal(f);
         var start=await Start(f,app,principal," Quality-1 ",[" Skill ","SKILL"]);

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {rotatePath,useIssuedCredential} from "./CredentialDialog";
 import {Accent,useColumnColors} from "./ColumnColors";
 import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
@@ -68,6 +69,7 @@ function App(){
    catch{setNotice("Toolbar preference applies only to this tab.","warning");}
  }
  const [deletedOpen,setDeletedOpen]=useState(false);
+ const issuance=useIssuedCredential(authenticated===true);
  const [setupOpen,setSetupOpen]=useState(false);
  const [includeInactiveDone,setIncludeInactiveDone]=useState(false);
  const includeInactiveRef=useRef(false);includeInactiveRef.current=includeInactiveDone;
@@ -239,6 +241,12 @@ function App(){
    if(!navigator.onLine||start!==disconnects.current)
      throw new ActionWarning("Connection interrupted. This change was not sent. Check your draft before trying again.");
  }
+ async function sendPending<T>(operation:NonNullable<typeof pending.current>){
+   const result=await request<{outcome:string;data:T}>(operation.path,jsonPost(operation.body,operation.ifMatch));
+   if(operation.path===rotatePath)issuance.present(JSON.parse(operation.input).clientId,result);
+   pending.current=null;
+   return result;
+ }
  async function mutate<T={card:Card}>(path:string,body:object,start=disconnects.current,recoveryRequest?:Recovery,ifMatch=recoveryRequest?.ifMatch){
  requireConnection(start);
  const input=JSON.stringify(body);
@@ -252,8 +260,8 @@ function App(){
  }
  requireConnection(start);
  pending.current={path,input,ifMatch,recovery:recoveryRequest,body:JSON.stringify({...body,...context,operationNonce:crypto.randomUUID().replaceAll("-","")})};}
- try{const result=await request<{outcome:string;data:T}>(path,jsonPost(pending.current.body,pending.current.ifMatch));pending.current=null;return result;}
- catch(e){if(e instanceof RequestError&&e.status===410){if(pending.current)pending.current.expired=true;throw new ActionWarning("The retry window expired. Refresh and check the saved cards before discarding this unresolved retry.");}
+ try{return await sendPending<T>(pending.current);}
+ catch(e){if(e instanceof RequestError&&e.status===410){if(pending.current)pending.current.expired=true;throw new ActionWarning("The retry window expired. Check the saved result before discarding this retry.");}
  if(e instanceof RequestError&&e.status<500)pending.current=null;
  if(!(e instanceof RequestError))throw new Error("Connection interrupted. Your draft is kept. Retry it unchanged to check the same save safely.");throw e;}}
  useEffect(()=>{
@@ -384,7 +392,7 @@ function App(){
  }
  const lifecyclePending=pending.current?.path===deletePath||pending.current?.path===restorePath;
  const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await request<{data:{card:Card;board?:Board}}>(original.path,jsonPost(original.body,original.ifMatch));pending.current=null;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath)return;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
  if(original.path===deletePath||original.path===restorePath){
    await lifecycleSaved(original.path,confirmed.data.card);
    return;
@@ -552,7 +560,7 @@ function App(){
  {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
    <h2>Check unresolved save</h2>
-   <p>{cardRetryBlocked?"Read-only access prevents retrying this save. ":""}The previous save may have committed. Check the saved cards before starting another operation.</p>
+   <p>{cardRetryBlocked?"Read-only access prevents retrying this save. ":""}{pending.current.path===rotatePath?"Rotation may have succeeded. Review the credential IDs under Confidential clients. An expired secret cannot be retrieved.":"The previous save may have committed. Check the saved result before starting another operation."}</p>
    <button disabled={busy} onClick={async()=>{
      setBusy(true);
      try{
@@ -562,9 +570,9 @@ function App(){
          notifyRetry("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
        }
      }finally{setBusy(false);}
-   }}>Refresh saved cards</button>
+   }}>{pending.current.path===rotatePath?"Refresh board":"Refresh saved cards"}</button>
    {pending.current.reviewed&&<button disabled={busy} onClick={()=>{
-     if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved cards.")){
+     if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved result.")){
        pending.current=null;
        notifyRetry("Retry discarded after reconciliation. Your draft is kept.");
      }
@@ -579,7 +587,7 @@ function App(){
      <Notice {...filter.notice} onDismiss={filter.dismiss} onFocusChange={filter.setFocused}/>
    </div>}
  </>;
- return <main>{!authenticated&&<h1>PersonalTaskBoard</h1>}
+ return <main>{issuance.dialog}{!authenticated&&<h1>PersonalTaskBoard</h1>}
  {!(creating||selected)&&feedback}
  {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
  {!selected&&retryControls}

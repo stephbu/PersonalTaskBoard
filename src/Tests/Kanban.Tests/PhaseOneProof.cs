@@ -16,14 +16,17 @@ internal static class PhaseOneProof {
         return await Task.WhenAll(Start(first), Start(second));
     }
     public static async Task RunAsync() {
-        await RevisionsAndRaces();
-        await AtomicFailureAndReplay();
-        await PermissionsAndClaims();
-        await WorkerScopeProof();
-        await ExpiryAndRestart();
-        await OrderingAndHistory();
-        await Contention();
+        foreach (var (_, run) in Suites()) await run();
     }
+    public static (string Name, Func<Task> Run)[] Suites() => [
+        ("sqlite-revisions", RevisionsAndRaces),
+        ("sqlite-atomic-replay", AtomicFailureAndReplay),
+        ("sqlite-permissions-claims", PermissionsAndClaims),
+        ("sqlite-worker-scope", WorkerScopeProof),
+        ("sqlite-expiry-restart", ExpiryAndRestart),
+        ("sqlite-ordering-history", OrderingAndHistory),
+        ("sqlite-contention", Contention)
+    ];
     static async Task RevisionsAndRaces() {
         using var f = new Fixture(); Console.WriteLine("SQLite engine: " + f.Text("SELECT sqlite_version()")); var (board, column) = await f.Board(); var card = await f.Card(board.Id, column.Id);
         var context = await f.Context();

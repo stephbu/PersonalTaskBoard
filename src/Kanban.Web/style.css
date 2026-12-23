@@ -292,3 +292,6 @@ body:has(.card-dialog[open]){overflow:hidden}
 .members .remove-member{color:#982425;background:#fff;border-color:#ce9797}
 .disabled-clients summary{min-height:44px;line-height:44px;cursor:pointer}
 .disabled-clients .agent-config>button{color:#165941}
+.credential-receipt{overflow-wrap:anywhere}
+.credential-receipt textarea{font-family:monospace;user-select:all}
+.credential-actions{display:flex;flex-wrap:wrap;gap:8px}

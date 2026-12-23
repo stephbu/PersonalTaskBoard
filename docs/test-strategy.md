@@ -1,0 +1,45 @@
+# Test strategy
+
+Use focused suites while developing, then run full verification before handing off changes. A focused pass is not a substitute for the complete build, contract checks, browser evidence or target-runtime checks.
+
+## Focused tests
+
+Run from the repository root. First run `bash src/Build/build.sh` to resolve and install the repository SDK and frontend dependencies. Focused backend and contract commands use that SDK, build the test project with locked NuGet restore, and do not resolve a new stack or publish the application. They do not rebuild frontend assets.
+
+```sh
+bash src/Build/test.sh list
+bash src/Build/test.sh backend sqlite-revisions worker-sessions
+bash src/Build/test.sh backend oauth-http-mcp-refresh
+bash src/Build/test.sh web accents refresh
+bash src/Build/test.sh web
+bash src/Build/test.sh contracts
+```
+
+`list` prints current backend suite names and web test names. Backend names must match exactly; multiple suites run in the given order, and unknown or duplicate names fail before any proof runs. `backend --all` runs every default backend suite. Each suite prints its elapsed time. Web names correspond to `src/Tests/Web/NAME.test.mjs`; omitting names runs all those files. Contract checks include the baseline/route checks and the human OpenAPI runtime proof.
+
+Backend suites divide the original executable proofs at independent fixture/scenario boundaries:
+
+- `envelopes`, `sqlite-*` and `worker-*`: command, storage, lifecycle, replay, permissions and contention proofs.
+- `human-auth`, `administrator`, `invitations` and `states`: human identity, account/board administration and state workflows.
+- `oauth-*`: protocol rules, credential and authorization workflows, and HTTP/MCP integration with and without refresh enabled.
+- `search`: query parsing and storage-backed search behavior.
+
+The full backend runner uses the same suite registry and preserves the existing scenario order. Existing special-purpose proof arguments remain available for the container demo and child-process restart proofs; the human OpenAPI proof is separate because its contract file is not staged in the Linux SDK context. Add new independent scenarios to the appropriate registry so focused and full runs both include them. Keep fixtures isolated and clean up their own resources. Do not run simultaneous builds against the same checkout/output directories; these commands do not implement build-output locking.
+
+## Full and targeted runtime verification
+
+`bash src/Build/verify.sh` uses the recorded stack, installs locked frontend dependencies, checks contracts, runs all web tests, builds frontend assets, builds the solution, runs all backend suites, publishes, tests suite selection and checks the human OpenAPI contract. `bash src/Build/build.sh` first resolves the current supported LTS stack and installs its SDK if needed. Neither command runs the optional browser proofs.
+
+For browser UI changes, run the relevant `src/Tests/Web/*.browser.cjs` proof with Playwright and Chromium as described in [Phase 5 evidence](phase-5-board-api.md). The browser proofs use a production frontend build; run them sequentially when running more than one. They do not replace real Google or client integration evidence.
+
+For Linux container changes and container verification, use `python3 src/Build/test-apple-containers.py` after building frontend assets. It executes the full default backend registry inside the pinned Linux ARM64 SDK, builds the image and checks the documented runtime isolation and restart behavior. Host-only focused runs do not establish Linux, persistence, TLS or real authentication coverage. See [build and verification](build-and-verification.md) for prerequisites, evidence and limitations.
+
+## Verification of suite selection
+
+On 2026-12-23, with Node 24.3.0, .NET SDK 10.0.405 and the stack in [stack.json](../src/Build/stack.json):
+
+- `bash src/Build/verify.sh` passed all 34 backend suites, 21 web tests, contract checks and the three suite-runner regression tests. `test.sh backend` with multiple names, `backend --all`, `web` with selected and all names, and `contracts` also passed. Invalid and duplicate selections were rejected.
+- Host suite timings included 3.23 s for `sqlite-contention` and 3.26 s for `worker-atomic-failures`; both deliberately exercise exhausted lock contention. Timings vary with the machine and load and exclude build/restore time.
+- Apple Containers 1.2.0 ran `python3 src/Build/test-apple-containers.py`: the full Linux ARM64 backend registry and publish, context tests, runtime isolation, HTTP and restart checks passed. The test image digest was `sha256:92728d4be4ad46b6803b9dfb7ef51edd72d0941338827b17bb579da1f0b1528d`. The runtime reported UID/GID 1654, zero effective capabilities, NoNewPrivs 0 and Seccomp 0. The suite-runner regression script and human OpenAPI proof ran on the host, not in this Linux test.
+
+These are deterministic test and container-smoke results, not evidence of durable-volume recovery, authenticated live clients, dependency scanning or browser verification.

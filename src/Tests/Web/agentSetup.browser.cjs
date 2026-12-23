@@ -18,7 +18,8 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  const changes=[];
  const workload={id:'workload-1',principalId:'agent:one',name:'Sync worker',enabled:true,agentEnabled:true,administration:'client-revision'};
  const key={id:'credential-1',clientId:workload.id,revoked:false,administration:'credential-revision'};
- const workloadChanges=[];
+ const workloadChanges=[],rotations=[];
+ const fixtureSecret='fixture-'+('x'.repeat(35));
  const provisions=[],revocations=[];
  let createdClient,failRefresh=false;
  const pending=Promise.withResolvers();
@@ -35,6 +36,13 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
      case 'GET /api/v1/admin/credentials':
        assert.equal(new URLSearchParams(search).get('clientId'),workload.id);
        json={entries:[key]};break;
+     case 'POST /api/v1/admin/credentials/rotate':{
+       rotations.push(request.postDataJSON());
+       if(rotations.length===2)return route.abort();
+       json={replayed:rotations.length===3,data:{security:{issuedCredential:{
+         credential:{clientId:workload.id,id:'fresh-'+rotations.length},secret:fixtureSecret}}}};
+       break;
+     }
      case 'POST /api/v1/admin/credentials/revoke':
        workloadChanges.push(request.postDataJSON());key.revoked=true;json={data:{}};break;
      case 'GET /api/v1/admin/agents':json={entries:identities};break;
@@ -166,6 +174,29 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  await page.getByRole('button',{name:/Sync worker/}).tap();
  await button('Revoke credential '+key.id).waitFor();
  assert(await page.locator('#board-setup').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ const dialog=page.getByRole('dialog',{name:'New client secret'});
+ const secret=dialog.getByRole('textbox',{name:'Client secret'});
+ page.once('dialog',d=>d.dismiss());
+ await button('Rotate credential').tap();
+ assert.equal(rotations.length,0);
+ page.once('dialog',d=>d.accept());
+ await button('Rotate credential').tap();
+ await dialog.waitFor();
+ assert.equal(await secret.count(),0);
+ assert.equal(rotations[0].expectedAdministration,workload.administration);
+ assert.equal(rotations[0].clientId,workload.id);
+ await button('Show secret').tap();
+ assert(await secret.evaluate((e,value)=>e.value===value,fixtureSecret));
+ assert(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth));
+ await button('Hide secret').tap();
+ assert.equal(await secret.count(),0);
+ await button('Copy secret').tap();
+ await dialog.getByText(/Clipboard unavailable/).waitFor();
+ assert(await secret.evaluate(e=>document.activeElement===e&&e.selectionEnd===e.value.length));
+ page.once('dialog',d=>d.accept());
+ await button('Close and discard secret').tap();
+ await dialog.waitFor({state:'detached'});
+ assert(await page.evaluate(value=>![document.body.innerHTML,location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(s=>s.includes(value)),fixtureSecret));
  page.once('dialog',d=>d.dismiss());
  await button('Revoke credential '+key.id).tap();
  assert.equal(workloadChanges.length,0);
@@ -180,4 +211,20 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  assert.equal(workloadChanges[1].clientId,workload.id);
  assert.equal(workloadChanges[1].expectedAdministration,workload.administration);
  assert.equal(workloadChanges[1].enabled,false);
+ assert(await button('Rotate credential').isDisabled());
+ page.once('dialog',d=>d.accept());
+ await button('Enable client').tap();
+ await button('Disable client').waitFor();
+ page.once('dialog',d=>d.accept());
+ await button('Rotate credential').tap();
+ await button('Close board setup').tap();
+ await button('Retry original save').tap();
+ await dialog.getByText(/Recovered the original response/).waitFor();
+ assert.equal(rotations.length,3);
+ assert.deepEqual(rotations[1],rotations[2]);
+ assert.notEqual(rotations[0].operationNonce,rotations[1].operationNonce);
+ assert.equal(await secret.count(),0);
+ page.once('dialog',d=>d.accept());
+ await page.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
 });

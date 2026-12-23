@@ -1,3 +1,4 @@
+import {rotatePath} from "./CredentialDialog";
 import {useState,type ComponentProps} from "react";
 import type {AgentDirectory} from "./AgentDirectory";
 import {RequestError} from "./api";
@@ -31,6 +32,17 @@ function Credentials({clientId,locked,revoke}:{
 export function ConfidentialClients({locked,saving,notify,mutate}:Props){
  const {page,error,loading,load}=useAdminList<Client>(admin+"confidential-clients","clients");
  const [selected,select]=useState<string|null>(null);
+ async function rotate(client:Client){
+   if(locked||loading||!client.enabled||!client.agentEnabled||!client.administration)return;
+   if(!window.confirm(`Issue a replacement credential for “${client.name}” (${client.id})? Existing credentials remain valid until you revoke them. Save the new secret before closing.`))return;
+   saving(true);
+   try{
+     await mutate(rotatePath,{clientId:client.id,expectedAdministration:client.administration});
+   }catch(e){
+     notify(e instanceof RequestError&&e.status<500?"Rotation rejected. Review the current client and credentials.":
+       "Rotation unconfirmed. Close setup and use Retry original save if available before issuing another credential.",failureTone(e));
+   }finally{await load();saving(false);}
+ }
  function revoke(client:Client,credential:Credential){
    if(credential.clientId!==client.id||!credential.administration||credential.revoked)return;
    return submit("credentials/revoke",{credentialId:credential.id,expectedAdministration:credential.administration},
@@ -60,7 +72,7 @@ export function ConfidentialClients({locked,saving,notify,mutate}:Props){
    <div className="member-heading"><strong>Confidential clients</strong>
      <button type="button" disabled={locked||loading} onClick={()=>void load()}>Reload clients</button>
    </div>
-   <p>Changes apply across all boards. Only credential IDs and status are shown.</p>
+   <p>Changes apply across all boards. Secrets are available only when issued.</p>
    <div role="status">{loading?"Loading clients…":error||(page?.entries.length===0?"No confidential clients.":"")}</div>
    {page?.entries.map(client=><article key={client.id}>
      <button type="button" className="agent-row" aria-expanded={selected===client.id} disabled={locked||loading}
@@ -71,6 +83,8 @@ export function ConfidentialClients({locked,saving,notify,mutate}:Props){
        <p>Agent ID <code>{client.principalId}</code></p>
        <button type="button" disabled={locked||loading||!client.administration}
          onClick={()=>void changeStatus(client)}>{client.enabled?"Disable client":"Enable client"}</button>
+       <button type="button" disabled={locked||loading||!client.enabled||!client.agentEnabled||!client.administration}
+         onClick={()=>void rotate(client)}>Rotate credential</button>
        <Credentials clientId={client.id} locked={locked||loading} revoke={item=>void revoke(client,item)}/>
      </>}
    </article>)}

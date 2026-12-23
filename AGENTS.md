@@ -8,6 +8,10 @@ These instructions apply throughout PersonalTaskBoard. Keep application/supporti
 
 Keep updates and final responses brief and direct. Lead with the result or next action. Omit repeated plans, filler and unnecessary explanation; include only useful evidence, material limitations and required user actions. Expand when the user asks for detail.
 
+## Tests
+
+Use focused suites during development and full verification before handoff as described in [docs/test-strategy.md](docs/test-strategy.md). Keep new backend scenarios in the shared suite registry so the focused and full runners cover the same proofs.
+
 ## Container security
 
 ### Build and supply chain
