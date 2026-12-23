@@ -21,6 +21,7 @@ public sealed record DeletedCardPage(Outcome Outcome,DeletedCard[] Entries,strin
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record HumanAccount(string PrincipalId,bool Enabled,bool Administrator,Revision Administration);
+public sealed record ConfidentialClient(string Id,string Name,string PrincipalId,bool Enabled,bool AgentEnabled,Revision Administration);
 public sealed record IdentityPage<T>(Outcome Outcome,T[] Entries,string? NextCursor);
 public sealed record SetHumanStatusMutation(string OperationContext,string OperationNonce,string PrincipalId,
     [property:System.Text.Json.Serialization.JsonRequired] bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
@@ -70,6 +71,9 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     HumanAccount? ReadHuman(string principalId);
     long HumanVersion();
     long AgentVersion();
+    long ConfidentialClientVersion();
+    ConfidentialClient[] ListConfidentialClients(string after,int take);
+    CredentialInfo[] ListCredentials(string clientId,string after,int take);
     AgentInfo[] ListAgents(string after,int take);
     HumanAccount[] ListHumans(string after,int take);
     void SetHumanStatus(HumanAccount account,bool enabled);

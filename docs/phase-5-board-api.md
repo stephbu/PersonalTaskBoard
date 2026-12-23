@@ -552,3 +552,15 @@ The human Admin API adds `GET /api/v1/admin/agents`. Each entry contains only ID
 The UI sends the identity revision to `POST /api/v1/admin/agents/status` with the authenticated operation context, nonce and CSRF token. It refreshes the directory and board clients after a status request. Stale changes require review.
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests and 48 registered human HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 using the recorded stack. Linux ARM64 image `sha256:210de7739cf2d0f83649791c6063d8e68e0b4fb3f8f0d49e55427b581dd6a945` passed isolation and restart checks. The isolated HTTP proofs cover Reader denial, pagination and stale revisions. All five serial Chromium fixtures passed, including selection by identity and client refresh at 320 px. No live agent was modified.
+
+### Confidential client administration
+
+Open **Board setup → AI Agents → Confidential clients** as installation Admin. This view covers every board. Expand a row to see the client ID, agent ID and credential records. A disabled agent blocks access even if its client is enabled. Disabling a client revokes its tokens and delegated connections. Enabling it again allows use of valid credentials if the agent is enabled.
+
+To retire a credential, confirm that workers have switched to the replacement. Select **Revoke credential** and verify both IDs in the confirmation. The existing revision-checked command permanently revokes the selected credential and denies access tokens tied to it. Other credentials remain independent. The Admin UI does not yet issue replacements.
+
+- `GET /api/v1/admin/confidential-clients` returns client ID, name, agent ID, both enabled flags and the client administration revision.
+- `GET /api/v1/admin/credentials?clientId=…` returns credential ID, client ID, revocation flag and credential administration revision. A public or unknown client has no credential entries.
+- Both reads require direct human Admin authorization, disallow caching and accept an optional URL-encoded cursor and a limit of 1–50. Neither query selects the credential hash. A changed directory or credential set invalidates pagination with HTTP 409. The UI uses the matching client or credential revision on writes.
+
+Verification passed with `bash src/Build/verify.sh` (21 frontend tests and 50 registered HTTP operations), OpenAPI validation, five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` using Apple container 1.2.0 and the recorded stack. Linux ARM64 image `sha256:353bf728effe04099cc8f6c840d714e4344ff3e53cf611b2a4edd6b159e2f6f1` passed isolation and restart checks. The isolated HTTP suite verified Reader denial, metadata-only responses, stale credential cursors and independent replacement credentials. The 320 px touch fixture exercised cancellation, revocation and client disablement. No live credentials were changed.

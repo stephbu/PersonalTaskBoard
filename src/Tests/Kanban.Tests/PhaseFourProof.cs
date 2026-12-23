@@ -517,8 +517,32 @@ internal static class PhaseFourProof {
         var restoredHistory=await (await stranger.Get(historyPath)).Content.ReadFromJsonAsync<JsonElement>();
         Check(restoredHistory.GetProperty("entries").EnumerateArray().Take(2).Select(h=>h.GetProperty("eventType").GetString())
             .SequenceEqual(["card.restored","card.deleted"]),"restored card exposes both attributed lifecycle events");
+        const string confidential="/api/v1/admin/confidential-clients",credentials="/api/v1/admin/credentials?clientId=transport-client";
+        Check((await stranger.Get(confidential)).StatusCode==HttpStatusCode.NotFound &&
+            (await stranger.Get(credentials)).StatusCode==HttpStatusCode.NotFound,"Reader cannot enumerate confidential clients or credentials");
+        var clientList=await owner.Get(confidential);
+        var clientRow=(await clientList.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("entries").EnumerateArray().Single();
+        Check(clientList.Headers.CacheControl?.NoStore==true && clientRow.GetProperty("id").GetString()=="transport-client" &&
+            clientRow.GetProperty("principalId").GetString()==principal && clientRow.GetProperty("agentEnabled").GetBoolean() &&
+            clientRow.EnumerateObject().Count()==6,"confidential directory excludes public clients and credentials");
+        var rotation=await owner.Mutate("/api/v1/admin/credentials/rotate",(e,n)=>new RotateCredentialMutation(e,n,"transport-client",
+            clientRow.GetProperty("administration").Deserialize<Revision>(JsonSerializerOptions.Web)));
+        Check(rotation.Outcome==Outcome.Success,"client directory provides current rotation revision");
+        var firstCredentials=await owner.Get(credentials+"&limit=1");
+        var firstPage=await firstCredentials.Content.ReadFromJsonAsync<JsonElement>();
+        var continuation=credentials+"&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+        var secondPage=await (await owner.Get(continuation)).Content.ReadFromJsonAsync<JsonElement>();
+        var details=firstPage.GetProperty("entries").EnumerateArray().Concat(secondPage.GetProperty("entries").EnumerateArray()).ToArray();
+        Check(firstCredentials.Headers.CacheControl?.NoStore==true && details.Length==2 &&
+            details.All(item=>item.EnumerateObject().Select(prop=>prop.Name).ToHashSet().SetEquals(["id","clientId","revoked","administration"]) &&
+            item.GetProperty("clientId").GetString()=="transport-client" && !item.GetProperty("revoked").GetBoolean()) &&
+            details.Select(item=>item.GetProperty("id").GetString()).Distinct().Count()==2,"paged credential metadata excludes hashes and secrets");
         var revoke=await owner.Mutate("/api/v1/admin/credentials/revoke",(e,n)=>new RevokeCredentialMutation(e,n,registered.IssuedCredential!.Credential.Id,registered.IssuedCredential.Credential.Administration));
         Check(revoke.Outcome==Outcome.Success,"human Admin revokes workload lineage through the shared HTTP service");
+        var afterRevoke=(await (await owner.Get(credentials)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("entries");
+        Check((await owner.Get(continuation)).StatusCode==HttpStatusCode.Conflict &&
+            afterRevoke.EnumerateArray().Single(item=>item.GetProperty("revoked").GetBoolean()).GetProperty("id").GetString()==registered.IssuedCredential!.Credential.Id,
+            "revocation invalidates credential cursor and leaves replacement active");
         var publicClient=bundleData.Security!.Client!;
         const string statusPath="/api/v1/admin/oauth-clients/status";
         var off=await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,publicClient.Id,false,publicClient.Administration));

@@ -16,6 +16,9 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  const identities=[{id:'agent:one',name:'Codex CLI',enabled:true,administration:'first'},
    {id:'agent:two',name:'Codex CLI',enabled:true,administration:'second'}];
  const changes=[];
+ const workload={id:'workload-1',principalId:'agent:one',name:'Sync worker',enabled:true,agentEnabled:true,administration:'client-revision'};
+ const key={id:'credential-1',clientId:workload.id,revoked:false,administration:'credential-revision'};
+ const workloadChanges=[];
  const provisions=[],revocations=[];
  let createdClient,failRefresh=false;
  const pending=Promise.withResolvers();
@@ -28,6 +31,12 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
      return route.fulfill({path:'src/Kanban.Web/dist'+(pathname==='/'?'/index.html':pathname)});
    let json;
    switch(request.method()+' '+pathname){
+     case 'GET /api/v1/admin/confidential-clients':json={entries:[workload]};break;
+     case 'GET /api/v1/admin/credentials':
+       assert.equal(new URLSearchParams(search).get('clientId'),workload.id);
+       json={entries:[key]};break;
+     case 'POST /api/v1/admin/credentials/revoke':
+       workloadChanges.push(request.postDataJSON());key.revoked=true;json={data:{}};break;
      case 'GET /api/v1/admin/agents':json={entries:identities};break;
      case 'POST /api/v1/admin/agents/status':{
        const body=request.postDataJSON();
@@ -56,6 +65,9 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
      }
      case 'POST /api/v1/admin/oauth-clients/status':{
        const body=request.postDataJSON();
+       if(body.clientId===workload.id){
+         workloadChanges.push(body);workload.enabled=body.enabled;json={data:{}};break;
+       }
        revocations.push(body);
        json={data:{security:{client:{id:body.clientId,enabled:body.enabled,administration:body.enabled?'enabled':'disabled'}}}};
        break;
@@ -150,4 +162,22 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
    assert.equal(await page.locator('.agent-row').count(),enabled?2:1);
    await button('All agents').tap();
  }
+ await button('Confidential clients').tap();
+ await page.getByRole('button',{name:/Sync worker/}).tap();
+ await button('Revoke credential '+key.id).waitFor();
+ assert(await page.locator('#board-setup').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ page.once('dialog',d=>d.dismiss());
+ await button('Revoke credential '+key.id).tap();
+ assert.equal(workloadChanges.length,0);
+ page.once('dialog',d=>{assert(d.message().includes(key.id));return d.accept();});
+ await button('Revoke credential '+key.id).tap();
+ await page.getByText(/· Revoked/).waitFor();
+ assert.equal(workloadChanges[0].credentialId,key.id);
+ assert.equal(workloadChanges[0].expectedAdministration,key.administration);
+ page.once('dialog',d=>d.accept());
+ await button('Disable client').tap();
+ await button('Enable client').waitFor();
+ assert.equal(workloadChanges[1].clientId,workload.id);
+ assert.equal(workloadChanges[1].expectedAdministration,workload.administration);
+ assert.equal(workloadChanges[1].enabled,false);
 });

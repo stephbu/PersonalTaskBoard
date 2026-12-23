@@ -24,6 +24,10 @@ internal static class BoardQueryEndpoints {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
         }).RequireAuthorization();
+        app.MapGet("/api/v1/admin/confidential-clients",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
+            DirectoryResponse(c,boards.ListConfidentialClientsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted))).RequireAuthorization();
+        app.MapGet("/api/v1/admin/credentials",(string clientId,int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
+            DirectoryResponse(c,boards.ListCredentialsAsync(GoogleIdentity.Actor(c.User)!,clientId,limit??50,cursor,c.RequestAborted))).RequireAuthorization();
         app.MapGet("/api/v1/admin/agents",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
             DirectoryResponse(c,boards.ListAgentsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted))).RequireAuthorization();
         app.MapGet("/api/v1/admin/accounts",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>

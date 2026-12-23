@@ -6,6 +6,18 @@ using System.Text.Json;
 namespace Kanban.Storage.Sqlite;
 
 internal sealed partial class SqliteBoardTransaction {
+    const string ConfidentialClients=" FROM OAuthClients c JOIN Identities i ON i.Id=c.PrincipalId WHERE c.Confidential=1 AND i.Kind='Agent'";
+    public long ConfidentialClientVersion()=>Convert.ToInt64(Scalar(
+        "SELECT COALESCE(SUM(c.Revision+i.Revision),0)"+ConfidentialClients));
+    public ConfidentialClient[] ListConfidentialClients(string after,int take)=>Rows(
+        "SELECT c.Id,c.Name,c.PrincipalId,c.Enabled,i.Enabled,c.Revision"+ConfidentialClients+" AND c.Id>$after ORDER BY c.Id LIMIT $take",
+        ("after",after),("take",take)).Select(row=>new ConfidentialClient((string)row[0],(string)row[1],(string)row[2],
+            (long)row[3]==1,(long)row[4]==1,Version("oauth-client:"+(string)row[0],RevisionDomain.Administration,(long)row[5]))).ToArray();
+    public CredentialInfo[] ListCredentials(string clientId,string after,int take)=>Rows("""
+        SELECT k.Id,k.Revoked,k.Revision FROM OAuthCredentials k JOIN OAuthClients c ON c.Id=k.ClientId
+        WHERE c.Confidential=1 AND c.Id=$client AND k.Id>$after ORDER BY k.Id LIMIT $take
+        """,("client",clientId),("after",after),("take",take)).Select(row=>new CredentialInfo((string)row[0],clientId,
+            (long)row[1]==1,Version("oauth-credential:"+(string)row[0],RevisionDomain.Administration,(long)row[2]))).ToArray();
     public long AgentVersion()=>Convert.ToInt64(Scalar("SELECT COALESCE(SUM(Revision),0) FROM Identities WHERE Kind='Agent'"));
     public AgentInfo[] ListAgents(string after,int take)=>Rows(
         "SELECT Id,DisplayName,Enabled,Revision FROM Identities WHERE Kind='Agent' AND Id>$after ORDER BY Id LIMIT $take",

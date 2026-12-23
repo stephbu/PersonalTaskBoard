@@ -402,6 +402,9 @@ function App(){
  if(original.path==="/api/v1/grants"||original.path==="/api/v1/admin/members/remove"){
    setNotice("Membership change confirmed. Reopen People to review access.");return;
  }
+ if(original.path==="/api/v1/admin/credentials/revoke"){
+   setNotice("Credential revocation confirmed. Reopen Confidential clients to review access.");return;
+ }
  if(original.path==="/api/v1/admin/agents/status"||original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }

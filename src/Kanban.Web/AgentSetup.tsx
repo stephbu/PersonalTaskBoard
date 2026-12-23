@@ -1,3 +1,4 @@
+import {ConfidentialClients} from "./ConfidentialClients";
 import {AgentDirectory} from "./AgentDirectory";
 import {request} from "./api";
 import {useRef,useState} from "react";
@@ -32,7 +33,7 @@ function CopyText({label,value,notify}:{label:string;value:string;notify:Props["
 export function AgentSetup({callback,pending,board,url,initial,disabledClients,locked,saving,notify,mutate}:Props){
  const [selected,select]=useState<string|typeof newRegistration|null>(pending?newRegistration:null);
  const [unavailable,setUnavailable]=useState(false);
- const [directory,showDirectory]=useState(false);
+ const [view,setView]=useState("Board clients");
  const [registrations,setRegistrations]=useState(()=>[
    ...initial.map(c=>({...c,enabled:true})),...disabledClients.map(c=>({...c,enabled:false}))
  ]);
@@ -94,10 +95,11 @@ export function AgentSetup({callback,pending,board,url,initial,disabledClients,l
  }
  return <div className="agent-setup">
    <div className="people-nav" role="group" aria-label="Agent views">
-     <button type="button" disabled={locked} aria-pressed={!directory} onClick={()=>showDirectory(false)}>Board clients</button>
-     <button type="button" disabled={locked||!!pending||isRegistering} aria-pressed={directory} onClick={()=>showDirectory(true)}>All agents</button>
+     {["Board clients","All agents","Confidential clients"].map(label=><button key={label} type="button"
+       disabled={locked||!!pending||isRegistering} aria-pressed={view===label} onClick={()=>setView(label)}>{label}</button>)}
    </div>
-   {directory?<AgentDirectory locked={locked} saving={saving} notify={notify} mutate={mutate} refreshClients={refreshClients}/>:unavailable?<>
+   {view==="Confidential clients"?<ConfidentialClients locked={locked} saving={saving} notify={notify} mutate={mutate}/>:
+    view==="All agents"?<AgentDirectory locked={locked} saving={saving} notify={notify} mutate={mutate} refreshClients={refreshClients}/>:unavailable?<>
      <p role="status">Client registrations are unavailable.</p>
      <button type="button" disabled={locked} onClick={async()=>{
        saving(true);try{await refreshClients();}finally{saving(false);}

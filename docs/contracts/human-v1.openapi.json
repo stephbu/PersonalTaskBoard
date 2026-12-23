@@ -2935,6 +2935,124 @@
         ],
         "description": "Installation Admin only. The owner is protected. Disabling revokes sessions and delegated access while preserving memberships."
       }
+    },
+    "/api/v1/admin/confidential-clients": {
+      "get": {
+        "operationId": "listConfidentialClients",
+        "summary": "List confidential clients across all boards.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfidentialClientPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "description": "Human installation Admin only. No secret or hash is returned. Reload after a stale cursor."
+      }
+    },
+    "/api/v1/admin/credentials": {
+      "get": {
+        "operationId": "listCredentials",
+        "summary": "List credential metadata for a confidential client.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Opaque continuation from the previous page. Keep filters unchanged."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            }
+          },
+          {
+            "name": "clientId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, CSRF check or operation envelope"
+          },
+          "401": {
+            "description": "Sign in again"
+          },
+          "404": {
+            "description": "Unavailable or private resource"
+          },
+          "409": {
+            "description": "Stale cursor. Restart traversal."
+          },
+          "503": {
+            "description": "Unavailable or contended"
+          }
+        },
+        "description": "Human installation Admin only. No secret or hash is returned. Reload after a stale cursor."
+      }
     }
   },
   "components": {
@@ -5879,6 +5997,89 @@
             "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/Agent"
+            }
+          }
+        },
+        "required": [
+          "entries",
+          "nextCursor",
+          "outcome"
+        ]
+      },
+      "ConfidentialClient": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "principalId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "agentEnabled": {
+            "type": "boolean"
+          },
+          "administration": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "principalId",
+          "enabled",
+          "agentEnabled",
+          "administration"
+        ]
+      },
+      "ConfidentialClientPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/ConfidentialClient"
+            }
+          }
+        },
+        "required": [
+          "entries",
+          "nextCursor",
+          "outcome"
+        ]
+      },
+      "CredentialPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/Credential"
             }
           }
         },

@@ -381,6 +381,16 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
     public Task<IdentityPage<AgentInfo>> ListAgentsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
         ListIdentitiesAsync<AgentInfo>(actor,limit,cursor,ct,"agents",tx=>tx.AgentVersion(),
             (tx,after,take)=>tx.ListAgents(after,take),agent=>agent.Id);
+    public Task<IdentityPage<ConfidentialClient>> ListConfidentialClientsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        ListIdentitiesAsync<ConfidentialClient>(actor,limit,cursor,ct,"confidential",tx=>tx.ConfidentialClientVersion(),
+            (tx,after,take)=>tx.ListConfidentialClients(after,take),client=>client.Id);
+    public Task<IdentityPage<CredentialInfo>> ListCredentialsAsync(IAuthenticatedActor actor,string clientId,int limit,string? cursor,CancellationToken ct) {
+        if(string.IsNullOrWhiteSpace(clientId)||clientId.Length>200)
+            return Task.FromResult(new IdentityPage<CredentialInfo>(Outcome.InvalidInput,[],null));
+        return ListIdentitiesAsync<CredentialInfo>(actor,limit,cursor,ct,"credentials:"+clientId,
+            tx=>tx.ReadOAuthClient(clientId) is { Confidential:true } client?client.Administration.Counter:0,
+            (tx,after,take)=>tx.ListCredentials(clientId,after,take),credential=>credential.Id);
+    }
     Task<IdentityPage<T>> ListIdentitiesAsync<T>(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct,
         string directory,Func<IBoardTransaction,long> readVersion,Func<IBoardTransaction,string,int,T[]> read,Func<T,string> key) =>
         store.TransactAsync<IdentityPage<T>>(tx=>{

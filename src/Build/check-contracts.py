@@ -84,6 +84,7 @@ for path,methods in human['paths'].items():
 reads={
     'admin/boards/{id}/invitations':'PendingInvitations',
     'admin/oauth-clients/{id}':'OAuthClient',
+    'admin/confidential-clients':'ConfidentialClientPage', 'admin/credentials':'CredentialPage',
     'admin/accounts':'AccountPage', 'admin/agents':'AgentPage',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
@@ -148,6 +149,9 @@ def schema_name(body):
 documented={(method,path) for path,methods in human['paths'].items() for method in methods}
 covered={(method,'/api/v1/'+route) for method,table in [('get',reads),('post',writes)] for route in table}
 assert documented==covered,documented^covered
+for entry in ('ConfidentialClient','Credential'):
+    assert schemas[entry+'Page']['properties']['entries']['items']['$ref']=='#/components/schemas/'+entry
+    assert not {'secret','secretHash','issuedCredential'} & set(schemas[entry]['properties'])
 assert schemas['AgentPage']['properties']['entries']['items']['$ref']=='#/components/schemas/Agent'
 assert set(schemas['Agent']['properties'])=={'id','name','enabled','administration'}
 board_data=schemas['BoardResult']['properties']['data']

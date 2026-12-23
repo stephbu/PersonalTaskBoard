@@ -14,7 +14,7 @@ export function useAdminList<T>(path:string,label:string){
    setError("");setLoading(true);
    if(!cursor)setPage(null);
    try{
-     const suffix=cursor?"?cursor="+encodeURIComponent(cursor):"";
+     const suffix=cursor?(path.includes("?")?"&cursor=":"?cursor=")+encodeURIComponent(cursor):"";
      const next=await request<Page>(path+suffix,{signal:controller.signal});
      if(!controller.signal.aborted)setPage(old=>cursor&&old?{...next,entries:[...old.entries,...next.entries]}:next);
    }catch(e){
