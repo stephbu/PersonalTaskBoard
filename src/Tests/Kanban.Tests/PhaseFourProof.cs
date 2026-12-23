@@ -53,9 +53,17 @@ internal static class PhaseFourProof {
             registered.Agent?.Id==principal && f.Number("SELECT COUNT(*) FROM OAuthClients")==0 &&
             f.Number("SELECT COUNT(*) FROM BoardGrants")==0,
             "standalone agent registration replays one identity without creating a client or board grant");
-        var client=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-client","proof",principal,true,[]))).Security!;
+        var clientRequest=new RegisterClientMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),"proof-client","proof",principal,true,[]);
+        var client=Data(await security.AdministerAsync(f.Owner,clientRequest)).Security!;
         var original=client.IssuedCredential!;
-        Check(client.Client!.PrincipalId==principal && original.Secret.Length==43,"Admin provisions stable agent and random confidential credential");
+        var replayedClient=await security.AdministerAsync(f.Owner,clientRequest);
+        Check(client.Client!.PrincipalId==principal && original.Secret.Length==43 && replayedClient.Replayed &&
+            Data(replayedClient).Security!.IssuedCredential!.Secret==original.Secret &&
+            f.Number("SELECT COUNT(*) FROM OAuthClients")==1 && f.Number("SELECT COUNT(*) FROM BoardGrants")==0,
+            "standalone confidential client retries return the same credential without adding board access");
+        var publicClient=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-public","public",principal,false,[new("https://client.example/callback")]))).Security!;
+        Check(publicClient.Client is {Confidential:false,Redirects:[{Uri:"https://client.example/callback",DynamicLoopbackPort:false}]} && publicClient.IssuedCredential is null &&
+            f.Number("SELECT COUNT(*) FROM BoardGrants")==0,"standalone public client has an exact callback and creates no board grant");
         Check(await security.ClientCredentialsAsync("proof-client","wrong","https://localhost:7443/mcp/v2","kanban.read") is null,"wrong client secret denies token issuance");
         Check(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://evil.test/mcp","kanban.read") is null,"wrong resource denies token issuance");
         var token=(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read kanban.write"))!;
@@ -252,7 +260,21 @@ internal static class PhaseFourProof {
         Check(challenge.StatusCode==HttpStatusCode.Unauthorized && challenge.Headers.WwwAuthenticate.ToString().Contains("oauth-protected-resource/mcp",StringComparison.Ordinal),"MCP gives a resource Bearer challenge without HTML redirect");
         Check((await owner.Post("/mcp/v2",new {jsonrpc="2.0",id=2,method="tools/list"})).StatusCode==HttpStatusCode.Unauthorized,"human Google cookie cannot authenticate the bot-only MCP endpoint");
         var principal=Data(await owner.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"transport agent"))).Security!.PrincipalId!;
-        var registered=Data(await owner.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"transport-client","transport client",principal,true,[]))).Security!;
+        var clientContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var registerRequest=new RegisterClientMutation(clientContext.GetProperty("operationContext").GetString()!,
+            Guid.NewGuid().ToString("N"),"transport-client","transport client",principal,true,[]);
+        Check((await owner.Post("/api/v1/admin/oauth-clients",registerRequest,csrf:false)).StatusCode==HttpStatusCode.BadRequest,
+            "client registration requires CSRF protection");
+        using var registerResponse=await owner.Post("/api/v1/admin/oauth-clients",registerRequest);
+        var registeredBody=await registerResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var issuedRegistration=registeredBody.GetProperty("data").GetProperty("security").GetProperty("issuedCredential");
+        using var registerReplay=await owner.Post("/api/v1/admin/oauth-clients",registerRequest);
+        var registerReplayBody=await registerReplay.Content.ReadFromJsonAsync<JsonElement>();
+        Check(registerResponse.IsSuccessStatusCode && registerResponse.Headers.CacheControl?.NoStore==true &&
+            registerReplay.Headers.CacheControl?.NoStore==true && registerReplayBody.GetProperty("replayed").GetBoolean() &&
+            registerReplayBody.GetProperty("data").GetProperty("security").GetProperty("issuedCredential").GetRawText()==issuedRegistration.GetRawText(),
+            "confidential client registration returns a non-cacheable credential and replays its exact issuance");
+        var registered=registeredBody.GetProperty("data").GetProperty("security").Deserialize<SecurityData>(JsonSerializerOptions.Web)!;
         var board=Data(await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"transport board")));
         var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
         var bundleData=Data(bundle);
@@ -294,6 +316,8 @@ internal static class PhaseFourProof {
         }
         var stranger=new PhaseThreeProof.Browser(host);await stranger.Login("non-admin");
         Check((await stranger.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"forbidden"))).Outcome==Outcome.PermissionDenied,"non-Admin Google human cannot provision an agent");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"forbidden-client","forbidden",principal,true,[]))).Outcome==Outcome.PermissionDenied,
+            "non-Admin Google human cannot register a client");
         Check((await stranger.Get("/setup/agent")).StatusCode==HttpStatusCode.Forbidden,"operator enrollment form requires current human Admin authority");
         await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,principal,board.Board!.Id,BoardRole.Contributor,null));
         async Task<HttpResponseMessage> Token(string grant) {

@@ -2,7 +2,8 @@ import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {CardDialog} from "./CardDialog";
 
 export const rotatePath="/api/v1/admin/credentials/rotate";
-type Receipt={clientId:string;id:string;replayed:boolean};
+export const registerClientPath="/api/v1/admin/oauth-clients";
+type Receipt={clientId:string;id:string;replayed:boolean;rotation:boolean};
 type Result={replayed?:boolean;data?:{security?:{issuedCredential?:{
  credential?:{clientId:string;id:string};secret?:string
 }}}};
@@ -19,13 +20,13 @@ export function useIssuedCredential(authenticated:boolean){
    window.addEventListener("pagehide",clear);
    return ()=>{window.removeEventListener("pagehide",clear);secret.current="";};
  },[]);
- function present(clientId:string,response:unknown){
+ function present(clientId:string,response:unknown,rotation=true){
    const result=response as Result;
    const issued=result?.data?.security?.issuedCredential;
    if(!clientId||issued?.credential?.clientId!==clientId||!issued.credential.id||
      typeof issued.secret!=="string"||!issued.secret)throw new Error("Unable to confirm credential issuance.");
    secret.current=issued.secret;
-   setReceipt({clientId,id:issued.credential.id,replayed:result.replayed===true});
+   setReceipt({clientId,id:issued.credential.id,replayed:result.replayed===true,rotation});
  }
  return {present,dialog:authenticated&&receipt&&<CredentialDialog receipt={receipt} read={()=>secret.current} clear={clear}/>};
 }
@@ -62,7 +63,7 @@ function CredentialDialog({receipt,read,clear}:{receipt:Receipt;read:()=>string;
      <div className="detail-head"><h2>New client secret</h2></div>
      <p>Client <code>{receipt.clientId}</code><br/>Credential <code>{receipt.id}</code></p>
      {receipt.replayed&&<p role="status">Recovered the original response. Check this credential’s current status before using it.</p>}
-     <p>Save the secret in your secret store before closing. Switch workers to this credential and verify access before revoking the old one.</p>
+     <p>{receipt.rotation?"Save the secret in your secret store before closing. Switch workers to this credential and verify access before revoking the old one.":"Save the secret in your secret store before closing. The client uses its agent's existing board grants."}</p>
      {visible&&<label>Client secret<textarea ref={field} readOnly autoComplete="off" spellCheck={false} rows={3} value={read()}/></label>}
      <div className="credential-actions">
        <button type="button" data-initial-focus aria-pressed={visible} onClick={()=>reveal(!visible)}>{visible?"Hide secret":"Show secret"}</button>

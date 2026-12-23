@@ -184,7 +184,7 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 | Area | Next deliverable |
 | --- | --- |
 | Invitations and membership | Confirm the invitation journey with separate live Google identities. Verify [membership removal](phase-5-board-api.md#removing-a-member) with the same accounts. |
-| Identity and client administration | Add standalone client registration to the Admin UI. Add permission scopes and selected claim sources and move destinations. |
+| Identity and client administration | Add permission scopes and selected claim sources and move destinations. Extended standalone client redirect configurations remain API-only. |
 | Behavior settings | Provide editable global defaults and board overrides, including Done inactivity, explicit disable, reset to inherit and effective value/source. Enforce the separate human Admin and board Contributor permissions. |
 | Contracts and acceptance | Keep the [human API](phase-5-board-api.md#oauth-administration-contract) current as endpoints are added. Verify actual payloads, permission failures and shared HTTP/MCP outcomes. Complete Chrome and Edge touchscreen, focus and on-screen keyboard acceptance at 1920 × 720 and record the results against the exit criteria below. |
 

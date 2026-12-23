@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {rotatePath,useIssuedCredential} from "./CredentialDialog";
+import {registerClientPath,rotatePath,useIssuedCredential} from "./CredentialDialog";
 import {Accent,useColumnColors} from "./ColumnColors";
 import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
@@ -244,6 +244,13 @@ function App(){
  async function sendPending<T>(operation:NonNullable<typeof pending.current>){
    const result=await request<{outcome:string;data:T}>(operation.path,jsonPost(operation.body,operation.ifMatch));
    if(operation.path===rotatePath)issuance.present(JSON.parse(operation.input).clientId,result);
+   if(operation.path===registerClientPath){
+     const sent=JSON.parse(operation.input);
+     const client=(result.data as {security?:{client?:{id:string;principalId:string;confidential:boolean}}}).security?.client;
+     if(!client||client.id!==sent.clientId||client.principalId!==sent.principalId||client.confidential!==sent.confidential)
+       throw new Error("Unable to confirm client registration.");
+     if(sent.confidential)issuance.present(sent.clientId,result,false);
+   }
    pending.current=null;
    return result;
  }
@@ -392,7 +399,7 @@ function App(){
  }
  const lifecyclePending=pending.current?.path===deletePath||pending.current?.path===restorePath;
  const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath)return;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath||(original.path===registerClientPath&&JSON.parse(original.input).confidential))return;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
  if(original.path===deletePath||original.path===restorePath){
    await lifecycleSaved(original.path,confirmed.data.card);
    return;
@@ -413,7 +420,7 @@ function App(){
  if(original.path==="/api/v1/admin/credentials/revoke"){
    setNotice("Credential revocation confirmed. Reopen Confidential clients to review access.");return;
  }
- if(original.path==="/api/v1/admin/agents"||original.path==="/api/v1/admin/agents/status"||original.path.startsWith("/api/v1/admin/oauth-clients/")){
+ if(original.path==="/api/v1/admin/agents"||original.path==="/api/v1/admin/agents/status"||original.path===registerClientPath||original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }
  if(confirmed.data.board){
@@ -560,7 +567,8 @@ function App(){
  {pending.current&&!pending.current.expired&&!cardRetryBlocked&&<button disabled={busy||offline} onClick={()=>void retryPending()}>Retry original save</button>}
  {pending.current&&(pending.current.expired||cardRetryBlocked)&&<section className="editor">
    <h2>Check unresolved save</h2>
-   <p>{cardRetryBlocked?"Read-only access prevents retrying this save. ":""}{pending.current.path===rotatePath?"Rotation may have succeeded. Review the credential IDs under Confidential clients. An expired secret cannot be retrieved.":"The previous save may have committed. Check the saved result before starting another operation."}</p>
+   <p>{cardRetryBlocked?"Read-only access prevents retrying this save. ":""}{pending.current.path===rotatePath||pending.current.path===registerClientPath?"The operation may have succeeded. Review the client and credential IDs before trying again. An expired secret cannot be retrieved.":"The previous save may have committed. Check the saved result before starting another operation."}</p>
+   {pending.current.path===registerClientPath&&<p>Client ID <code>{JSON.parse(pending.current.input).clientId}</code>. Check its status at <code>{registerClientPath}/{encodeURIComponent(JSON.parse(pending.current.input).clientId)}</code>.</p>}
    <button disabled={busy} onClick={async()=>{
      setBusy(true);
      try{
@@ -570,7 +578,7 @@ function App(){
          notifyRetry("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
        }
      }finally{setBusy(false);}
-   }}>{pending.current.path===rotatePath?"Refresh board":"Refresh saved cards"}</button>
+   }}>{pending.current.path===rotatePath||pending.current.path===registerClientPath?"Refresh board":"Refresh saved cards"}</button>
    {pending.current.reviewed&&<button disabled={busy} onClick={()=>{
      if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved result.")){
        pending.current=null;
