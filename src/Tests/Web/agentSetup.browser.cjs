@@ -10,10 +10,14 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  page.setDefaultTimeout(5000);
  const board={id:'sample',name:'Trail guide launch'};
  const columns=['Ready','Done'].map(kind=>({id:kind.toLowerCase(),name:kind,kind}));
- const existing={id:'codex-0000000012345678',name:'Codex CLI',role:2,administration:'existing'};
- const settings={board,columns,codexClients:[existing],codexCallback:'http://127.0.0.1:7444/callback',
+ const existing={principalId:'agent:one',id:'codex-0000000012345678',name:'Codex CLI',role:2,administration:'existing'};
+ const settings={board,columns,codexClients:[existing],disabledCodexClients:[],codexCallback:'http://127.0.0.1:7444/callback',
    mcpServerUrl:'https://fixture.invalid/mcp/v2'};
+ const identities=[{id:'agent:one',name:'Codex CLI',enabled:true,administration:'first'},
+   {id:'agent:two',name:'Codex CLI',enabled:true,administration:'second'}];
+ const changes=[];
  const provisions=[],revocations=[];
+ let createdClient,failRefresh=false;
  const pending=Promise.withResolvers();
  t.after(()=>pending.resolve());
  await page.route('**/*',async route=>{
@@ -24,9 +28,21 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
      return route.fulfill({path:'src/Kanban.Web/dist'+(pathname==='/'?'/index.html':pathname)});
    let json;
    switch(request.method()+' '+pathname){
+     case 'GET /api/v1/admin/agents':json={entries:identities};break;
+     case 'POST /api/v1/admin/agents/status':{
+       const body=request.postDataJSON();
+       changes.push(body);
+       failRefresh=!body.enabled;
+       identities[1].enabled=body.enabled;
+       identities[1].administration='changed';
+       settings.codexClients=body.enabled?[existing,createdClient]:[existing];
+       json={data:{}};break;
+     }
      case 'GET /api/v1/session':json={};break;
      case 'GET /api/v1/boards':json={boards:[board]};break;
-     case 'GET /api/v1/boards/sample/states':json=search==='?includeClients=true'?settings:{board,columns};break;
+     case 'GET /api/v1/boards/sample/states':
+       if(failRefresh&&search==='?includeClients=true'){failRefresh=false;return route.fulfill({status:503});}
+       json=search==='?includeClients=true'?settings:{board,columns};break;
      case 'GET /api/v1/columns/ready/cards':
      case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
      case 'POST /api/v1/operation-contexts':json={operationContext:'test'};break;
@@ -34,7 +50,8 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
        const body=request.postDataJSON();
        provisions.push(body);
        await pending.promise;
-       json={data:{security:{client:{name:body.name,id:body.clientId,administration:'new'}}}};
+       createdClient={name:body.name,id:body.clientId,principalId:'agent:two',role:1,administration:'new'};
+       json={data:{security:{client:createdClient}}};
        break;
      }
      case 'POST /api/v1/admin/oauth-clients/status':{
@@ -111,4 +128,26 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  assert.equal(revocations[1].enabled,true);
  assert.equal(await login.inputValue(),'codex mcp login '+created.clientId+' --scopes kanban.read');
  assert.equal(await page.locator('.agent-row').count(),2);
+ await button('All agents').tap();
+ const target=page.locator('article').filter({hasText:'agent:two'});
+ await target.waitFor();
+ assert(await page.locator('#board-setup').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ for(const enabled of [false,true]){
+   page.once('dialog',dialog=>{assert(dialog.message().includes('agent:two'));return dialog.accept();});
+   await target.getByRole('button',{name:enabled?'Enable agent':'Disable agent'}).tap();
+   await target.getByRole('button',{name:enabled?'Disable agent':'Enable agent'}).waitFor();
+   const change=changes.at(-1);
+   assert.equal(change.principalId,'agent:two');
+   assert.equal(change.enabled,enabled);
+   assert.equal(change.expectedAdministration,enabled?'changed':'second');
+   await button('Board clients').tap();
+   if(!enabled){
+     await button('Retry loading clients').waitFor();
+     assert.equal(await page.getByText('Codex registrations (0)').count(),0);
+     await button('Retry loading clients').tap();
+     await contributor.waitFor();
+   }
+   assert.equal(await page.locator('.agent-row').count(),enabled?2:1);
+   await button('All agents').tap();
+ }
 });

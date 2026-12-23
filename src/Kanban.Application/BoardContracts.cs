@@ -21,7 +21,7 @@ public sealed record DeletedCardPage(Outcome Outcome,DeletedCard[] Entries,strin
 public sealed record CardInfo(Card Card, long Rank);
 public sealed record ColumnSelection(bool All, string[] Columns);
 public sealed record HumanAccount(string PrincipalId,bool Enabled,bool Administrator,Revision Administration);
-public sealed record AccountPage(Outcome Outcome,HumanAccount[] Entries,string? NextCursor);
+public sealed record IdentityPage<T>(Outcome Outcome,T[] Entries,string? NextCursor);
 public sealed record SetHumanStatusMutation(string OperationContext,string OperationNonce,string PrincipalId,
     [property:System.Text.Json.Serialization.JsonRequired] bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record BoardMember(GrantInfo Grant,bool Enabled);
@@ -69,6 +69,8 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     CardInfo? ReadCard(string id);
     HumanAccount? ReadHuman(string principalId);
     long HumanVersion();
+    long AgentVersion();
+    AgentInfo[] ListAgents(string after,int take);
     HumanAccount[] ListHumans(string after,int take);
     void SetHumanStatus(HumanAccount account,bool enabled);
     long? RemoveHumanGrant(GrantInfo grant);
@@ -151,7 +153,7 @@ public sealed record CreateStateMutation(string OperationContext,string Operatio
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
 public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers,CodexRegistration[]? CodexClients);
-public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration,
+public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration,string PrincipalId,
     [property:System.Text.Json.Serialization.JsonIgnore] bool Enabled);
 
 public sealed record ReorderStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string AnchorId,

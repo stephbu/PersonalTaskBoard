@@ -24,12 +24,10 @@ internal static class BoardQueryEndpoints {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
         }).RequireAuthorization();
-        app.MapGet("/api/v1/admin/accounts",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
-            c.Response.Headers.CacheControl="no-store";
-            var page=await boards.ListAccountsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
-            return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(
-                new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
-        }).RequireAuthorization();
+        app.MapGet("/api/v1/admin/agents",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
+            DirectoryResponse(c,boards.ListAgentsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted))).RequireAuthorization();
+        app.MapGet("/api/v1/admin/accounts",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
+            DirectoryResponse(c,boards.ListAccountsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted))).RequireAuthorization();
         app.MapGet("/api/v1/admin/boards/{id}/members",async(string id,int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
             c.Response.Headers.CacheControl="no-store";
             var page=await boards.ListMembersAsync(GoogleIdentity.Actor(c.User)!,id,limit??50,cursor,c.RequestAborted);
@@ -58,5 +56,11 @@ internal static class BoardQueryEndpoints {
         }).RequireAuthorization();
     }
     static string Wire(Outcome value)=>System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+    static async Task<IResult> DirectoryResponse<T>(HttpContext c,Task<IdentityPage<T>> query) {
+        c.Response.Headers.CacheControl="no-store";
+        var page=await query;
+        return page.Outcome==Outcome.PermissionDenied?Results.NotFound():Results.Json(
+            new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
+    }
     static int Status(Outcome value)=>value switch{Outcome.Success=>200,Outcome.InvalidInput=>400,Outcome.StalePrecondition=>409,_=>503};
 }

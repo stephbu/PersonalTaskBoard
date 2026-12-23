@@ -50,7 +50,9 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 
 ### Manage multiple AI agents
 
-Open **Board setup → AI Agents** to see each registration’s board role and the last eight characters of its public client ID. Use the ID to distinguish agents with the same name. Expand a row to copy its configuration and login command. **Revoke client access** disables that client across all boards. To reuse the registration, open **Disabled clients**, choose **Enable client**, then sign in and approve access again.
+Open **Board setup → AI Agents → Board clients** to see each registration’s board role and the last eight characters of its public client ID. Use the ID to distinguish agents with the same name. Expand a row to copy its configuration and login command. **Revoke client access** disables that client across all boards. To reuse the registration, open **Disabled clients**, choose **Enable client**, then sign in and approve access again.
+
+Use **All agents** to manage an identity across every board and client. Match its full agent ID against the registration before disabling it. Re-enabling lets valid workload credentials work again. Delegated connections require fresh consent.
 
 ![AI Agents showing two Readers and a Contributor with distinct client ID suffixes](docs/images/agents.png)
 

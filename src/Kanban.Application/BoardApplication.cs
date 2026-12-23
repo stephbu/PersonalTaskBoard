@@ -374,19 +374,26 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         try{return JsonSerializer.Deserialize<T>(Convert.FromBase64String(cursor));}
         catch(Exception e) when(e is FormatException or JsonException){return null;}
     }
-    sealed record AccountCursor(Guid Generation,long Version,string After);
-    public Task<AccountPage> ListAccountsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
-        store.TransactAsync<AccountPage>(tx=>{
+    sealed record AccountCursor(Guid Generation,long Version,string After,string? Directory);
+    public Task<IdentityPage<HumanAccount>> ListAccountsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        ListIdentitiesAsync<HumanAccount>(actor,limit,cursor,ct,"humans",tx=>tx.HumanVersion(),
+            (tx,after,take)=>tx.ListHumans(after,take),human=>human.PrincipalId);
+    public Task<IdentityPage<AgentInfo>> ListAgentsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        ListIdentitiesAsync<AgentInfo>(actor,limit,cursor,ct,"agents",tx=>tx.AgentVersion(),
+            (tx,after,take)=>tx.ListAgents(after,take),agent=>agent.Id);
+    Task<IdentityPage<T>> ListIdentitiesAsync<T>(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct,
+        string directory,Func<IBoardTransaction,long> readVersion,Func<IBoardTransaction,string,int,T[]> read,Func<T,string> key) =>
+        store.TransactAsync<IdentityPage<T>>(tx=>{
             if(!tx.IsHumanAdministrator(actor))return new(Outcome.PermissionDenied,[],null);
             if(limit is <1 or >50)return new(Outcome.InvalidInput,[],null);
-            var version=tx.HumanVersion();
+            var version=readVersion(tx);
             var position=cursor is null?null:DecodeCursor<AccountCursor>(cursor);
             if(cursor!=null&&string.IsNullOrEmpty(position?.After))return new(Outcome.InvalidInput,[],null);
-            if(position!=null&&(position.Generation!=tx.Generation||position.Version!=version))
+            if(position!=null&&(position.Directory!=directory||position.Generation!=tx.Generation||position.Version!=version))
                 return new(Outcome.StalePrecondition,[],null);
-            var rows=tx.ListHumans(position?.After??"",limit+1);
+            var rows=read(tx,position?.After??"",limit+1);
             var next=rows.Length>limit?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
-                new AccountCursor(tx.Generation,version,rows[limit-1].PrincipalId))):null;
+                new AccountCursor(tx.Generation,version,key(rows[limit-1]),directory))):null;
             return new(Outcome.Success,rows.Take(limit).ToArray(),next);
         },ct);
     sealed record MemberCursor(Guid Generation,string BoardId,long GrantVersion,string AfterPrincipal);

@@ -84,7 +84,7 @@ for path,methods in human['paths'].items():
 reads={
     'admin/boards/{id}/invitations':'PendingInvitations',
     'admin/oauth-clients/{id}':'OAuthClient',
-    'admin/accounts':'AccountPage',
+    'admin/accounts':'AccountPage', 'admin/agents':'AgentPage',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
     'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
@@ -148,6 +148,8 @@ def schema_name(body):
 documented={(method,path) for path,methods in human['paths'].items() for method in methods}
 covered={(method,'/api/v1/'+route) for method,table in [('get',reads),('post',writes)] for route in table}
 assert documented==covered,documented^covered
+assert schemas['AgentPage']['properties']['entries']['items']['$ref']=='#/components/schemas/Agent'
+assert set(schemas['Agent']['properties'])=={'id','name','enabled','administration'}
 board_data=schemas['BoardResult']['properties']['data']
 assert 'board' in board_data['required']
 assert board_data['properties']['board']['$ref']=='#/components/schemas/Board'

@@ -6,6 +6,11 @@ using System.Text.Json;
 namespace Kanban.Storage.Sqlite;
 
 internal sealed partial class SqliteBoardTransaction {
+    public long AgentVersion()=>Convert.ToInt64(Scalar("SELECT COALESCE(SUM(Revision),0) FROM Identities WHERE Kind='Agent'"));
+    public AgentInfo[] ListAgents(string after,int take)=>Rows(
+        "SELECT Id,DisplayName,Enabled,Revision FROM Identities WHERE Kind='Agent' AND Id>$after ORDER BY Id LIMIT $take",
+        ("after",after),("take",take)).Select(row=>new AgentInfo((string)row[0],(string)row[1],(long)row[2]==1,
+            Version("identity:"+(string)row[0],RevisionDomain.Administration,(long)row[3]))).ToArray();
     public AgentInfo? ReadAgent(string id) {
         var row=Rows("SELECT DisplayName,Enabled,Revision FROM Identities WHERE Id=$id AND Kind='Agent'",("id",id)).SingleOrDefault();
         return row is null?null:new(id,(string)row[0],(long)row[1]==1,Version("identity:"+id,RevisionDomain.Administration,(long)row[2]));
@@ -35,7 +40,7 @@ internal sealed partial class SqliteBoardTransaction {
         return id;
     }
     public CodexRegistration[] ListCodexClients(string boardId)=>Rows("""
-        SELECT c.Id,c.Name,g.Role,c.Revision,c.Redirects,c.Enabled FROM OAuthClients c
+        SELECT c.Id,c.Name,g.Role,c.Revision,c.Redirects,c.Enabled,c.PrincipalId FROM OAuthClients c
         JOIN BoardGrants g ON g.PrincipalId=c.PrincipalId
         JOIN Identities i ON i.Id=c.PrincipalId
         WHERE g.BoardId=$board AND i.Kind='Agent' AND i.Enabled=1 AND c.Confidential=0
@@ -45,7 +50,7 @@ internal sealed partial class SqliteBoardTransaction {
         .Where(row=>JsonSerializer.Deserialize<RegisteredRedirect[]>((string)row[4]) is
             [{Uri:OAuthRules.CodexCallback,DynamicLoopbackPort:false}])
         .Select(row=>new CodexRegistration((string)row[0],(string)row[1],(BoardRole)(long)row[2],
-            Version("oauth-client:"+(string)row[0],RevisionDomain.Administration,(long)row[3]),(long)row[5]==1)).ToArray();
+            Version("oauth-client:"+(string)row[0],RevisionDomain.Administration,(long)row[3]),(string)row[6],(long)row[5]==1)).ToArray();
 
     public OAuthClient? ReadOAuthClient(string id) {
         var row=Rows("SELECT Name,PrincipalId,Confidential,Redirects,Enabled,Revision,Resource FROM OAuthClients WHERE Id=$id",("id",id)).SingleOrDefault();

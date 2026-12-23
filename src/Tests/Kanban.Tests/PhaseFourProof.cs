@@ -536,8 +536,27 @@ internal static class PhaseFourProof {
         Check(Data(on).Security!.Client!.Enabled && (await host.Client.SendAsync(oldConnection)).StatusCode==HttpStatusCode.Unauthorized,
             "client reactivation does not restore revoked bearer access");
         var bundleAgent=bundleData.Security!.Agent!;
+        const string agents="/api/v1/admin/agents";
+        var agentPage=await (await owner.Get(agents+"?limit=1")).Content.ReadFromJsonAsync<JsonElement>();
+        var agentCursor=Uri.EscapeDataString(agentPage.GetProperty("nextCursor").GetString()!);
+        var directory=await (await owner.Get(agents)).Content.ReadFromJsonAsync<JsonElement>();
+        var identities=directory.GetProperty("entries").EnumerateArray().ToArray();
+        Check(identities.Length>=2 && identities.All(i=>i.GetProperty("id").GetString()!.StartsWith("agent:",StringComparison.Ordinal)
+            && i.EnumerateObject().Count()==4) && identities.Any(i=>i.GetProperty("id").GetString()==connection.GetProperty("principalId").GetString()),
+            "agent directory matches public client identities without credentials or humans");
+        Check((await stranger.Get(agents)).StatusCode==HttpStatusCode.NotFound &&
+            (await stranger.Mutate(agents+"/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,false,bundleAgent.Administration))).Outcome==Outcome.PermissionDenied,
+            "Reader cannot enumerate or disable agents");
+        Check((await owner.Get(agents+"?limit=51")).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.Get(agents+"?limit=1&cursor="+agentCursor)).IsSuccessStatusCode,"agent directory bounds and continuation");
         var disabled=await owner.Mutate("/api/v1/admin/agents/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,false,bundleAgent.Administration));
         Check(disabled.Outcome==Outcome.Success && !Data(disabled).Security!.Agent!.Enabled,"human Admin disables only a registered agent through revision-checked API");
+        Check((await owner.Get(agents+"?cursor="+agentCursor)).StatusCode==HttpStatusCode.Conflict &&
+            (await owner.Mutate(agents+"/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,true,bundleAgent.Administration))).Outcome==Outcome.StalePrecondition,
+            "agent status invalidates cursor and stale changes");
+        var inactive=Data(disabled).Security!.Agent!;
+        var restoredAgent=await owner.Mutate(agents+"/status",(e,n)=>new SetAgentStatusMutation(e,n,inactive.Id,true,inactive.Administration));
+        Check(Data(restoredAgent).Security!.Agent!.Enabled,"agent reactivation uses current identity revision");
         var ownerId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"owner");
         Check((await owner.Mutate("/api/v1/admin/agents/status",(e,n)=>new SetAgentStatusMutation(e,n,ownerId,false,bundleAgent.Administration))).Outcome==Outcome.NotFound,"agent status API cannot disable the configured human owner");
         using var denied=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=99,method="tools/list"})};denied.Headers.Authorization=new("Bearer",access);

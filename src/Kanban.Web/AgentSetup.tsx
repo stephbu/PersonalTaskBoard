@@ -1,8 +1,10 @@
+import {AgentDirectory} from "./AgentDirectory";
+import {request} from "./api";
 import {useRef,useState} from "react";
 import {failureTone,useNotice} from "./Notice";
 import {Icon} from "./Icon";
 
-export type Registration={id:string;name:string;role:1|2;administration:unknown};
+export type Registration={id:string;principalId:string;name:string;role:1|2;administration:unknown};
 export type PendingRegistration={clientId:string;name:string;role:1|2};
 type Props={
  callback:string;pending?:PendingRegistration;
@@ -29,6 +31,8 @@ function CopyText({label,value,notify}:{label:string;value:string;notify:Props["
 
 export function AgentSetup({callback,pending,board,url,initial,disabledClients,locked,saving,notify,mutate}:Props){
  const [selected,select]=useState<string|typeof newRegistration|null>(pending?newRegistration:null);
+ const [unavailable,setUnavailable]=useState(false);
+ const [directory,showDirectory]=useState(false);
  const [registrations,setRegistrations]=useState(()=>[
    ...initial.map(c=>({...c,enabled:true})),...disabledClients.map(c=>({...c,enabled:false}))
  ]);
@@ -42,6 +46,19 @@ export function AgentSetup({callback,pending,board,url,initial,disabledClients,l
  const [id,setId]=useState(()=>pending?.clientId??newId());
  const firstRow=useRef<HTMLButtonElement>(null);
  const connect=useRef<HTMLButtonElement>(null);
+ async function refreshClients(){
+   select(null);
+   try{
+     const settings=await request<{codexClients:Registration[];disabledCodexClients:Registration[]}>(
+       "/api/v1/boards/"+encodeURIComponent(board.id)+"/states?includeClients=true");
+     setRegistrations([...settings.codexClients.map(c=>({...c,enabled:true})),
+       ...settings.disabledCodexClients.map(c=>({...c,enabled:false}))]);
+     setUnavailable(false);
+   }catch{
+     setUnavailable(true);
+     notify("Unable to verify client registrations. Reload setup.","warning");
+   }
+ }
  async function register(){
    if(locked||!name.trim())return;
    saving(true);
@@ -76,6 +93,16 @@ export function AgentSetup({callback,pending,board,url,initial,disabledClients,l
    finally{saving(false);}
  }
  return <div className="agent-setup">
+   <div className="people-nav" role="group" aria-label="Agent views">
+     <button type="button" disabled={locked} aria-pressed={!directory} onClick={()=>showDirectory(false)}>Board clients</button>
+     <button type="button" disabled={locked||!!pending||isRegistering} aria-pressed={directory} onClick={()=>showDirectory(true)}>All agents</button>
+   </div>
+   {directory?<AgentDirectory locked={locked} saving={saving} notify={notify} mutate={mutate} refreshClients={refreshClients}/>:unavailable?<>
+     <p role="status">Client registrations are unavailable.</p>
+     <button type="button" disabled={locked} onClick={async()=>{
+       saving(true);try{await refreshClients();}finally{saving(false);}
+     }}>Retry loading clients</button>
+   </>:<>
    <button type="button" ref={connect} disabled={locked||!!pending} aria-expanded={isRegistering}
      onClick={()=>select(isRegistering?null:newRegistration)}><Icon name={isRegistering?"close":"plus"}/>Connect AI Agent</button>
    {isRegistering&&<form onSubmit={e=>{e.preventDefault();void register();}}>
@@ -94,6 +121,7 @@ export function AgentSetup({callback,pending,board,url,initial,disabledClients,l
        <span>{current.name}<small>{roleName(current.role)} · {current.id.slice(-8)}</small></span>
      </button>
      {selected===current.id&&<div className="agent-config">
+     <p>Agent ID <code>{current.principalId}</code></p>
      <p>Add this block to ~/.codex/config.toml, then run the login command and review the requested access.</p>
      <CopyText notify={notify} label="Codex configuration" value={`[mcp_servers."${current.id}"]
 url = "${url}"
@@ -111,9 +139,11 @@ callback_port = ${new URL(callback).port}`}/>
      {inactive.map(client=><div key={client.id} className="agent-config">
        <strong>{client.name} · {roleName(client.role)}</strong>
        <code>{client.id}</code>
+       <p>Agent ID <code>{client.principalId}</code></p>
        <button type="button" disabled={locked||!!pending||!client.administration}
          onClick={()=>void setStatus(client,true)}>Enable client</button>
      </div>)}
    </details>}
+   </>}
  </div>;
 }

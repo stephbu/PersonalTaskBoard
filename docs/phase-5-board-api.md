@@ -540,3 +540,15 @@ For an installation Admin requesting board states with `includeClients=true`, `c
 **AI Agents → Disabled clients → Enable client** confirms the public client ID and installation-wide effect. The action posts the latest client administration revision to `/api/v1/admin/oauth-clients/status`. It preserves the existing client ID and board role. A stale request requires reloading setup. Revoked connections stay revoked, so login and consent must be repeated.
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 with the recorded stack. Linux ARM64 image `sha256:6e76043e9e6d65c1414304dd71ae53b066dcdca7ccbfe9d5ffa70cd7b1c6432a` passed isolation and restart checks. Isolated HTTP tests verify Reader denial, stale revisions and rejected old bearer access. All five serial Chromium fixtures passed, including cancellation and confirmation for two same-name clients at 320 px. No live client was changed.
+
+### Agent identity administration
+
+In **Board setup → AI Agents**, **Board clients** shows this board’s Codex registrations. Expand a registration to find its agent ID. **All agents** lists registered identities across the installation, including those without board grants. Match by full ID before confirming a change. An identity can own several clients.
+
+Disabling an agent retains board grants and client registrations. It revokes that identity’s delegated grants, access tokens and refresh families. Re-enabling an identity allows valid credentials on enabled clients to be used again. Revoked connections require new consent. A disabled client stays disabled. Use **Revoke client access** to target only one registration.
+
+The human Admin API adds `GET /api/v1/admin/agents`. Each entry contains only ID, name, enabled status and administration revision. Supply `limit` (1–50, default 50) and a URL-encoded `cursor` for later pages. Identity registration or a status change invalidates the cursor with HTTP 409. Human and agent cursors are separate. A non-Admin receives 404. Board settings with client details include the matching `principalId` for active and disabled registrations.
+
+The UI sends the identity revision to `POST /api/v1/admin/agents/status` with the authenticated operation context, nonce and CSRF token. It refreshes the directory and board clients after a status request. Stale changes require review.
+
+Verification passed with `bash src/Build/verify.sh` (21 frontend tests and 48 registered human HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 using the recorded stack. Linux ARM64 image `sha256:210de7739cf2d0f83649791c6063d8e68e0b4fb3f8f0d49e55427b581dd6a945` passed isolation and restart checks. The isolated HTTP proofs cover Reader denial, pagination and stale revisions. All five serial Chromium fixtures passed, including selection by identity and client refresh at 320 px. No live agent was modified.
