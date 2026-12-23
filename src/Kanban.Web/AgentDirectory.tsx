@@ -1,5 +1,6 @@
 import {RequestError} from "./api";
 import {failureTone,type useNotice} from "./Notice";
+import {useState} from "react";
 import {useAdminList} from "./useAdminList";
 
 type Agent={id:string;name:string;enabled:boolean;administration:unknown};
@@ -11,6 +12,23 @@ const path="/api/v1/admin/agents";
 
 export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Props){
  const {page,loading,error,load}=useAdminList<Agent>(path,"agents");
+ const [registering,setRegistering]=useState(false);
+ const [name,setName]=useState("");
+ async function register(){
+   if(locked||loading||!name.trim())return;
+   if(!window.confirm(`Register agent “${name.trim()}” without board access or a client?`))return;
+   saving(true);
+   try{
+     const result=await mutate(path,{name:name.trim()}) as {data:{security:{principalId:string;agent:Agent}}};
+     const agent=result.data.security.agent;
+     if(!agent?.id||agent.id!==result.data.security.principalId)throw new Error("Unconfirmed agent");
+     setName("");setRegistering(false);
+     notify(`Agent registered: ${agent.id}. Register a client and grant board access separately.`);
+   }catch(e){
+     notify(e instanceof RequestError&&e.status<500?"Agent registration rejected. Review the name.":
+       "Registration unconfirmed. Close setup and use Retry original save before registering another agent.",failureTone(e));
+   }finally{await load();saving(false);}
+ }
  async function change(agent:Agent){
    if(locked||loading||!agent.administration)return;
    const action=agent.enabled?"Disable":"Enable";
@@ -34,6 +52,13 @@ export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Prop
      <button disabled={loading||locked} onClick={()=>void load()}>Reload agents</button>
    </div>
    <p>Changes affect all clients and boards for this identity. Match the agent ID to the one on the registration.</p>
+   <button type="button" disabled={locked||loading} aria-expanded={registering}
+     onClick={()=>setRegistering(!registering)}>{registering?"Cancel agent registration":"Register standalone agent"}</button>
+   {registering&&<form onSubmit={e=>{e.preventDefault();void register();}}>
+     <label>Standalone agent name<input required maxLength={200} disabled={locked||loading} value={name} onChange={e=>setName(e.target.value)}/></label>
+     <p>This creates an identity only. It has no client or board access until separately configured.</p>
+     <button className="primary" disabled={locked||loading||!name.trim()}>Create standalone agent</button>
+   </form>}
    <div role="status">{loading?"Loading agents…":error||(page?.entries.length===0?"No agents registered.":"")}</div>
    {page?.entries.map(agent=><article key={agent.id}>
      <strong>{agent.name} · {agent.enabled?"Enabled":"Disabled"}</strong>

@@ -43,8 +43,16 @@ internal static class PhaseFourProof {
     static async Task CredentialsAndCurrentAccess() {
         using var f=new PhaseOneProof.Fixture();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
         async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
-        var registered=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"proof agent"))).Security!;
+        var (board,column)=await f.Board();
+        var registration=new RegisterAgentMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),"proof agent");
+        var created=await security.AdministerAsync(f.Owner,registration);
+        var registered=Data(created).Security!;
         var principal=registered.PrincipalId!;
+        var replayedAgent=await security.AdministerAsync(f.Owner,registration);
+        Check(replayedAgent.Replayed && Data(replayedAgent).Security!.PrincipalId==principal &&
+            registered.Agent?.Id==principal && f.Number("SELECT COUNT(*) FROM OAuthClients")==0 &&
+            f.Number("SELECT COUNT(*) FROM BoardGrants")==0,
+            "standalone agent registration replays one identity without creating a client or board grant");
         var client=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-client","proof",principal,true,[]))).Security!;
         var original=client.IssuedCredential!;
         Check(client.Client!.PrincipalId==principal && original.Secret.Length==43,"Admin provisions stable agent and random confidential credential");
@@ -53,7 +61,7 @@ internal static class PhaseFourProof {
         var token=(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read kanban.write"))!;
         var actor=new BearerActor(principal,new(OAuthRules.Hash(token.AccessToken)));
         Check(token.ExpiresIn==3600 && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"opaque token defaults to 60 minutes and resolves current lineage");
-        var (board,column)=await f.Board();var card=await f.Card(board.Id,column.Id);
+        var card=await f.Card(board.Id,column.Id);
         Check(await f.App.ReadCardAsync(actor,card.Id) is null,"valid bearer has no implicit private-board access");
         await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,board.Id,BoardRole.Contributor,null));
         Check((await f.App.ReadCardAsync(actor,card.Id))?.Id==card.Id,"explicit current board grant permits bearer read");

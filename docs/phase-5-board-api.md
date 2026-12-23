@@ -545,6 +545,10 @@ Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP 
 
 In **Board setup → AI Agents**, **Board clients** shows this board’s Codex registrations. Expand a registration to find its agent ID. **All agents** lists registered identities across the installation, including those without board grants. Match by full ID before confirming a change. An identity can own several clients.
 
+**Register standalone agent** creates an identity without a client or any board grant. Confirm the name before submitting; the result displays its unique agent ID. Client registration and board access are separate operations. If the response is interrupted, close setup and use **Retry original save** to recover the same operation before creating another identity.
+
+Standalone registration verification: `bash src/Build/verify.sh` passed, including SQLite proof of replay without a client or board grant and existing non-Admin denial. Five serial Playwright 1.58.2 Chromium fixtures passed, including confirmation cancellation, creation and interrupted-response retry at 320 px. `python3 src/Build/test-apple-containers.py` passed the Linux ARM64 proofs, runtime and restart checks on image `sha256:1f3450d4f7e187a1e0be963881d161fc4706d3f8a3cc3609d4c653ae2ae2a0f0`. No live identity was created.
+
 Disabling an agent retains board grants and client registrations. It revokes that identity’s delegated grants, access tokens and refresh families. Re-enabling an identity allows valid credentials on enabled clients to be used again. Revoked connections require new consent. A disabled client stays disabled. Use **Revoke client access** to target only one registration.
 
 The human Admin API adds `GET /api/v1/admin/agents`. Each entry contains only ID, name, enabled status and administration revision. Supply `limit` (1–50, default 50) and a URL-encoded `cursor` for later pages. Identity registration or a status change invalidates the cursor with HTTP 409. Human and agent cursors are separate. A non-Admin receives 404. Board settings with client details include the matching `principalId` for active and disabled registrations.

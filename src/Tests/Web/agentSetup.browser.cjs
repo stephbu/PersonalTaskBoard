@@ -15,7 +15,7 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
    mcpServerUrl:'https://fixture.invalid/mcp/v2'};
  const identities=[{id:'agent:one',name:'Codex CLI',enabled:true,administration:'first'},
    {id:'agent:two',name:'Codex CLI',enabled:true,administration:'second'}];
- const changes=[];
+ const changes=[],agentRegistrations=[];
  const workload={id:'workload-1',principalId:'agent:one',name:'Sync worker',enabled:true,agentEnabled:true,administration:'client-revision'};
  const key={id:'credential-1',clientId:workload.id,revoked:false,administration:'credential-revision'};
  const workloadChanges=[],rotations=[];
@@ -46,6 +46,14 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
      case 'POST /api/v1/admin/credentials/revoke':
        workloadChanges.push(request.postDataJSON());key.revoked=true;json={data:{}};break;
      case 'GET /api/v1/admin/agents':json={entries:identities};break;
+     case 'POST /api/v1/admin/agents':{
+       const body=request.postDataJSON();
+       agentRegistrations.push(body);
+       const agent={id:agentRegistrations.length===1?'agent:three':'agent:four',name:body.name,enabled:true,administration:'agent-revision'};
+       if(!identities.some(item=>item.id===agent.id))identities.push(agent);
+       if(agentRegistrations.length===2)return route.abort();
+       json={replayed:agentRegistrations.length===3,data:{security:{principalId:agent.id,agent}}};break;
+     }
      case 'POST /api/v1/admin/agents/status':{
        const body=request.postDataJSON();
        changes.push(body);
@@ -227,4 +235,30 @@ test('Register, revoke and re-enable one of two same-name clients on touch',asyn
  page.once('dialog',d=>d.accept());
  await page.keyboard.press('Escape');
  await dialog.waitFor({state:'detached'});
+ await button('Board setup').tap();
+ await button('AI Agents').tap();
+ await button('All agents').tap();
+ await button('Register standalone agent').tap();
+ const standalone=page.getByRole('textbox',{name:'Standalone agent name'});
+ await standalone.fill('Independent worker');
+ page.once('dialog',d=>d.dismiss());
+ await button('Create standalone agent').tap();
+ assert.equal(agentRegistrations.length,0);
+ page.once('dialog',d=>{assert.match(d.message(),/without board access or a client/);return d.accept();});
+ await button('Create standalone agent').tap();
+ await page.getByText('agent:three',{exact:true}).waitFor();
+ assert.equal(agentRegistrations[0].name,'Independent worker');
+ await button('Register standalone agent').tap();
+ await standalone.fill('Retry worker');
+ page.once('dialog',d=>d.accept());
+ await button('Create standalone agent').tap();
+ await page.getByRole('button',{name:/Dismiss notification: Error: Registration unconfirmed/}).waitFor();
+ await button('Close board setup').tap();
+ await button('Retry original save').tap();
+ await page.getByRole('button',{name:/Dismiss notification: Agent change confirmed/}).waitFor();
+ assert.deepEqual(agentRegistrations[1],agentRegistrations[2]);
+ await button('Board setup').tap();
+ await button('AI Agents').tap();
+ await button('All agents').tap();
+ await page.getByText('agent:four',{exact:true}).waitFor();
 });
