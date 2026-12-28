@@ -247,7 +247,7 @@ public static class ServerHost {
         MapMutation<RemoveMemberMutation>(app,"/api/v1/admin/members/remove");
         MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");
         if(settings.Owner is not null) {
-            app.MapOAuthFoundation();app.MapOAuthConsent();app.MapAgentSetup();
+            app.MapOAuthFoundation();app.MapOAuthConsent();
             app.MapMcp("/mcp/v2").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
         }
         // The shell is public. Board data always goes through the authenticated API.

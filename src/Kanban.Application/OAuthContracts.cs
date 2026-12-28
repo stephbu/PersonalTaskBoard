@@ -2,14 +2,15 @@ namespace Kanban.Application;
 
 // This binding is minted by the bearer handler from a current stored token, never a tool argument.
 public sealed record TokenBinding(string TokenHash);
-public sealed record OAuthClient(string Id,string Name,string PrincipalId,bool Confidential,RegisteredRedirect[] Redirects,bool Enabled,Revision Administration,string Resource);
+public sealed record OAuthClient(string Id,string Name,string PrincipalId,bool Confidential,RegisteredRedirect[] Redirects,bool Enabled,Revision Administration,string Resource,bool Preauthorized=false,string? OwnerId=null);
 public sealed record RegisteredRedirect(string Uri,bool DynamicLoopbackPort=false);
 public sealed record CredentialInfo(string Id,string ClientId,bool Revoked,Revision Administration);
+public sealed record OwnedClient(OAuthClient Client,ProvisionBoard[] Boards);
 public sealed record IssuedCredential(CredentialInfo Credential,string Secret);
 public sealed record OAuthToken(string Hash,Guid Generation,string Issuer,string Resource,string PrincipalId,string ClientId,
     string? CredentialId,string? GrantId,string Scopes,DateTimeOffset ExpiresAt,bool Revoked,string? CodeHash=null,string? FamilyId=null);
 public sealed record IssuedAccessToken(string AccessToken,int ExpiresIn,string Scope,string? RefreshToken=null);
-public sealed record SecurityData(string? PrincipalId=null,OAuthClient? Client=null,IssuedCredential? IssuedCredential=null,CredentialInfo? Credential=null,DelegatedGrant? Grant=null,AgentInfo? Agent=null);
+public sealed record SecurityData(string? PrincipalId=null,OAuthClient? Client=null,IssuedCredential? IssuedCredential=null,CredentialInfo? Credential=null,DelegatedGrant? Grant=null,AgentInfo? Agent=null,string? DeletedClientId=null);
 public sealed record RegisterAgentMutation(string OperationContext,string OperationNonce,string Name):BoardMutation(OperationContext,OperationNonce);
 public sealed record RegisterClientMutation(string OperationContext,string OperationNonce,string ClientId,string Name,string PrincipalId,
     bool Confidential,RegisteredRedirect[] Redirects):BoardMutation(OperationContext,OperationNonce);
@@ -19,13 +20,19 @@ public sealed record RevokeCredentialMutation(string OperationContext,string Ope
 public interface IOAuthTransaction {
     bool IsActorActive(IAuthenticatedActor actor);
     bool IsAgent(string principalId);
+    bool IsPrivateAgent(string principalId);
+    bool WasClientDeleted(string clientId);
+    string? DeletedClientOwner(string clientId);
+    long DeleteOAuthClient(OAuthClient client);
     AgentInfo? ReadAgent(string id);
     AgentInfo SetAgentStatus(string id,bool enabled);
     OAuthClient SetClientStatus(string id,bool enabled);
     string RegisterAgent(string name);
-    CodexRegistration[] ListCodexClients(string boardId);
+    OwnedClient[] ListOwnedClients(string ownerId,string after,int take);
+    GrantInfo[] ReadPrivateAgentGrants(string principalId);
+    OAuthClient UpdatePrivateAgentAccess(OAuthClient client,ProvisionBoard[] boards);
     OAuthClient? ReadOAuthClient(string id);
-    OAuthClient RegisterOAuthClient(string id,string name,string principalId,bool confidential,RegisteredRedirect[] redirects);
+    OAuthClient RegisterOAuthClient(string id,string name,string principalId,bool confidential,RegisteredRedirect[] redirects,bool preauthorized=false,string? ownerId=null);
     IssuedCredential IssueCredential(OAuthClient client);
     CredentialInfo? ReadCredential(string id);
     CredentialInfo RevokeCredential(CredentialInfo credential);
@@ -67,7 +74,11 @@ public interface IOAuthDelegationTransaction {
 public sealed record AgentInfo(string Id,string Name,bool Enabled,Revision Administration);
 public sealed record SetAgentStatusMutation(string OperationContext,string OperationNonce,string PrincipalId,bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record SetClientStatusMutation(string OperationContext,string OperationNonce,string ClientId,bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
-public sealed record ProvisionClientMutation(string OperationContext,string OperationNonce,string ClientId,string Name,string BoardId,BoardRole Role,bool Confidential,RegisteredRedirect[] Redirects):BoardMutation(OperationContext,OperationNonce);
+public sealed record DeleteClientMutation(string OperationContext,string OperationNonce,string ClientId,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
+public sealed record SetPrivateAgentAccessMutation(string OperationContext,string OperationNonce,string ClientId,ProvisionBoard[] Boards,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
+public sealed record ProvisionBoard(string BoardId,BoardRole Role);
+public sealed record ProvisionClientMutation(string OperationContext,string OperationNonce,string ClientId,string Name,string BoardId,BoardRole Role,bool Confidential,RegisteredRedirect[] Redirects,
+    ProvisionBoard[]? AdditionalBoards=null,bool Preauthorized=false):BoardMutation(OperationContext,OperationNonce);
 
 public sealed record OAuthTimingPolicy {
     public TimeSpan AccessLifetime {get;init;}=TimeSpan.FromHours(1);

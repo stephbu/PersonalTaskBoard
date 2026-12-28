@@ -46,17 +46,27 @@ internal static class HumanContractProof {
         }
         var board=(await Command("setup",new{name="Contract board"})).GetProperty("board");
         var redirects=new[]{new{uri="http://127.0.0.1:7444/callback"}};
+        async Task Denied(string route,object fields) {
+            var context=await Post("operation-contexts",new{});
+            var request=JsonSerializer.SerializeToElement(fields).EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+            request["operationContext"]=context.GetProperty("operationContext");
+            request["operationNonce"]=JsonSerializer.SerializeToElement(Guid.NewGuid().ToString("N"));
+            using var response=await owner.Post("/api/v1/"+route,request);
+            if(response.StatusCode!=System.Net.HttpStatusCode.BadRequest)throw new InvalidOperationException("Legacy public registration was not rejected");
+        }
+        await Denied("admin/oauth-clients/provision",new{name="Legacy",clientId="legacy-one",boardId=board.GetProperty("id"),role=1,redirects});
         var provision=await Command("admin/oauth-clients/provision",new{
-            name="Test agent",clientId="proof-one",boardId=board.GetProperty("id"),role=1,redirects});
+            name="Test agent",clientId="proof-one",boardId=board.GetProperty("id"),role=1,confidential=true,redirects});
         var agent=provision.GetProperty("security").GetProperty("agent");
         var principalId=agent.GetProperty("id");
+        await Denied("admin/oauth-clients",new{name="Legacy",clientId="legacy-two",principalId,redirects});
         var registration=await Command("admin/oauth-clients",new{
-            name="Test client",clientId="proof-two",principalId,redirects});
+            name="Test client",clientId="proof-two",principalId,confidential=true,redirects});
         foreach(var data in new[]{provision,registration}) {
             var security=data.GetProperty("security");
-            if(security.GetProperty("client").GetProperty("confidential").GetBoolean() ||
-               security.GetProperty("issuedCredential").ValueKind!=JsonValueKind.Null)
-                throw new InvalidOperationException("Unexpected credential for default public registration");
+            if(!security.GetProperty("client").GetProperty("confidential").GetBoolean() ||
+               security.GetProperty("issuedCredential").ValueKind!=JsonValueKind.Object)
+                throw new InvalidOperationException("Missing confidential service account credential");
         }
         var client=registration.GetProperty("security").GetProperty("client");
         var clientStatus=await Command("admin/oauth-clients/status",new{
@@ -66,6 +76,6 @@ internal static class HumanContractProof {
         if(clientStatus.GetProperty("security").GetProperty("client").GetProperty("enabled").GetBoolean() ||
            agentStatus.GetProperty("security").GetProperty("agent").GetProperty("enabled").GetBoolean())
             throw new InvalidOperationException("Unexpected v1 status default");
-        Console.WriteLine("PASS v1 public registration and disabled status defaults over HTTP");
+        Console.WriteLine("PASS v1 rejects legacy registration and preserves service-account and disabled status behavior over HTTP");
     }
 }

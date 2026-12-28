@@ -45,7 +45,7 @@ nav button[aria-pressed=true],.column h2 button[aria-expanded=true]{background:#
 .notice button:focus-visible{outline-color:currentColor;outline-offset:-5px}
 .notice button[aria-label]:active{background:var(--edge);color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
 html:has(.notice){scroll-padding-bottom:90px}
-:is(#board-setup,#deleted-cards) .notice,.new-board .notice{position:sticky;bottom:6px;inset-inline:auto;padding:0 8px}
+:is(#board-setup,#system-settings,#deleted-cards) .notice,.new-board .notice{position:sticky;bottom:6px;inset-inline:auto;padding:0 8px}
 .search-line>label:first-child{position:relative;flex:1 1 240px}
 .search-line>label>svg{position:absolute;left:12px;top:12px;color:#537165}
 input[type=search]{padding-left:40px}
@@ -71,16 +71,17 @@ input[type=checkbox]{width:19px;min-height:19px;height:19px;accent-color:#165941
 .details form,.setup form{grid-template-columns:minmax(0,1fr) auto}
 .details form:first-of-type label,.setup form p{grid-column:1/-1}
 .priority strong{margin-right:auto}
-body:has(:is(#board-setup,#deleted-cards)[open]){overflow:hidden}
-:is(#board-setup,#deleted-cards){width:min(640px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 24px);
+body:has(:is(#board-setup,#system-settings,#deleted-cards)[open]){overflow:hidden}
+:is(#board-setup,#system-settings,#deleted-cards){width:min(640px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 24px);
  padding:0;border:0;border-radius:14px;color:inherit;box-shadow:0 14px 50px #061d1940;overscroll-behavior:contain}
-:is(#board-setup,#deleted-cards)::backdrop{background:rgb(8 29 24 / 42%)}
-:is(#board-setup,#deleted-cards) header{display:flex;align-items:center;gap:8px;background:white;border-bottom:1px solid #cad6ce;
+:is(#board-setup,#system-settings,#deleted-cards)::backdrop{background:rgb(8 29 24 / 42%)}
+:is(#board-setup,#system-settings,#deleted-cards) header{display:flex;align-items:center;gap:8px;background:white;border-bottom:1px solid #cad6ce;
  padding:10px 14px;position:sticky;top:0;z-index:1}
-:is(#board-setup,#deleted-cards) h2{margin-right:auto;font-size:17px}
-:is(#board-setup,#deleted-cards) :is(input,select,button){scroll-margin-block:76px 12px}
+:is(#board-setup,#system-settings,#deleted-cards) h2{margin-right:auto;font-size:17px}
+:is(#board-setup,#system-settings,#deleted-cards) :is(input,select,button){scroll-margin-block:76px 12px}
 .setup{grid-template-columns:minmax(0,1fr);border:0;align-items:center;padding:14px;gap:12px}
 .setup form p{order:1;overflow-wrap:anywhere}
+.setup form.system-agent-form p{order:0}
 .setup>div,.setup>form,.setup>p{grid-column:1/-1}
 .setup>div form{grid-template-columns:minmax(0,1fr) auto auto}
 .setup>div form+form{margin-top:6px}
@@ -204,7 +205,10 @@ body:has(.card-dialog[open]){overflow:hidden}
 .setup .agent-setup form p{order:0}
 .agent-copy{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center}
 .agent-copy textarea{font:13px/1.45 monospace;overflow-wrap:anywhere}
-.agent-config>button{color:#a33732;justify-self:start}
+.agent-config>button:not(.agent-row){justify-self:start}
+.agent-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.agent-actions .remove-member{color:#982425;border-color:#ce9797}
+.members article .agent-actions button{margin:0}
 .refresh-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:8px}
 .refresh-setting select{width:auto;flex-shrink:0}
 .offline-status{grid-column:1/-1;background:#fff3cd;color:#664d03;padding:6px 10px;border-radius:6px}
@@ -229,7 +233,7 @@ body:has(.card-dialog[open]){overflow:hidden}
 .column[data-move-target]{outline:3px solid #17694d;outline-offset:-3px;background:#d8f1e5;position:relative}
 .column[data-move-target]::after{content:"Move to bottom";position:absolute;bottom:8px;left:8px;right:8px;padding:9px;border-radius:6px;text-align:center;background:#104d39;color:white;font-weight:600;pointer-events:none}
 
-#board-setup{width:min(800px,calc(100vw - 20px))}
+#board-setup,#system-settings{width:min(800px,calc(100vw - 20px))}
 .setup-layout{display:grid;grid-template-columns:152px minmax(0,1fr);min-height:min(380px,55dvh);align-items:start}
 .setup-menu{display:grid;padding:10px;gap:4px;background:#f3f7f4;align-self:stretch;align-content:start}
 .setup-menu button{background:transparent;border-color:transparent;justify-content:flex-start;min-height:44px}
@@ -291,7 +295,6 @@ body:has(.card-dialog[open]){overflow:hidden}
 .member-scope input{flex:none}
 .members .remove-member{color:#982425;background:#fff;border-color:#ce9797}
 .disabled-clients summary{min-height:44px;line-height:44px;cursor:pointer}
-.disabled-clients .agent-config>button{color:#165941}
 .credential-receipt{overflow-wrap:anywhere}
 .credential-receipt textarea{font-family:monospace;user-select:all}
 .credential-actions{display:flex;flex-wrap:wrap;gap:8px}

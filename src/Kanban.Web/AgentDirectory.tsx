@@ -18,25 +18,20 @@ export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Prop
  const [clientFor,setClientFor]=useState<string|null>(null);
  const [clientName,setClientName]=useState("");
  const [clientId,setClientId]=useState("");
- const [confidential,setConfidential]=useState(true);
- const [callback,setCallback]=useState("");
  function openClient(agent:Agent){
    setClientFor(agent.id);setClientName("");setClientId("client-"+crypto.randomUUID().replaceAll("-",""));
-   setConfidential(true);setCallback("");
  }
  async function registerClient(agent:Agent){
-   const label=clientName.trim(),redirect=callback.trim();
-   if(locked||loading||!agent.enabled||clientFor!==agent.id||!label||!clientId||(!confidential&&!redirect))return;
-   const kind=confidential?"confidential workload":"public OAuth";
-   const detail=confidential?"Save the issued secret before closing.":`Exact callback: ${redirect}`;
-   if(!window.confirm(`Register ${kind} client “${label}” (${clientId}) for agent ${agent.id}? No board grant is added; the client uses the agent's existing access. ${detail}`))return;
+   const label=clientName.trim();
+   if(locked||loading||!agent.enabled||clientFor!==agent.id||!label||!clientId)return;
+   if(!window.confirm(`Register confidential workload client “${label}” (${clientId}) for agent ${agent.id}? No board grant is added; the client uses the agent's existing access. Save the issued secret before closing.`))return;
    saving(true);
    try{
-     await mutate(registerClientPath,{clientId,name:label,principalId:agent.id,confidential,redirects:confidential?[]:[{uri:redirect,dynamicLoopbackPort:false}]});
+     await mutate(registerClientPath,{clientId,name:label,principalId:agent.id,confidential:true,redirects:[]});
      setClientFor(null);
      notify(`Client registered: ${clientId}. No board grant was added.`);
    }catch(e){
-     notify(e instanceof RequestError&&e.status<500?"Client registration rejected. Review the agent and callback.":
+     notify(e instanceof RequestError&&e.status<500?"Client registration rejected. Review the agent.":
        "Client registration unconfirmed. Close setup and use Retry original save before registering another client.",failureTone(e));
    }finally{saving(false);}
  }
@@ -59,7 +54,7 @@ export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Prop
    if(locked||loading||!agent.administration)return;
    const action=agent.enabled?"Disable":"Enable";
    const effect=agent.enabled?"This revokes all delegated connections and tokens for this identity. Board grants and client credentials are retained.":
-     "Existing grants and valid client credentials can be used again. Delegated connections require new consent.";
+     "Existing grants and valid client credentials can be used again.";
    if(!window.confirm(`${action} “${agent.name}” (${agent.id}) across all boards? ${effect}`))return;
    saving(true);
    try{
@@ -101,12 +96,8 @@ export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Prop
      {clientFor===agent.id&&<form onSubmit={e=>{e.preventDefault();void registerClient(agent);}}>
        <p>Agent <code>{agent.id}</code><br/>Client ID <code>{clientId}</code></p>
        <label>Client name<input required maxLength={200} disabled={locked||loading} value={clientName} onChange={e=>setClientName(e.target.value)}/></label>
-       <label>Client type<select disabled={locked||loading} value={confidential?"confidential":"public"} onChange={e=>setConfidential(e.target.value==="confidential")}>
-         <option value="confidential">Confidential workload</option><option value="public">Public OAuth</option>
-       </select></label>
-       {!confidential&&<label>Exact OAuth callback URL<input required maxLength={2048} disabled={locked||loading} value={callback} onChange={e=>setCallback(e.target.value)}/></label>}
-       <p>No board grant is added. This client uses the agent's existing access. {confidential?"A secret is shown once at issuance.":"The callback must match exactly."}</p>
-       <button className="primary" disabled={locked||loading||!clientName.trim()||(!confidential&&!callback.trim())}>Create client</button>
+       <p>No board grant is added. This client uses the agent's existing access. A secret is shown once at issuance.</p>
+       <button className="primary" disabled={locked||loading||!clientName.trim()}>Create client</button>
      </form>}
    </article>)}
    {page?.nextCursor&&<button disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}>Load more agents</button>}

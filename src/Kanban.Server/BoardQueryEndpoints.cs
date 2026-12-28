@@ -3,12 +3,10 @@ namespace Kanban.Server;
 
 internal static class BoardQueryEndpoints {
     public static void MapBoardQueries(this WebApplication app,string origin) {
-        app.MapGet("/api/v1/boards/{id}/states",async(string id,bool? includeClients,HttpContext c,BoardApplication boards)=> {
-            var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted,includeClients==true);
+        app.MapGet("/api/v1/boards/{id}/states",async(string id,HttpContext c,BoardApplication boards)=> {
+            var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return settings is null?Results.NotFound():Results.Json(new {
                 boardUrl=origin+"/boards/"+settings.Board.Id,settings.Board,settings.Columns,settings.CanOrganize,settings.CanChangeList,settings.CanRenameBoard,settings.CanManageDeletedCards,canViewMembers=settings.CanViewMembers,
-                codexClients=settings.CodexClients?.Where(client=>client.Enabled),
-                disabledCodexClients=settings.CodexClients?.Where(client=>!client.Enabled),
                 mcpServerUrl=OAuthRules.Resource,codexCallback=OAuthRules.CodexCallback
             });
         }).RequireAuthorization();
@@ -23,6 +21,16 @@ internal static class BoardQueryEndpoints {
         app.MapGet("/api/v1/boards/{id}/columns",async(string id,HttpContext c,BoardApplication boards)=> {
             var columns=await boards.ListColumnsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return columns.Length==0?Results.NotFound():Results.Json(new{columns});
+        }).RequireAuthorization();
+        app.MapGet("/api/v1/agents",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
+            c.Response.Headers.CacheControl="no-store";
+            var page=await boards.ListOwnedClientsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
+            return Results.Json(new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
+        }).RequireAuthorization();
+        app.MapGet("/api/v1/agent-boards",async(int? limit,string? cursor,HttpContext c,BoardApplication boards)=> {
+            c.Response.Headers.CacheControl="no-store";
+            var page=await boards.ListAgentBoardsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted);
+            return Results.Json(new{outcome=Wire(page.Outcome),page.Entries,page.NextCursor},statusCode:Status(page.Outcome));
         }).RequireAuthorization();
         app.MapGet("/api/v1/admin/confidential-clients",(int? limit,string? cursor,HttpContext c,BoardApplication boards)=>
             DirectoryResponse(c,boards.ListConfidentialClientsAsync(GoogleIdentity.Actor(c.User)!,limit??50,cursor,c.RequestAborted))).RequireAuthorization();

@@ -12,6 +12,12 @@ Keep updates and final responses brief and direct. Lead with the result or next 
 
 Use focused suites during development and full verification before handoff as described in [docs/test-strategy.md](docs/test-strategy.md). Keep new backend scenarios in the shared suite registry so the focused and full runners cover the same proofs.
 
+## Delivery workflow
+
+- Unless the user requests intermediate checkpoints, finish the intended phase slice before committing, pushing and refreshing the demo once.
+- Review pre-existing and staged changes separately; commit only work covered by the request and preserve unrelated changes.
+- Reuse verification results only when relevant inputs and coverage are unchanged; do not skip required gates. Record whether tests used a dirty tree, and verify that the deployed image corresponds to the pushed revision.
+
 ## Container security
 
 ### Build and supply chain

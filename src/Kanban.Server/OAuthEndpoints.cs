@@ -9,6 +9,8 @@ internal static class OAuthEndpoints {
     public static void MapOAuthFoundation(this WebApplication app) {
         MapAdmin<SetAgentStatusMutation>(app,"/api/v1/admin/agents/status");
         MapAdmin<SetClientStatusMutation>(app,"/api/v1/admin/oauth-clients/status");
+        MapAdmin<DeleteClientMutation>(app,"/api/v1/admin/oauth-clients/delete");
+        MapAdmin<SetPrivateAgentAccessMutation>(app,"/api/v1/agents/access");
         MapAdmin<ProvisionClientMutation>(app,"/api/v1/admin/oauth-clients/provision");
         MapAdmin<RegisterAgentMutation>(app,"/api/v1/admin/agents");
         MapAdmin<RegisterClientMutation>(app,"/api/v1/admin/oauth-clients");
@@ -16,7 +18,9 @@ internal static class OAuthEndpoints {
         MapAdmin<RevokeCredentialMutation>(app,"/api/v1/admin/credentials/revoke");
         app.MapGet("/api/v1/admin/oauth-clients/{id}",async(string id,HttpContext c,IBoardStore store)=> {
             var actor=GoogleIdentity.Actor(c.User)!;
-            return await store.TransactAsync(tx=>tx.IsHumanAdministrator(actor)?tx.ReadOAuthClient(id):null,c.RequestAborted) is {} client?Results.Json(client):Results.NotFound();
+            return await store.TransactAsync(tx=>tx.IsHumanAdministrator(actor) && tx.ReadOAuthClient(id) is {} client &&
+                (client.Confidential || client is {Preauthorized:true,OwnerId:not null}) &&
+                (client.OwnerId is null || client.OwnerId==actor.PrincipalId)?client:null,c.RequestAborted) is {} client?Results.Json(client):Results.NotFound();
         }).RequireAuthorization();
         MapAdmin<RevokeDelegationMutation>(app,"/api/v1/admin/delegations/revoke");
         app.MapPost("/oauth/token",Token);

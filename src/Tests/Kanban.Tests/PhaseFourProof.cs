@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kanban.Application;
 using Kanban.Server;
+using Microsoft.Data.Sqlite;
 
 internal static class PhaseFourProof {
     static int checks;
@@ -23,6 +24,8 @@ internal static class PhaseFourProof {
         ("oauth-expiry-generation", ExpiryAndGeneration),
         ("oauth-delegation-code", DelegationAndCode),
         ("oauth-refresh", RefreshCandidate),
+        ("oauth-legacy-retirement", LegacyRetirement),
+        ("oauth-client-deletion", ClientDeletion),
         ("oauth-http-mcp", () => HttpAndMcp(false)),
         ("oauth-http-mcp-refresh", () => HttpAndMcp(true))
     ];
@@ -61,9 +64,8 @@ internal static class PhaseFourProof {
             Data(replayedClient).Security!.IssuedCredential!.Secret==original.Secret &&
             f.Number("SELECT COUNT(*) FROM OAuthClients")==1 && f.Number("SELECT COUNT(*) FROM BoardGrants")==0,
             "standalone confidential client retries return the same credential without adding board access");
-        var publicClient=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-public","public",principal,false,[new("https://client.example/callback")]))).Security!;
-        Check(publicClient.Client is {Confidential:false,Redirects:[{Uri:"https://client.example/callback",DynamicLoopbackPort:false}]} && publicClient.IssuedCredential is null &&
-            f.Number("SELECT COUNT(*) FROM BoardGrants")==0,"standalone public client has an exact callback and creates no board grant");
+        Check((await Admin((e,n)=>new RegisterClientMutation(e,n,"proof-public","public",principal,false,[new("https://client.example/callback")]))).Outcome==Outcome.InvalidInput &&
+            f.Number("SELECT COUNT(*) FROM OAuthClients")==1,"standalone interactive clients cannot be registered");
         Check(await security.ClientCredentialsAsync("proof-client","wrong","https://localhost:7443/mcp/v2","kanban.read") is null,"wrong client secret denies token issuance");
         Check(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://evil.test/mcp","kanban.read") is null,"wrong resource denies token issuance");
         var token=(await security.ClientCredentialsAsync("proof-client",original.Secret,"https://localhost:7443/mcp/v2","kanban.read kanban.write"))!;
@@ -124,15 +126,91 @@ internal static class PhaseFourProof {
         f.Sql("UPDATE Installation SET Generation='"+Guid.NewGuid()+"'");
         Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(fresh)),"restore generation invalidates all pre-generation access tokens");
     }
+    static async Task ClientDeletion() {
+        using var f=new PhaseOneProof.Fixture();
+        var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        var refreshGate=new ProbeRefreshGate();
+        var delegation=new OAuthDelegation(f.Store.Transactions,refreshGate);
+        var refresh=new OAuthRefresh(f.Store.Transactions,refreshGate);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var (board,column)=await f.Board();
+        var card=await f.Card(board.Id,column.Id);
+        var created=Data(await Admin((e,n)=>new ProvisionClientMutation(e,n,"delete-private","private",board.Id,BoardRole.Contributor,false,
+            [new("http://127.0.0.1:7777/",true)],null,true))).Security!;
+        var client=created.Client!;
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
+        var request=new AuthorizationRequest(client.Id,"http://127.0.0.1:12345/",OAuthRules.Resource,"kanban.read kanban.write","code",
+            OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),"S256","state");
+        var start=await delegation.BeginAsync(request);
+        var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
+        var approval=await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
+        var issued=(await delegation.ExchangeAsync(client.Id,null,approval.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
+        var actor=new BearerActor(client.PrincipalId,new(OAuthRules.Hash(issued.AccessToken)));
+        var pending=await delegation.BeginAsync(request);
+        var binding=new WorkerBinding(client.PrincipalId,"DELETE-WORKER",Guid.NewGuid());
+        f.Session(binding);var claim=f.Claim(binding,card.Id);
+        f.Identity("other");var other=new PhaseOneProof.Actor("other",true,"other-session");
+        var deletion=new DeleteClientMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),client.Id,client.Administration);
+        Check((await security.AdministerAsync(other,deletion with{OperationContext=await f.Context(other)})).Outcome==Outcome.PermissionDenied &&
+            (await security.AdministerAsync(f.Owner,deletion with{OperationNonce=PhaseOneProof.Fixture.Nonce(),ExpectedAdministration=null})).Outcome==Outcome.MissingPrecondition,
+            "deletion requires the private owner and current revision");
+        var result=await security.AdministerAsync(f.Owner,deletion);
+        var replay=await security.AdministerAsync(f.Owner,deletion);
+        Check(result.Outcome==Outcome.Success && Data(result).Security!.DeletedClientId==client.Id && replay.Replayed &&
+            Data(replay).Security!.DeletedClientId==client.Id,"private deletion safely replays after its registration is removed");
+        Check(issued.RefreshToken is not null && (await delegation.BeginAsync(request)).Error=="unauthorized_client" &&
+            (await delegation.InspectAsync(f.Owner,pending.Continuation!)).Error=="invalid_request" &&
+            (await refresh.RotateAsync(client.Id,null,issued.RefreshToken,request.Resource)).Error=="invalid_client" &&
+            !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)) &&
+            f.Number("SELECT COUNT(*) FROM OAuthClients WHERE Id='delete-private'")==0,
+            "private deletion removes the registration and invalidates tokens and pending authorization");
+        Check(f.Number("SELECT COUNT(*) FROM Claims WHERE Status='Live' AND CardId='"+card.Id+"'")==1 &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsPrivateAgent(client.PrincipalId) && !tx.IsAgent(client.PrincipalId)) &&
+            !(await f.App.ListAgentsAsync(f.Owner,50,null,default)).Entries.Any(a=>a.Id==client.PrincipalId),
+            "private deletion retains live claims and prevents the former private identity becoming a service account");
+        var workers=new WorkerApplication(f.Store.Transactions,f.Pipeline);
+        Check((await workers.ExecuteAsync(f.Owner,new RecoverClaimMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),claim.Id,claim.Lease,"recover deleted client"))).Outcome==Outcome.Success,
+            "an administrator can recover a claim after client deletion");
+        Check((await Admin((e,n)=>new ProvisionClientMutation(e,n,client.Id,"replacement",board.Id,BoardRole.Reader,false,
+            [new("http://127.0.0.1:7777/",true)],null,true))).Outcome==Outcome.OperationConflict,
+            "deleted client IDs cannot be reused");
+        var agent=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"shared"))).Security!.Agent!;
+        var first=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"delete-service","first",agent.Id,true,[]))).Security!;
+        var second=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"keep-service","second",agent.Id,true,[]))).Security!;
+        var token=(await security.ClientCredentialsAsync(first.Client!.Id,first.IssuedCredential!.Secret,OAuthRules.Resource,"kanban.read"))!;
+        var keep=(await security.ClientCredentialsAsync(second.Client!.Id,second.IssuedCredential!.Secret,OAuthRules.Resource,"kanban.read"))!;
+        await Admin((e,n)=>new RotateCredentialMutation(e,n,first.Client.Id,first.Client.Administration));
+        Check((await Admin((e,n)=>new DeleteClientMutation(e,n,first.Client.Id,first.Client.Administration))).Outcome==Outcome.StalePrecondition,
+            "stale client revisions cannot delete a changed service account");
+        var current=await f.Store.Transactions.TransactAsync(tx=>tx.ReadOAuthClient(first.Client.Id)!);
+        f.Sql("CREATE TRIGGER FailClientDelete BEFORE DELETE ON OAuthClients BEGIN SELECT RAISE(ABORT,'proof'); END");
+        var failed=false;
+        try { await Admin((e,n)=>new DeleteClientMutation(e,n,first.Client.Id,current.Administration)); }
+        catch(SqliteException) { failed=true; }
+        f.Sql("DROP TRIGGER FailClientDelete");
+        Check(failed && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(agent.Id,new(OAuthRules.Hash(token.AccessToken)))) &&
+            tx.ReadOAuthClient(first.Client.Id) is not null),"failed deletion rolls back credential and token removal");
+        var versionBefore=await f.Store.Transactions.TransactAsync(tx=>tx.ConfidentialClientVersion());
+        var removed=await Admin((e,n)=>new DeleteClientMutation(e,n,first.Client.Id,current.Administration));
+        Check(removed.Outcome==Outcome.Success && await security.ClientCredentialsAsync(first.Client.Id,first.IssuedCredential.Secret,OAuthRules.Resource,"kanban.read") is null &&
+            !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(agent.Id,new(OAuthRules.Hash(token.AccessToken))))) &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(agent.Id,new(OAuthRules.Hash(keep.AccessToken)))) &&
+                tx.IsAgent(agent.Id) && tx.ConfidentialClientVersion()>versionBefore),
+            "service-account deletion invalidates only the selected client and advances directory version");
+        Check((await Admin((e,n)=>new RegisterClientMutation(e,n,first.Client.Id,"replacement",agent.Id,true,[]))).Outcome==Outcome.OperationConflict,
+            "deleted confidential client IDs cannot be reused");
+        f.Sql("UPDATE Installation SET Generation='"+Guid.NewGuid()+"'");
+        Check(await f.Store.Transactions.TransactAsync(tx=>tx.IsPrivateAgent(client.PrincipalId) && tx.WasClientDeleted(client.Id)) &&
+            !(await f.App.ListAgentsAsync(f.Owner,50,null,default)).Entries.Any(a=>a.Id==client.PrincipalId),
+            "deleted private identity remains retired across a generation change");
+    }
     static async Task DelegationAndCode() {
         using var f=new PhaseOneProof.Fixture();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);var delegation=new OAuthDelegation(f.Store.Transactions);
         async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
-        var principal=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"delegated agent"))).Security!.PrincipalId!;
         var callback="http://127.0.0.1:51234/callback/proof";
-        await Admin((e,n)=>new RegisterClientMutation(e,n,"public-client","public client",principal,false,[new("http://127.0.0.1/callback/proof",true)]));
         var (first,ready)=await f.Board();var (second,_)=await f.Board();var (privateBoard,_)=await f.Board();
-        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Contributor,null));
-        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,second.Id,BoardRole.Contributor,null));
+        var principal=Data(await Admin((e,n)=>new ProvisionClientMutation(e,n,"public-client","public client",first.Id,BoardRole.Contributor,false,
+            [new("http://127.0.0.1/callback/proof",true)],[new(second.Id,BoardRole.Contributor)],true))).Security!.PrincipalId!;
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));var challenge=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var request=new AuthorizationRequest("public-client",callback,"https://localhost:7443/mcp/v2","kanban.read kanban.write","code",challenge,"S256","client-state");
         var unsafeRedirect=await delegation.BeginAsync(request with{RedirectUri="https://evil.test/callback"});
@@ -157,11 +235,11 @@ internal static class PhaseFourProof {
         var added=Guid.NewGuid().ToString("N");f.Sql("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES('"+added+"','"+first.Id+"','new','Intermediate')");
         Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,added),BoardRole.Reader)),"new columns never expand an existing consent snapshot");
         var grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal,first.Id)!);
-        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Reader,[],grant.Administration));
+        await f.Store.Transactions.TransactAsync(tx=>tx.WriteGrant(principal,first.Id,BoardRole.Reader,[],null,null,grant));
         Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Reader)),"current column narrowing immediately constrains an issued delegated token");
         Check((await delegation.ExchangeAsync("public-client",null,approved.Code!,callback,request.Resource,verifier)).Error=="invalid_grant" && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"code replay rejects and revokes the code's previously issued tokens");
         grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal,first.Id)!);
-        await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,first.Id,BoardRole.Contributor,null,grant.Administration));
+        await f.Store.Transactions.TransactAsync(tx=>tx.WriteGrant(principal,first.Id,BoardRole.Contributor,null,null,null,grant));
         async Task<AuthorizationApproval> Approve() {
             var started=await delegation.BeginAsync(request);var shown=await delegation.InspectAsync(f.Owner,started.Continuation!);
             return await delegation.ApproveAsync(f.Owner,started.Continuation!,[new(first.Id,BoardRole.Contributor)],true,shown.Review!);
@@ -185,9 +263,9 @@ internal static class PhaseFourProof {
         using var f=new PhaseOneProof.Fixture();var gate=new ProbeRefreshGate();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
         var delegation=new OAuthDelegation(f.Store.Transactions,gate);var refresh=new OAuthRefresh(f.Store.Transactions,gate);
         async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
-        var principal=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"refresh probe"))).Security!.PrincipalId!;
-        await Admin((e,n)=>new RegisterClientMutation(e,n,"refresh-probe","refresh probe",principal,false,[new("http://127.0.0.1:7444/callback")]));
-        var (board,_)=await f.Board();await f.Command((e,n)=>new GrantBoardMutation(e,n,principal,board.Id,BoardRole.Contributor,null));
+        var (board,_)=await f.Board();
+        var principal=Data(await Admin((e,n)=>new ProvisionClientMutation(e,n,"refresh-probe","refresh probe",board.Id,BoardRole.Contributor,false,
+            [new("http://127.0.0.1:7444/callback")],null,true))).Security!.PrincipalId!;
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var request=new AuthorizationRequest("refresh-probe","http://127.0.0.1:7444/callback","https://localhost:7443/mcp/v2","kanban.read kanban.write","code",pkce,"S256","refresh-state");
         var closedDelegation=new OAuthDelegation(f.Store.Transactions,new ClosedRefreshGate());
@@ -196,17 +274,21 @@ internal static class PhaseFourProof {
         var priorApproval=await delegation.ApproveAsync(f.Owner,prior.Continuation!,[new(board.Id,BoardRole.Contributor)],true,priorView.Review!);
         var priorExchange=await delegation.ExchangeAsync("refresh-probe",null,priorApproval.Code!,request.RedirectUri,request.Resource,verifier);
         Check(priorExchange.Issued is {RefreshToken:null},"enabling refresh after review cannot upgrade an earlier short-lived consent");
-        async Task<IssuedAccessToken> Connection(IAuthenticatedActor? person=null) {
+        async Task<IssuedAccessToken> Connection(IAuthenticatedActor? person=null,string clientId="refresh-probe") {
             person??=f.Owner;
-            var start=await delegation.BeginAsync(request);var view=await delegation.InspectAsync(person,start.Continuation!);
+            var start=await delegation.BeginAsync(request with {ClientId=clientId});var view=await delegation.InspectAsync(person,start.Continuation!);
             var approved=await delegation.ApproveAsync(person,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
-            return (await delegation.ExchangeAsync("refresh-probe",null,approved.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
+            return (await delegation.ExchangeAsync(clientId,null,approved.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
         }
         Task<CodeExchange> Rotate(string token,string? scope=null)=>refresh.RotateAsync("refresh-probe",null,token,request.Resource,scope);
         Task<RefreshFamily> Family(string token)=>f.Store.Transactions.TransactAsync(tx=>tx.ReadRefreshFamily(tx.ReadRefresh(OAuthRules.Hash(token))!.FamilyId)!);
         f.Identity("person");
         await f.Command((e,n)=>new GrantBoardMutation(e,n,"person",board.Id,BoardRole.Contributor,null));
-        var humanToken=await Connection(new PhaseOneProof.Actor("person",true,"separate-session"));
+        var person=new PhaseOneProof.Actor("person",true,"separate-session");
+        var personContext=await f.Pipeline.IssueAsync(person,TimeSpan.FromHours(24));
+        Check((await security.AdministerAsync(person,new ProvisionClientMutation(personContext,PhaseOneProof.Fixture.Nonce(),"person-probe","person probe",
+            board.Id,BoardRole.Contributor,false,[new("http://127.0.0.1:7444/callback")],null,true))).Outcome==Outcome.Success,"member creates their own refresh client");
+        var humanToken=await Connection(person,"person-probe");
         var ownerToken=await Connection();
         foreach(var enabled in new[]{false,true}) {
             var human=await f.Store.Transactions.TransactAsync(tx=>tx.ReadHuman("person")!);
@@ -214,7 +296,7 @@ internal static class PhaseFourProof {
                 "human status update succeeds");
         }
         var revokedFamily=await Family(humanToken.RefreshToken!);
-        Check(revokedFamily.Revoked && (await Rotate(humanToken.RefreshToken!)).Error=="invalid_grant" &&
+        Check(revokedFamily.Revoked && (await refresh.RotateAsync("person-probe",null,humanToken.RefreshToken!,request.Resource)).Error=="invalid_grant" &&
             await f.Store.Transactions.TransactAsync(tx=>tx.ReadAccessToken(OAuthRules.Hash(humanToken.AccessToken))!.Revoked &&
                 tx.ReadDelegation(revokedFamily.GrantId)!.Revoked) && !(await Family(ownerToken.RefreshToken!)).Revoked,
             "human disable permanently revokes only that person's delegation, access token and refresh family");
@@ -251,6 +333,57 @@ internal static class PhaseFourProof {
         Check((await Rotate(old.RefreshToken!)).Error=="invalid_grant","restore generation invalidates refresh authority");
     }
     internal sealed class ProbeRefreshGate:IRefreshIssuanceGate {public bool Enabled=>true;}
+    static async Task LegacyRetirement() {
+        using var f=new PhaseOneProof.Fixture();
+        var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        var gate=new ProbeRefreshGate();
+        var delegation=new OAuthDelegation(f.Store.Transactions,gate);
+        var refresh=new OAuthRefresh(f.Store.Transactions,gate);
+        var (board,_)=await f.Board();
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        Check((await Admin((e,n)=>new ProvisionClientMutation(e,n,"legacy-new","legacy",board.Id,BoardRole.Reader,false,
+            [new(OAuthRules.CodexCallback)]))).Outcome==Outcome.InvalidInput,"legacy public provisioning is rejected even for Admin");
+        var created=Data(await Admin((e,n)=>new ProvisionClientMutation(e,n,"retired-public","private",board.Id,BoardRole.Reader,false,
+            [new(OAuthRules.CodexCallback)],null,true))).Security!;
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
+        var request=new AuthorizationRequest("retired-public",OAuthRules.CodexCallback,OAuthRules.Resource,OAuthRules.ReadScope,"code",
+            OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),"S256","state");
+        async Task<AuthorizationApproval> Approve() {
+            var start=await delegation.BeginAsync(request);
+            var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
+            return await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Reader)],true,view.Review!);
+        }
+        var accessCode=await Approve();
+        var access=(await delegation.ExchangeAsync(request.ClientId,null,accessCode.Code!,request.RedirectUri,request.Resource,verifier)).Issued!;
+        var pending=await delegation.BeginAsync(request);
+        var reviewed=await delegation.InspectAsync(f.Owner,pending.Continuation!);
+        var unexchanged=await Approve();
+        var actor=new BearerActor(created.PrincipalId!,new(OAuthRules.Hash(access.AccessToken)));
+        Check(await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"private bearer is active before retirement");
+        f.Sql("UPDATE OAuthClients SET Preauthorized=0,OwnerId=NULL WHERE Id='retired-public'");
+        Check((await delegation.BeginAsync(request)).Error=="unauthorized_client" &&
+            (await delegation.InspectAsync(f.Owner,pending.Continuation!)).Error=="unauthorized_client" &&
+            (await delegation.ApproveAsync(f.Owner,pending.Continuation!,[new(board.Id,BoardRole.Reader)],true,reviewed.Review!)).Error=="unauthorized_client",
+            "existing legacy registrations cannot begin or complete browser authorization");
+        Check((await delegation.ExchangeAsync(request.ClientId,null,unexchanged.Code!,request.RedirectUri,request.Resource,verifier)).Error=="invalid_client" &&
+            (await refresh.RotateAsync(request.ClientId,null,access.RefreshToken!,request.Resource)).Error=="invalid_client" &&
+            !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),
+            "existing legacy codes, refresh credentials and bearer tokens stop working");
+        f.Sql("UPDATE OAuthClients SET Confidential=1 WHERE Id='retired-public'");
+        var oldCredential=await f.Store.Transactions.TransactAsync(tx=>tx.IssueCredential(tx.ReadOAuthClient("retired-public")!));
+        f.Sql("UPDATE AccessTokens SET CredentialId='"+oldCredential.Credential.Id+"' WHERE Hash='"+OAuthRules.Hash(access.AccessToken)+"'");
+        var serviceToken=(await security.ClientCredentialsAsync("retired-public",oldCredential.Secret,OAuthRules.Resource,OAuthRules.ReadScope))!;
+        Check(!await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)) &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(new BearerActor(created.PrincipalId!,new(OAuthRules.Hash(serviceToken.AccessToken))))) &&
+            (await delegation.BeginAsync(request)).Error=="unauthorized_client",
+            "legacy confidential delegated tokens are denied while client-credentials tokens remain active");
+        var workload=Data(await Admin((e,n)=>new RegisterAgentMutation(e,n,"service account"))).Security!.PrincipalId!;
+        var credential=Data(await Admin((e,n)=>new RegisterClientMutation(e,n,"workload","service account",workload,true,
+            [new(OAuthRules.CodexCallback)]))).Security!.IssuedCredential!;
+        Check((await delegation.BeginAsync(request with {ClientId="workload"})).Error=="unauthorized_client" &&
+            await security.ClientCredentialsAsync("workload",credential.Secret,OAuthRules.Resource,OAuthRules.ReadScope) is not null,
+            "confidential service accounts retain client credentials but cannot use browser authorization");
+    }
     static async Task HttpAndMcp(bool refreshEnabled) {
         await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false,enableRefresh:refreshEnabled);
         var owner=new PhaseThreeProof.Browser(host);await owner.Login("owner");
@@ -276,14 +409,31 @@ internal static class PhaseFourProof {
             "confidential client registration returns a non-cacheable credential and replays its exact issuance");
         var registered=registeredBody.GetProperty("data").GetProperty("security").Deserialize<SecurityData>(JsonSerializerOptions.Web)!;
         var board=Data(await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"transport board")));
-        var bundle=await owner.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")]));
-        var bundleData=Data(bundle);
+        var bundleContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var bundleRequest=new ProvisionClientMutation(bundleContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),
+            "codex-bundle","public proof",board.Board!.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7444/callback")],null,true);
+        var bundle=await owner.Post("/api/v1/admin/oauth-clients/provision",bundleRequest);
+        var bundleWire=await bundle.Content.ReadFromJsonAsync<JsonElement>();
+        var bundleData=bundleWire.GetProperty("data").Deserialize<MutationData>(JsonSerializerOptions.Web)!;
+        var wireSecurity=bundleWire.GetProperty("data").GetProperty("security");
+        var wireClient=wireSecurity.GetProperty("client");
+        var wireGrant=bundleWire.GetProperty("data").GetProperty("grant");
+        Check(bundle.IsSuccessStatusCode && bundleWire.GetProperty("outcome").GetString()=="success" &&
+            wireClient.GetProperty("id").GetString()==bundleRequest.ClientId && !wireClient.GetProperty("confidential").GetBoolean() &&
+            wireClient.GetProperty("principalId").GetString()==wireSecurity.GetProperty("principalId").GetString() &&
+            wireSecurity.GetProperty("agent").GetProperty("id").GetString()==wireSecurity.GetProperty("principalId").GetString() &&
+            wireSecurity.GetProperty("issuedCredential").ValueKind==JsonValueKind.Null &&
+            wireGrant.GetProperty("principalId").GetString()==wireSecurity.GetProperty("principalId").GetString() &&
+            wireGrant.GetProperty("boardId").GetString()==board.Board.Id && wireGrant.GetProperty("role").GetInt32()==1 &&
+            wireClient.GetProperty("redirects")[0].GetProperty("uri").GetString()==OAuthRules.CodexCallback &&
+            !wireClient.GetProperty("redirects")[0].GetProperty("dynamicLoopbackPort").GetBoolean(),
+            "provision response exposes the matching public identity, grant and redirect for confirmation");
         var setup=await (await owner.Get("/api/v1/boards/"+board.Board!.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
         Check(setup.GetProperty("canManageDeletedCards").GetBoolean(),"Admin receives deleted-card controls");
-        var connection=setup.GetProperty("codexClients").EnumerateArray().Single();
-        Check(connection.GetProperty("id").GetString()=="codex-bundle" && connection.GetProperty("role").GetInt32()==1 &&
-            !connection.TryGetProperty("secret",out _),"setup lists the public Codex registration with Reader access");
-        Check(bundle.Outcome==Outcome.Success && bundleData.Security!.Client is {Confidential:false} && bundleData.Grant!.Role==BoardRole.Reader,"human Admin atomically provisions a public client, separate identity and bounded board grant");
+        Check(!setup.TryGetProperty("codexClients",out _) && !setup.TryGetProperty("copilotClients",out _),
+            "board settings no longer expose legacy interactive registrations");
+        var otherBoard=Data(await owner.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"other board"))).Board!;
+        Check(bundle.IsSuccessStatusCode && bundleData.Security!.Client is {Confidential:false} && bundleData.Grant!.Role==BoardRole.Reader,"human Admin atomically provisions a public client, separate identity and bounded board grant");
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
         var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var authorize=QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{{"client_id","codex-bundle"},{"redirect_uri","http://127.0.0.1:7444/callback"},{"response_type","code"},
@@ -291,22 +441,14 @@ internal static class PhaseFourProof {
         var pending=await owner.Get(authorize);
         Check(pending.StatusCode==HttpStatusCode.Redirect && pending.Headers.Location!.OriginalString.StartsWith("/oauth/consent?id=",StringComparison.Ordinal),"HTTP authorization keeps downstream state in a separate pending transaction");
         var consent=await owner.Get(pending.Headers.Location!.OriginalString);
-        var consentHtml=await consent.Content.ReadAsStringAsync();
-        Check(consent.StatusCode==HttpStatusCode.OK && consentHtml.Contains("Allow selected boards",StringComparison.Ordinal),"human sees explicit board consent before code issuance");
-        Check(consent.Headers.GetValues("Content-Security-Policy").Single().Contains("form-action 'self' http://127.0.0.1:7444",StringComparison.Ordinal),"consent CSP narrowly permits the validated callback origin for form redirects");
-        var review=Regex.Match(consentHtml,"name='review' value='([^']+)'").Groups[1].Value;
-        var id=QueryHelpers.ParseQuery(new Uri(new Uri("https://localhost:7443"),pending.Headers.Location).Query)["id"].ToString();
-        var selection=new Dictionary<string,string>{{"id",id},{"review",review},{"decision","approve"},{"board",board.Board!.Id},{"role_"+board.Board.Id,"Reader"}};
-        Check((await owner.PostForm("/oauth/consent",selection,csrf:false)).StatusCode==HttpStatusCode.BadRequest,"consent POST requires the protected human CSRF token");
-        var approval=await owner.PostForm("/oauth/consent",selection);
-        var callbackQuery=QueryHelpers.ParseQuery(approval.Headers.Location!.Query);
-        Check(approval.StatusCode==HttpStatusCode.Redirect && callbackQuery["state"]=="http-state" && callbackQuery["iss"]=="https://localhost:7443","authorization response preserves client state and identifies the issuer");
+        Check((await owner.PostForm("/oauth/consent",new Dictionary<string,string>())).StatusCode==HttpStatusCode.MethodNotAllowed,"legacy consent POST is removed");
+        var callbackQuery=QueryHelpers.ParseQuery(consent.Headers.Location!.Query);
+        Check(consent.StatusCode==HttpStatusCode.Redirect && callbackQuery["state"]=="http-state" && callbackQuery["iss"]=="https://localhost:7443","private authorization response preserves client state and identifies the issuer");
         var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","codex-bundle"},{"code",callbackQuery["code"].ToString()},
             {"redirect_uri","http://127.0.0.1:7444/callback"},{"resource","https://localhost:7443/mcp/v2"},{"code_verifier",verifier}}));
         var delegatedAccess=await exchange.Content.ReadFromJsonAsync<JsonElement>();
         Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && delegatedAccess.TryGetProperty("refresh_token",out _)==refreshEnabled,"public code exchange respects renewable consent and the active issuance profile");
         if(refreshEnabled) {
-            Check(consentHtml.Contains("inactive for 30 days",StringComparison.Ordinal),"production consent discloses the renewable idle window");
             var originalRefresh=delegatedAccess.GetProperty("refresh_token").GetString()!;
             async Task<HttpResponseMessage> Rotate(string value)=>await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","refresh_token"},{"client_id","codex-bundle"},{"refresh_token",value},{"resource",OAuthRules.Resource}}));
             var rotated=await Rotate(originalRefresh);var replacement=await rotated.Content.ReadFromJsonAsync<JsonElement>();
@@ -318,7 +460,7 @@ internal static class PhaseFourProof {
         Check((await stranger.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"forbidden"))).Outcome==Outcome.PermissionDenied,"non-Admin Google human cannot provision an agent");
         Check((await stranger.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"forbidden-client","forbidden",principal,true,[]))).Outcome==Outcome.PermissionDenied,
             "non-Admin Google human cannot register a client");
-        Check((await stranger.Get("/setup/agent")).StatusCode==HttpStatusCode.Forbidden,"operator enrollment form requires current human Admin authority");
+        Check((await owner.Get("/setup/agent")).StatusCode==HttpStatusCode.NotFound,"legacy interactive enrollment form is removed");
         await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,principal,board.Board!.Id,BoardRole.Contributor,null));
         async Task<HttpResponseMessage> Token(string grant) {
             var request=new HttpRequestMessage(HttpMethod.Post,"/oauth/token") {Content=new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type",grant},{"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read kanban.write"}})};
@@ -398,6 +540,175 @@ internal static class PhaseFourProof {
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.NotFound,"history conceals private cards");
         var memberId=GoogleIdentity.PrincipalId(GoogleIdentity.Issuer,"non-admin");
         var memberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,board.Board.Id,BoardRole.Reader,null))).Grant!;
+        var otherMemberGrant=Data(await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,otherBoard.Id,BoardRole.Reader,null))).Grant!;
+        ProvisionClientMutation PrivateRequest(string e,string n,string id,BoardRole role=BoardRole.Reader)=>new(e,n,id,"private agent",
+            board.Board.Id,role,false,[new("http://127.0.0.1:33418/",true),new("https://vscode.dev/redirect")],[new(otherBoard.Id,BoardRole.Reader)],true);
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"private-escalation",BoardRole.Contributor))).Outcome==Outcome.PermissionDenied,
+            "a member cannot preauthorize an agent above their own role");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"private-missing") with {
+            AdditionalBoards=[new("missing-board",BoardRole.Reader)]})).Outcome==Outcome.PermissionDenied,
+            "inaccessible and nonexistent boards are indistinguishable during private provisioning");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"private-duplicate") with {
+            AdditionalBoards=[new(otherBoard.Id,BoardRole.Reader),new(otherBoard.Id,BoardRole.Reader)]})).Outcome==Outcome.InvalidInput,
+            "duplicate board selections are rejected");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"private-null") with {
+            Redirects=[null!]})).Outcome==Outcome.InvalidInput,"null redirects are rejected");
+        var privateResult=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"copilot-cli-private")));
+        var privateClient=privateResult.Security!.Client!;
+        var singleBoardClient=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"private-one-board","private one board",
+            otherBoard.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7777/",true)],null,true))).Security!.Client!;
+        Check(privateClient.Preauthorized && privateClient.OwnerId==memberId && privateResult.Grants is {Length:2} &&
+            privateResult.Grants.All(g=>g.Role==BoardRole.Reader),"a member atomically configures a private agent for permitted boards");
+        var privateDirectory=await (await stranger.Get("/api/v1/agents")).Content.ReadFromJsonAsync<JsonElement>();
+        var adminDirectory=await (await owner.Get("/api/v1/agents")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(privateDirectory.GetProperty("entries").GetArrayLength()==2 && adminDirectory.GetProperty("entries").GetArrayLength()==1,
+            "private agent directory is scoped to its owner");
+        Check((await owner.Mutate("/api/v1/admin/oauth-clients/status",(e,n)=>new SetClientStatusMutation(e,n,privateClient.Id,false,privateClient.Administration))).Outcome==Outcome.PermissionDenied,
+            "another human cannot disable a private client");
+        Check((await owner.Get("/api/v1/admin/oauth-clients/"+privateClient.Id)).StatusCode==HttpStatusCode.NotFound,
+            "the legacy client endpoint conceals another user's private registration");
+        var legacyAgents=await (await owner.Get("/api/v1/admin/agents")).Content.ReadFromJsonAsync<JsonElement>();
+        Check(!legacyAgents.GetProperty("entries").EnumerateArray().Any(a=>a.GetProperty("id").GetString()==privateClient.PrincipalId),
+            "the legacy agent directory excludes private identities");
+        Check((await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,privateClient.PrincipalId,otherBoard.Id,BoardRole.Contributor,null))).Outcome==Outcome.PermissionDenied,
+            "legacy grants cannot expand a private agent");
+        Check((await owner.Mutate("/api/v1/admin/oauth-clients",(e,n)=>new RegisterClientMutation(e,n,"private-bypass","bypass",privateClient.PrincipalId,false,[new("http://127.0.0.1:7777/",true)]))).Outcome==Outcome.InvalidInput,
+            "legacy registrations cannot attach to a private agent");
+        var privateVerifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
+        string PrivateAuthorize(string redirect)=>QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{
+            {"client_id",privateClient.Id},{"redirect_uri",redirect},{"response_type","code"},
+            {"resource",OAuthRules.Resource},{"scope","kanban.read"},{"code_challenge",OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(privateVerifier)))},
+            {"code_challenge_method","S256"},{"state","private-state"}});
+        var privateAuthorize=PrivateAuthorize("http://127.0.0.1:57510/");
+        var wrongOwnerStart=await owner.Get(privateAuthorize);
+        Check((await owner.Get(wrongOwnerStart.Headers.Location!.OriginalString)).StatusCode==HttpStatusCode.BadRequest,
+            "a different signed-in human cannot authorize a private agent");
+        var privateStart=await stranger.Get(privateAuthorize);
+        var automatic=await stranger.Get(privateStart.Headers.Location!.OriginalString);
+        var privateCallback=QueryHelpers.ParseQuery(automatic.Headers.Location!.Query);
+        Check(automatic.StatusCode==HttpStatusCode.Redirect && privateCallback.ContainsKey("code") && privateCallback["state"]=="private-state",
+            "the owner's preauthorized agent proceeds without a second consent screen");
+        var privateExchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{
+            {"grant_type","authorization_code"},{"client_id",privateClient.Id},{"code",privateCallback["code"].ToString()},
+            {"redirect_uri","http://127.0.0.1:57510/"},{"resource",OAuthRules.Resource},{"code_verifier",privateVerifier}}));
+        var privateToken=(await privateExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var hostedStart=await stranger.Get(PrivateAuthorize("https://vscode.dev/redirect"));
+        var hostedResult=await stranger.Get(hostedStart.Headers.Location!.OriginalString);
+        var hostedCode=QueryHelpers.ParseQuery(hostedResult.Headers.Location!.Query)["code"].ToString();
+        Check(hostedResult.StatusCode==HttpStatusCode.Redirect && hostedResult.Headers.Location!.GetLeftPart(UriPartial.Path)=="https://vscode.dev/redirect" &&
+            hostedCode.Length>0,"private agent accepts the exact hosted callback as well as dynamic loopback");
+        var hostedExchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{
+            {"grant_type","authorization_code"},{"client_id",privateClient.Id},{"code",hostedCode},
+            {"redirect_uri","https://vscode.dev/redirect"},{"resource",OAuthRules.Resource},{"code_verifier",privateVerifier}}));
+        Check(hostedExchange.StatusCode==HttpStatusCode.OK,"hosted callback code exchanges with its exact redirect");
+        var wrongHosted=await stranger.Get(PrivateAuthorize("https://vscode.dev/redirect/"));
+        Check(wrongHosted.StatusCode==HttpStatusCode.BadRequest && wrongHosted.Headers.Location is null,
+            "hosted callback rejects a different path without redirecting");
+        const string privateAccessPath="/api/v1/agents/access";
+        ProvisionBoard[] bothPrivateBoards=[new(board.Board.Id,BoardRole.Reader),new(otherBoard.Id,BoardRole.Reader)];
+        Check((await owner.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,bothPrivateBoards,privateClient.Administration))).Outcome==Outcome.PermissionDenied,
+            "another human cannot edit a private agent");
+        Check((await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[new(board.Board.Id,BoardRole.Contributor)],privateClient.Administration))).Outcome==Outcome.PermissionDenied,
+            "private agent access cannot exceed its owner's current role");
+        Check((await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[bothPrivateBoards[0],bothPrivateBoards[0]],privateClient.Administration))).Outcome==Outcome.InvalidInput,
+            "private agent edits reject duplicate boards");
+        Check((await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[null!],privateClient.Administration))).Outcome==Outcome.InvalidInput,
+            "private agent edits reject null board entries");
+        var noChange=Data(await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,bothPrivateBoards,privateClient.Administration)));
+        Check(noChange.Security!.Client!.Administration==privateClient.Administration,"unchanged private access retains its revision and connections");
+        var inFlight=await stranger.Get(privateAuthorize);
+        await using(var privateTransport=new HttpClientTransport(new HttpClientTransportOptions {Endpoint=new Uri(OAuthRules.Resource),TransportMode=HttpTransportMode.StreamableHttp,
+            AdditionalHeaders=new Dictionary<string,string>{{"Authorization","Bearer "+privateToken}}},host.Client,loggerFactory:null,ownsHttpClient:false))
+        await using(var privateMcp=await McpClient.CreateAsync(privateTransport,cancellationToken:deadline.Token)) {
+            var privateBoards=(await privateMcp.CallToolAsync("boards_list",new Dictionary<string,object?>(),cancellationToken:deadline.Token)).StructuredContent!.Value;
+            Check(privateBoards.GetProperty("boards").GetArrayLength()==2,"automatic authorization grants only the selected permitted boards");
+            Check((await owner.Mutate("/api/v1/admin/members/remove",(e,n)=>new RemoveMemberMutation(e,n,memberId,otherBoard.Id,otherMemberGrant.Administration))).Outcome==Outcome.Success,
+                "owner board membership can be removed");
+            var reducedBoards=(await privateMcp.CallToolAsync("boards_list",new Dictionary<string,object?>(),cancellationToken:deadline.Token)).StructuredContent!.Value;
+            Check(reducedBoards.GetProperty("boards").GetArrayLength()==1,"owner access reductions immediately limit existing private tokens");
+            var emptyStart=await stranger.Get(privateAuthorize.Replace(privateClient.Id,singleBoardClient.Id,StringComparison.Ordinal));
+            var deniedContinuation=emptyStart.Headers.Location!.OriginalString;
+            var emptyDenial=await stranger.Get(deniedContinuation);
+            Check(QueryHelpers.ParseQuery(emptyDenial.Headers.Location!.Query)["error"]=="access_denied" &&
+                (await stranger.Get(deniedContinuation)).StatusCode==HttpStatusCode.BadRequest,
+                "authorization without eligible boards denies and consumes the pending transaction");
+        }
+        var accessContext=await (await stranger.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var accessCommand=new SetPrivateAgentAccessMutation(accessContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),
+            privateClient.Id,[new(board.Board.Id,BoardRole.Reader)],privateClient.Administration);
+        var savedAccess=await (await stranger.Post(privateAccessPath,accessCommand)).Content.ReadFromJsonAsync<JsonElement>();
+        var retriedAccess=await (await stranger.Post(privateAccessPath,accessCommand)).Content.ReadFromJsonAsync<JsonElement>();
+        Check(retriedAccess.GetProperty("replayed").GetBoolean() &&
+            savedAccess.GetProperty("data").GetRawText()==retriedAccess.GetProperty("data").GetRawText(),"private access updates replay the original result");
+        var updatedAccess=savedAccess.GetProperty("data").Deserialize<MutationData>(JsonSerializerOptions.Web)!;
+        var updatedClient=updatedAccess.Security!.Client!;
+        Check(updatedAccess.Grants is {Length:1} && updatedClient.Administration!=privateClient.Administration &&
+            (await stranger.Get(inFlight.Headers.Location!.OriginalString)).StatusCode==HttpStatusCode.BadRequest,
+            "editing private access updates its revision and invalidates pending authorizations");
+        Check((await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[],privateClient.Administration))).Outcome==Outcome.StalePrecondition,
+            "private agent edits reject stale revisions");
+        using var accessChangedToken=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=5,method="tools/list"})};
+        accessChangedToken.Headers.Authorization=new("Bearer",privateToken);
+        Check((await host.Client.SendAsync(accessChangedToken)).StatusCode==HttpStatusCode.Unauthorized,
+            "editing private access immediately revokes existing connections");
+        async Task<string> NewPrivateToken() {
+            var start=await stranger.Get(privateAuthorize);
+            var response=await stranger.Get(start.Headers.Location!.OriginalString);
+            var callback=QueryHelpers.ParseQuery(response.Headers.Location!.Query);
+            var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{
+                {"grant_type","authorization_code"},{"client_id",privateClient.Id},{"code",callback["code"].ToString()},
+                {"redirect_uri","http://127.0.0.1:57510/"},{"resource",OAuthRules.Resource},{"code_verifier",privateVerifier}}));
+            return (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        }
+        var narrowedToken=await NewPrivateToken();
+        await owner.Mutate("/api/v1/grants",(e,n)=>new GrantBoardMutation(e,n,memberId,otherBoard.Id,BoardRole.Reader,null));
+        var expanded=Data(await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,bothPrivateBoards,updatedClient.Administration))).Security!.Client!;
+        using var priorExpansion=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=6,method="tools/list"})};
+        priorExpansion.Headers.Authorization=new("Bearer",narrowedToken);
+        Check((await host.Client.SendAsync(priorExpansion)).StatusCode==HttpStatusCode.Unauthorized,
+            "expanding private access requires a fresh authorization");
+        var expandedToken=await NewPrivateToken();
+        await using(var expandedTransport=new HttpClientTransport(new HttpClientTransportOptions {Endpoint=new Uri(OAuthRules.Resource),TransportMode=HttpTransportMode.StreamableHttp,
+            AdditionalHeaders=new Dictionary<string,string>{{"Authorization","Bearer "+expandedToken}}},host.Client,loggerFactory:null,ownsHttpClient:false))
+        await using(var expandedMcp=await McpClient.CreateAsync(expandedTransport,cancellationToken:deadline.Token)) {
+            var expandedBoards=(await expandedMcp.CallToolAsync("boards_list",new Dictionary<string,object?>(),cancellationToken:deadline.Token)).StructuredContent!.Value;
+            Check(expandedBoards.GetProperty("boards").GetArrayLength()==2,"fresh authorization receives explicitly expanded access");
+        }
+        var privateDisabled=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/status",(e,n)=>new SetClientStatusMutation(e,n,privateClient.Id,false,expanded.Administration))).Security!.Client!;
+        var privateEnabled=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/status",(e,n)=>new SetClientStatusMutation(e,n,privateClient.Id,true,privateDisabled.Administration))).Security!.Client!;
+        using var privateOldToken=new HttpRequestMessage(HttpMethod.Post,"/mcp/v2"){Content=JsonContent.Create(new {jsonrpc="2.0",id=4,method="tools/list"})};
+        privateOldToken.Headers.Authorization=new("Bearer",expandedToken);
+        Check(privateEnabled.Enabled && (await host.Client.SendAsync(privateOldToken)).StatusCode==HttpStatusCode.Unauthorized,
+            "re-enabling a private client does not restore revoked tokens");
+        var emptyAccess=Data(await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[],privateEnabled.Administration)));
+        var emptyPrivateStart=await stranger.Get(privateAuthorize);
+        var emptyPrivateResult=await stranger.Get(emptyPrivateStart.Headers.Location!.OriginalString);
+        Check(emptyAccess.Grants is {Length:0} && QueryHelpers.ParseQuery(emptyPrivateResult.Headers.Location!.Query)["error"]=="access_denied",
+            "removing every selected board prevents private authorization");
+        using(var database=new SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))) {
+            database.Open();
+            using var audit=database.CreateCommand();
+            audit.CommandText="SELECT (SELECT COUNT(*) FROM Audit WHERE ActorId=$actor AND EventType='oauth.client.access.changed'),"+
+                "(SELECT COUNT(*) FROM History WHERE ActorId=$actor AND EventType IN ('oauth.client.access.changed','oauth.client.registered','identity.registered','grant.changed'))";
+            audit.Parameters.AddWithValue("$actor",memberId);
+            using var reader=audit.ExecuteReader();reader.Read();
+            Check(reader.GetInt64(0)>0 && reader.GetInt64(1)==0,"private agent changes are audited without disclosing configuration in board history");
+        }
+        const string deleteClientPath="/api/v1/admin/oauth-clients/delete";
+        var deleteContext=await (await stranger.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var deleteClient=new DeleteClientMutation(deleteContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),
+            singleBoardClient.Id,singleBoardClient.Administration);
+        Check((await stranger.Post(deleteClientPath,deleteClient,csrf:false)).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.Mutate(deleteClientPath,(e,n)=>new DeleteClientMutation(e,n,singleBoardClient.Id,singleBoardClient.Administration))).Outcome==Outcome.PermissionDenied,
+            "private client deletion requires CSRF and denies another human, including Admin");
+        var deletedResponse=await stranger.Post(deleteClientPath,deleteClient);
+        var deletedBody=await deletedResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var deletedReplay=await (await stranger.Post(deleteClientPath,deleteClient)).Content.ReadFromJsonAsync<JsonElement>();
+        Check(deletedResponse.IsSuccessStatusCode && deletedBody.GetProperty("data").GetProperty("security").GetProperty("deletedClientId").GetString()==singleBoardClient.Id &&
+            deletedReplay.GetProperty("replayed").GetBoolean() &&
+            !(await (await stranger.Get("/api/v1/agents")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("entries").EnumerateArray()
+                .Any(item=>item.GetProperty("client").GetProperty("id").GetString()==singleBoardClient.Id),
+            "private client HTTP deletion removes the registration and replays its receipt");
         var membersPath="/api/v1/admin/boards/"+board.Board.Id+"/members";
         async Task<JsonElement> Members(string query="") =>
             await (await owner.Get(membersPath+query)).Content.ReadFromJsonAsync<JsonElement>();
@@ -438,8 +749,8 @@ internal static class PhaseFourProof {
             "board validator cannot replace grant validator");
         var readerSettings=await (await stranger.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
         Check(!readerSettings.GetProperty("canManageDeletedCards").GetBoolean(),"Reader has no deleted-card controls");
-        Check(readerSettings.GetProperty("codexClients").ValueKind==JsonValueKind.Null && readerSettings.GetProperty("disabledCodexClients").ValueKind==JsonValueKind.Null,"Reader cannot enumerate client registrations");
-        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.PermissionDenied,"Reader cannot provision a public client");
+        Check(!readerSettings.TryGetProperty("codexClients",out _) && !readerSettings.TryGetProperty("copilotClients",out _),"Reader cannot enumerate client registrations through board settings");
+        Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"codex-denied","denied",board.Board.Id,BoardRole.Reader,false,[new(OAuthRules.CodexCallback)]))).Outcome==Outcome.InvalidInput,"legacy public client provisioning is rejected");
         Check((await stranger.Get(historyPath)).StatusCode==HttpStatusCode.OK,"Reader can see live card history");
         var protectedCard=Data(await owner.Mutate("/api/v1/cards",(e,n)=>
             new CreateCardMutation(e,n,board.Board.Id,ready.Id,"Override proof"))).Card!;
@@ -603,10 +914,7 @@ internal static class PhaseFourProof {
         const string statusPath="/api/v1/admin/oauth-clients/status";
         var off=await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,publicClient.Id,false,publicClient.Administration));
         var paused=Data(off).Security!.Client!;
-        var pausedSetup=await (await owner.Get("/api/v1/boards/"+board.Board.Id+"/states?includeClients=true")).Content.ReadFromJsonAsync<JsonElement>();
-        Check(!paused.Enabled && pausedSetup.GetProperty("codexClients").GetArrayLength()==0 &&
-            pausedSetup.GetProperty("disabledCodexClients").EnumerateArray().Single().GetProperty("id").GetString()==paused.Id,
-            "disabled client remains separate from active registrations");
+        Check(!paused.Enabled,"private client can be disabled");
         Check((await stranger.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,paused.Id,true,paused.Administration))).Outcome==Outcome.PermissionDenied &&
             (await owner.Mutate(statusPath,(e,n)=>new SetClientStatusMutation(e,n,paused.Id,true,publicClient.Administration))).Outcome==Outcome.StalePrecondition,
             "Reader and stale client reactivation denied");
@@ -615,15 +923,15 @@ internal static class PhaseFourProof {
         oldConnection.Headers.Authorization=new("Bearer",delegatedAccess.GetProperty("access_token").GetString());
         Check(Data(on).Security!.Client!.Enabled && (await host.Client.SendAsync(oldConnection)).StatusCode==HttpStatusCode.Unauthorized,
             "client reactivation does not restore revoked bearer access");
-        var bundleAgent=bundleData.Security!.Agent!;
+        var bundleAgent=Data(await owner.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"second workload"))).Security!.Agent!;
         const string agents="/api/v1/admin/agents";
         var agentPage=await (await owner.Get(agents+"?limit=1")).Content.ReadFromJsonAsync<JsonElement>();
         var agentCursor=Uri.EscapeDataString(agentPage.GetProperty("nextCursor").GetString()!);
         var directory=await (await owner.Get(agents)).Content.ReadFromJsonAsync<JsonElement>();
         var identities=directory.GetProperty("entries").EnumerateArray().ToArray();
         Check(identities.Length>=2 && identities.All(i=>i.GetProperty("id").GetString()!.StartsWith("agent:",StringComparison.Ordinal)
-            && i.EnumerateObject().Count()==4) && identities.Any(i=>i.GetProperty("id").GetString()==connection.GetProperty("principalId").GetString()),
-            "agent directory matches public client identities without credentials or humans");
+            && i.EnumerateObject().Count()==4) && identities.Any(i=>i.GetProperty("id").GetString()==principal),
+            "agent directory lists workload identities without credentials or humans");
         Check((await stranger.Get(agents)).StatusCode==HttpStatusCode.NotFound &&
             (await stranger.Mutate(agents+"/status",(e,n)=>new SetAgentStatusMutation(e,n,bundleAgent.Id,false,bundleAgent.Administration))).Outcome==Outcome.PermissionDenied,
             "Reader cannot enumerate or disable agents");

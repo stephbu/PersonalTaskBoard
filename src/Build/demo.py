@@ -80,8 +80,13 @@ def source_settings(args):
         raise RuntimeError('Set Security.Administrator.UserPrincipal or pass --administrator your@email')
     google = private_file(source['Security']['Google']['ClientFile'])
     endpoint = source['Kestrel']['Endpoints']['LocalHttps']
-    certificate = private_file(endpoint['Certificate']['Path'])
-    key = private_file(endpoint['Certificate']['KeyPath'])
+    try:
+        certificate = private_file(endpoint['Certificate']['Path'])
+        key = private_file(endpoint['Certificate']['KeyPath'])
+        authority = private_file(source.get('LocalTls', {}).get('CertificateAuthority', str(certificate)))
+    except RuntimeError as error:
+        raise RuntimeError(str(error) + '. Prepare or inspect the configured pair with '
+                           'python3 src/Build/local-tls.py prepare --config <settings-file>') from error
     binding = None
     state = Path(source['Storage']['StateDirectory'])
     pin = state / 'keys' / 'administrator-binding.json'
@@ -100,7 +105,7 @@ def source_settings(args):
     for optional in ('Visibility', 'OAuth'):
         if optional in source:
             config[optional] = source[optional]
-    return principal, google, certificate, key, binding, config
+    return principal, google, certificate, key, authority, binding, config
 
 
 def build():
@@ -120,7 +125,7 @@ def ensure_volume(name, size):
 
 
 def provision(name, directory, values):
-    principal, google, certificate, key, binding, config = values
+    principal, google, certificate, key, authority, binding, config = values
     with tempfile.TemporaryDirectory(prefix='seed-', dir=directory) as seed:
         seed = Path(seed)
         for source, target in ((google, 'google.json'), (certificate, 'localhost.pem'), (key, 'localhost.key')):
@@ -157,7 +162,8 @@ chown 1654:1654 /private /data /data/keys
                '--mount', f'type=volume,source={name}-private,target=/private',
                '--mount', f'type=volume,source={name}-data,target=/data',
                '--entrypoint', '/bin/sh', STACK['provisionImage'], '-ec', script)
-    private_json(directory / 'manifest.json', {'certificate': str(certificate), 'administrator': principal})
+    private_json(directory / 'manifest.json', {'certificate': str(certificate), 'certificateAuthority': str(authority),
+                                                'administrator': principal})
 
 
 def verify_volume(name):
@@ -188,7 +194,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def http_client(directory):
     manifest = json.loads(private_file(directory / 'manifest.json').read_text())
-    context = ssl.create_default_context(cafile=str(private_file(manifest['certificate'])))
+    context = ssl.create_default_context(cafile=str(private_file(manifest.get('certificateAuthority', manifest['certificate']))))
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=context))
 
 

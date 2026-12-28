@@ -47,7 +47,7 @@ public sealed class MutationPipeline(IBoardStore store, OperationEnvelope envelo
                 if(effect.Outcome is not (Outcome.Success or Outcome.NoWork)) return Failure(effect.Outcome);
                 var access=effect.Access??[]; var worker=effect.Worker??actor.Worker;
                 var activityChanged=!actor.IsDirectHuman && actor.Worker is { SessionInstance: var instance } active && instance!=Guid.Empty && tx.TouchSession(active);
-                if(effect.Changed || activityChanged) tx.AppendEvents(actor.PrincipalId,effect.Changed?access:[],
+                if(effect.Changed || activityChanged) tx.AppendEvents(actor.PrincipalId,effect.Changed && !effect.AuditOnly?access:[],
                     effect.Changed?effect.Events??["mutation"]:["session.activity"],effect.Reason,worker);
                 var data=effect.Data;
                 if(data?.Worker?.Session is { } session) data=data with { Worker=data.Worker with { Session=tx.ReadSession(session.InstanceId) } };

@@ -238,7 +238,7 @@
     "/api/v1/boards/{id}/states": {
       "get": {
         "operationId": "getSettings",
-        "summary": "Read workflow permissions and optional Admin client registrations",
+        "summary": "Read workflow permissions",
         "parameters": [
           {
             "name": "id",
@@ -246,14 +246,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "includeClients",
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "default": false
             }
           }
         ],
@@ -1926,6 +1918,40 @@
         "description": "Human installation Admin only. Returns 404 for an unknown client or insufficient access. Contains no client secret."
       }
     },
+    "/api/v1/agents": {
+      "get": {
+        "operationId": "listMyAgents",
+        "summary": "List the signed-in user's private agent clients",
+        "parameters": [
+          {"name": "cursor", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "Owned clients only", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnedClientPage"}}}},
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/agent-boards": {
+      "get": {
+        "operationId": "listAgentBoards",
+        "summary": "List boards and maximum roles available to the signed-in user",
+        "parameters": [
+          {"name": "cursor", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "Permitted boards", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentBoardPage"}}}},
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/admin/agents": {
       "post": {
         "operationId": "registerAgent",
@@ -2101,8 +2127,8 @@
     "/api/v1/admin/oauth-clients": {
       "post": {
         "operationId": "registerClient",
-        "summary": "Register an OAuth client for an existing agent",
-        "description": "Human installation Admin only. Public clients require a registered redirect. Confidential registration returns a sensitive credential. Keep secrets out of logs and client configuration snippets.",
+        "summary": "Register a confidential client for an existing service account",
+        "description": "Human installation Admin only. Returns a sensitive credential. Keep secrets out of logs and client configuration snippets.",
         "security": [
           {
             "SessionCookie": [],
@@ -2159,7 +2185,7 @@
       "post": {
         "operationId": "provisionClient",
         "summary": "Create an agent, OAuth client and board grant atomically",
-        "description": "Human installation Admin only. Public clients require a registered redirect. Confidential registration returns a sensitive credential. Keep secrets out of logs and client configuration snippets.",
+        "description": "A direct human may preauthorize their own public client for explicitly selected boards and roles no greater than their own. Confidential service-account registration remains Admin only and returns a sensitive credential. Legacy public provisioning is rejected.",
         "security": [
           {
             "SessionCookie": [],
@@ -2212,11 +2238,32 @@
         }
       }
     },
+    "/api/v1/agents/access": {
+      "post": {
+        "operationId": "setPrivateAgentAccess",
+        "summary": "Replace the owner's private agent board access",
+        "description": "Only the owner may change a private agent. Roles cannot exceed current human access. A change revokes existing connections and pending authorizations; an unchanged request does not.",
+        "security": [{"SessionCookie": [], "CsrfCookie": [], "CsrfHeader": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetPrivateAgentAccess"}}}},
+        "responses": {
+          "200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PrivateAgentAccessResult"}}}},
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/UnavailableResource"},
+          "409": {"$ref": "#/components/responses/OperationConflict"},
+          "410": {"$ref": "#/components/responses/ExpiredOperation"},
+          "412": {"$ref": "#/components/responses/StaleRevision"},
+          "428": {"$ref": "#/components/responses/MissingRevision"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/admin/oauth-clients/status": {
       "post": {
         "operationId": "setClientStatus",
         "summary": "Enable or disable an OAuth client across all boards",
-        "description": "Human installation Admin only. Supply the target resource’s current administration revision in the JSON body.",
+        "description": "A private client may be changed only by its owner; confidential service accounts require a human installation Admin. Legacy public clients cannot be changed. Supply the current administration revision.",
         "security": [
           {
             "SessionCookie": [],
@@ -2272,6 +2319,30 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
+        }
+      }
+    },
+    "/api/v1/admin/oauth-clients/delete": {
+      "post": {
+        "operationId": "deleteClient",
+        "summary": "Permanently delete an OAuth client",
+        "description": "A private client may be deleted only by its owner; deleting a confidential service-account client requires a human installation Admin. Connections and credentials are invalidated. Activity history and existing claims are retained; service-account identities and other clients remain. Deleted client IDs cannot be reused.",
+        "security": [{"SessionCookie": [], "CsrfCookie": [], "CsrfHeader": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeleteClient"}}}
+        },
+        "responses": {
+          "200": {"description": "Client deleted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeleteClientResult"}}}},
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/UnavailableResource"},
+          "409": {"$ref": "#/components/responses/OperationConflict"},
+          "410": {"$ref": "#/components/responses/ExpiredOperation"},
+          "412": {"$ref": "#/components/responses/StaleRevision"},
+          "428": {"$ref": "#/components/responses/MissingRevision"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
     },
@@ -3401,28 +3472,9 @@
           "codexCallback": {
             "type": "string"
           },
-          "codexClients": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CodexRegistration"
-            }
-          },
           "canViewMembers": {
             "type": "boolean",
             "description": "True only for a human installation Admin."
-          },
-          "disabledCodexClients": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CodexRegistration"
-            },
-            "description": "Disabled public Codex clients for this board with enabled agent identities. Admin only, when includeClients is true."
           }
         },
         "required": [
@@ -3435,7 +3487,6 @@
           "canManageDeletedCards",
           "mcpServerUrl",
           "codexCallback",
-          "codexClients",
           "canViewMembers"
         ]
       },
@@ -4634,6 +4685,12 @@
           "resource": {
             "type": "string",
             "format": "uri"
+          },
+          "preauthorized": {
+            "type": "boolean"
+          },
+          "ownerId": {
+            "type": ["string", "null"]
           }
         },
         "required": [
@@ -4905,6 +4962,45 @@
           "data"
         ]
       },
+      "DeleteClientResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {"type": "string"},
+          "replayed": {"type": "boolean"},
+          "committedAt": {"type": ["string", "null"], "format": "date-time"},
+          "retainUntil": {"type": ["string", "null"], "format": "date-time"},
+          "data": {
+            "type": "object",
+            "properties": {
+              "security": {
+                "type": "object",
+                "properties": {"deletedClientId": {"type": "string"}},
+                "required": ["deletedClientId"]
+              }
+            },
+            "required": ["security"]
+          }
+        },
+        "required": ["outcome", "replayed", "committedAt", "retainUntil", "data"]
+      },
+      "PrivateAgentAccessResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {"type": "string"},
+          "replayed": {"type": "boolean"},
+          "committedAt": {"type": ["string", "null"], "format": "date-time"},
+          "retainUntil": {"type": ["string", "null"], "format": "date-time"},
+          "data": {
+            "type": "object",
+            "properties": {
+              "security": {"type": "object", "properties": {"client": {"$ref": "#/components/schemas/OAuthClient"}}, "required": ["client"]},
+              "grants": {"type": "array", "items": {"$ref": "#/components/schemas/Grant"}}
+            },
+            "required": ["security", "grants"]
+          }
+        },
+        "required": ["outcome", "replayed", "committedAt", "retainUntil", "data"]
+      },
       "ProvisionClientResult": {
         "type": "object",
         "properties": {
@@ -4964,6 +5060,10 @@
               },
               "grant": {
                 "$ref": "#/components/schemas/Grant"
+              },
+              "grants": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/Grant"}
               }
             },
             "required": [
@@ -5279,8 +5379,8 @@
           },
           "confidential": {
             "type": "boolean",
-            "default": false,
-            "description": "Send explicitly. Omission registers a public client."
+            "const": true,
+            "description": "Must be true. Omission defaults to false and is rejected."
           },
           "redirects": {
             "type": "array",
@@ -5299,23 +5399,10 @@
           "operationNonce",
           "name",
           "clientId",
+          "confidential",
           "redirects",
           "principalId"
-        ],
-        "if": {
-          "properties": {
-            "confidential": {
-              "const": false
-            }
-          }
-        },
-        "then": {
-          "properties": {
-            "redirects": {
-              "minItems": 1
-            }
-          }
-        }
+        ]
       },
       "ProvisionClient": {
         "type": "object",
@@ -5343,7 +5430,7 @@
           "confidential": {
             "type": "boolean",
             "default": false,
-            "description": "Send explicitly. Omission registers a public client."
+            "description": "True for an Admin-provisioned service account; false requires preauthorized=true."
           },
           "redirects": {
             "type": "array",
@@ -5363,6 +5450,16 @@
               2
             ],
             "description": "1 Reader, 2 Contributor."
+          },
+          "additionalBoards": {
+            "type": ["array", "null"],
+            "maxItems": 199,
+            "items": {"$ref": "#/components/schemas/ProvisionBoard"}
+          },
+          "preauthorized": {
+            "type": "boolean",
+            "default": false,
+            "description": "Explicitly authorize this private public client for the authenticated owner."
           }
         },
         "required": [
@@ -5382,12 +5479,28 @@
           }
         },
         "then": {
+          "required": ["preauthorized"],
           "properties": {
+            "preauthorized": {"const": true},
             "redirects": {
               "minItems": 1
             }
           }
+        },
+        "else": {
+          "properties": {"preauthorized": {"const": false}}
         }
+      },
+      "SetPrivateAgentAccess": {
+        "type": "object",
+        "properties": {
+          "operationContext": {"type": "string", "maxLength": 2048},
+          "operationNonce": {"type": "string", "pattern": "^[0-9A-Fa-f]{32}$"},
+          "clientId": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_.-]+$"},
+          "boards": {"type": "array", "maxItems": 200, "items": {"$ref": "#/components/schemas/ProvisionBoard"}},
+          "expectedAdministration": {"$ref": "#/components/schemas/Revision"}
+        },
+        "required": ["operationContext", "operationNonce", "clientId", "boards", "expectedAdministration"]
       },
       "SetClientStatus": {
         "type": "object",
@@ -5421,6 +5534,16 @@
           "clientId",
           "expectedAdministration"
         ]
+      },
+      "DeleteClient": {
+        "type": "object",
+        "properties": {
+          "operationContext": {"type": "string", "maxLength": 2048},
+          "operationNonce": {"type": "string", "pattern": "^[0-9A-Fa-f]{32}$"},
+          "clientId": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_.-]+$"},
+          "expectedAdministration": {"$ref": "#/components/schemas/Revision"}
+        },
+        "required": ["operationContext", "operationNonce", "clientId", "expectedAdministration"]
       },
       "RotateCredential": {
         "type": "object",
@@ -5951,34 +6074,35 @@
           "outcome"
         ]
       },
-      "CodexRegistration": {
+      "ProvisionBoard": {
+        "type": "object",
+        "properties": {"boardId": {"type": "string", "minLength": 1}, "role": {"type": "integer", "enum": [1, 2]}},
+        "required": ["boardId", "role"]
+      },
+      "OwnedClientPage": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "role": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "administration": {
-            "$ref": "#/components/schemas/Revision"
-          },
-          "principalId": {
-            "type": "string",
-            "minLength": 1
-          }
+          "outcome": {"type": "string"},
+          "nextCursor": {"type": ["string", "null"]},
+          "entries": {"type": "array", "maxItems": 50, "items": {
+            "type": "object",
+            "properties": {"client": {"$ref": "#/components/schemas/OAuthClient"}, "boards": {"type": "array", "items": {"$ref": "#/components/schemas/ProvisionBoard"}}},
+            "required": ["client", "boards"]
+          }}
         },
-        "required": [
-          "id",
-          "name",
-          "role",
-          "administration",
-          "principalId"
-        ]
+        "required": ["outcome", "entries", "nextCursor"]
+      },
+      "AgentBoardPage": {
+        "type": "object",
+        "properties": {
+          "outcome": {"type": "string"},
+          "nextCursor": {"type": ["string", "null"]},
+          "entries": {"type": "array", "maxItems": 50, "items": {
+            "type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "role": {"type": "integer", "enum": [1, 2]}},
+            "required": ["id", "name", "role"]
+          }}
+        },
+        "required": ["outcome", "entries", "nextCursor"]
       },
       "AgentPage": {
         "type": "object",

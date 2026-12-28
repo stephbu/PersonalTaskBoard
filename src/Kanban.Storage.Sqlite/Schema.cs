@@ -77,4 +77,9 @@ ALTER TABLE AccessTokens ADD COLUMN FamilyId TEXT REFERENCES RefreshFamilies(Id)
 PRAGMA user_version=4;
 """;
 
+    internal const string PreauthorizedClients = """
+ALTER TABLE OAuthClients ADD COLUMN Preauthorized INTEGER NOT NULL DEFAULT 0 CHECK(Preauthorized IN (0,1));
+ALTER TABLE OAuthClients ADD COLUMN OwnerId TEXT REFERENCES Identities(Id) CHECK(Preauthorized=0 OR OwnerId IS NOT NULL);
+PRAGMA user_version=5;
+""";
 }

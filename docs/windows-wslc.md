@@ -105,15 +105,11 @@ Follow [Google registration](google-local-setup.md) for an exact redirect of `ht
 umask 077
 python3 src/Build/configure-google.py --client-json "$HOME/private/google-client.json"
 python3 src/Build/prepare-local-google.py --administrator-principal you@example.com
-mkdir -p data/certs
-DOTNET_CLI_HOME=/tmp/ptb-dotnet-home .dotnet/dotnet dev-certs https \
-  --export-path "$PWD/data/certs/localhost.pem" --format Pem --no-password
-chmod 600 data/certs/localhost.pem data/certs/localhost.key
-openssl x509 -in data/certs/localhost.pem -noout -fingerprint -sha256 -dates
+python3 src/Build/local-tls.py prepare
 bash src/Build/run-local-google.sh
 ```
 
-Verify the localhost certificate fingerprint before trusting the **public certificate only** in the Windows user's trusted roots. Use the Windows certificate manager and the Linux path mapping above. Trust it separately in any WSL client that uses its own trust store. Never import the private key into a browser or disable TLS verification. Remove the development trust entry when retiring the environment.
+`prepare` prints the SHA-256 fingerprint and reuses an existing valid pair without overwriting it. Verify the fingerprint before trusting the **public certificate only** in the Windows user's trusted roots. Use the Windows certificate manager and the Linux path mapping above. Trust it separately in any WSL client that uses its own trust store; the macOS-only `trust` command does not change Windows or WSL trust. `python3 src/Build/local-tls.py probe` verifies the actual localhost server certificate after startup. Never import the private key into a browser or disable TLS verification. Remove the development trust entry when retiring the environment.
 
 Open [setup](https://localhost:7443/setup) from Windows. Check WSL localhost forwarding and port conflicts if unreachable. Complete Google sign-in and restart the host after initial principal binding as described in [local setup](google-local-setup.md). For [Codex](codex-cli-setup.md), verify that the consenting browser can reach the CLI callback at `http://127.0.0.1:7444/callback` in the actual Windows/WSL configuration.
 

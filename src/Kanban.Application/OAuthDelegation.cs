@@ -7,7 +7,7 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
     static bool DirectHuman(IAuthenticatedActor actor)=>actor.IsDirectHuman && actor.Authorization is null && !string.IsNullOrEmpty(actor.HumanSessionId);
     public Task<AuthorizationStart> BeginAsync(AuthorizationRequest request,CancellationToken ct=default)=>store.TransactAsync(tx=> {
         var client=tx.ReadOAuthClient(request.ClientId);
-        if(client is not {Enabled:true} || !tx.IsAgent(client.PrincipalId))return new AuthorizationStart("unauthorized_client");
+        if(client is not {Enabled:true,Confidential:false,Preauthorized:true,OwnerId:not null} || !tx.IsAgent(client.PrincipalId))return new AuthorizationStart("unauthorized_client");
         if(request.RedirectUri is null || !client.Redirects.Any(r=>OAuthRules.RedirectMatches(r,request.RedirectUri)))return new("invalid_request");
         var safe=request.RedirectUri;
         var state=request.State is {Length:>0 and <=2048} && !request.State.Any(char.IsControl)?request.State:null;
@@ -32,7 +32,8 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
         }
         if(pending.HumanId!=human.PrincipalId || pending.HumanSession!=human.HumanSessionId)return new("access_denied");
         var client=tx.ReadOAuthClient(pending.ClientId);
-        if(client is not {Enabled:true} || !tx.IsAgent(client.PrincipalId))return new("unauthorized_client");
+        if(client is not {Enabled:true,Confidential:false,Preauthorized:true,OwnerId:not null} || !tx.IsAgent(client.PrincipalId))return new("unauthorized_client");
+        if(client.OwnerId!=human.PrincipalId)return new("access_denied");
         var boards=tx.ConsentBoards(human.PrincipalId,client.PrincipalId,pending.Scopes);
         var review=OAuthRules.RandomSecret();
         tx.SaveConsentReview(pending.Hash,OAuthRules.Hash(review),boards,gate?.Enabled==true);
@@ -43,7 +44,8 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
         var pending=tx.ReadPending(OAuthRules.Hash(continuation));
         if(pending is null || pending.Generation!=tx.Generation || pending.Completed || pending.ExpiresAt<=tx.Now || pending.HumanId!=human.PrincipalId || pending.HumanSession!=human.HumanSessionId || pending.ReviewedBoards is null || review.Length!=43 || pending.ReviewHash!=OAuthRules.Hash(review))return new("invalid_request");
         var client=tx.ReadOAuthClient(pending.ClientId);
-        if(client is not {Enabled:true} || !tx.IsAgent(client.PrincipalId))return new("unauthorized_client");
+        if(client is not {Enabled:true,Confidential:false,Preauthorized:true,OwnerId:not null} || !tx.IsAgent(client.PrincipalId))return new("unauthorized_client");
+        if(client.OwnerId!=human.PrincipalId)return new("access_denied");
         if(!approve) {tx.CompletePending(pending.Hash);return new("access_denied",pending.RedirectUri,pending.State);}
         if(selection is not {Length:>0 and <=200} || selection.Select(s=>s.BoardId).Distinct(StringComparer.Ordinal).Count()!=selection.Length)return new("invalid_request");
         var candidates=tx.ConsentBoards(human.PrincipalId,client.PrincipalId,pending.Scopes).ToDictionary(b=>b.Board.Id,StringComparer.Ordinal);
@@ -66,14 +68,14 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
     },ct);
     public Task<CodeExchange> ExchangeAsync(string clientId,string? secret,string code,string redirect,string resource,string verifier,CancellationToken ct=default)=>store.TransactAsync(tx=> {
         var client=tx.ReadOAuthClient(clientId);
-        if(client is not {Enabled:true} || !tx.IsAgent(client.PrincipalId))return new CodeExchange("invalid_client");
+        if(client is not {Enabled:true,Confidential:false,Preauthorized:true,OwnerId:not null} || !tx.IsAgent(client.PrincipalId))return new CodeExchange("invalid_client");
         var credential=secret is null?null:tx.AuthenticateClient(client.Id,secret);
         if(client.Confidential?(credential is null):(secret is not null))return new("invalid_client");
         if(code.Length!=43)return new("invalid_grant");
         var stored=tx.ReadCode(OAuthRules.Hash(code));
         if(stored is null || stored.Generation!=tx.Generation || stored.ClientId!=client.Id || stored.RedirectUri!=redirect || stored.Resource!=resource || resource!=OAuthRules.Resource || client.Resource!=resource || !OAuthRules.VerifyPkce(stored.Challenge,verifier))return new("invalid_grant");
         var grant=tx.ReadDelegation(stored.GrantId);
-        if(grant is not {Revoked:false} || grant.Generation!=tx.Generation || grant.PrincipalId!=client.PrincipalId || grant.ClientId!=client.Id || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
+        if(grant is not {Revoked:false} || grant.Generation!=tx.Generation || grant.PrincipalId!=client.PrincipalId || grant.ClientId!=client.Id || grant.HumanId!=client.OwnerId || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
         if(stored.Consumed) {
             // RFC 6749 4.1.2: deny replay and revoke tokens issued from this code.
             tx.RevokeCodeTokens(stored.Hash);tx.AppendEvents(client.PrincipalId,[],["oauth.code.replayed"],null);

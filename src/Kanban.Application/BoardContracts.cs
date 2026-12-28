@@ -5,6 +5,7 @@ namespace Kanban.Application;
 public enum ColumnCapability { General, ClaimSource, MoveDestination }
 public enum BoardRole { Reader = 1, Contributor = 2, Admin = 3 }
 public sealed record BoardInfo(string Id, string Name, Revision Administration);
+public sealed record AgentBoard(string Id,string Name,BoardRole Role);
 public sealed record ColumnInfo(string Id, string BoardId, string Name, string Kind, Revision Administration, Revision Order);
 public sealed record CardActivity(Card Card,string? WorkerName,string? PrincipalId,DateTimeOffset? ClaimExpiresAt,string? PrincipalName,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -31,9 +32,11 @@ public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Rol
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
 public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    InvitationLink? Invitation = null);
+    InvitationLink? Invitation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    GrantInfo[]? Grants = null);
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
-    string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null);
+    string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null, bool AuditOnly = false);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
 public sealed record BoardPage(Outcome Outcome, BoardInfo[] Boards, string? NextCursor, bool CanCreateBoard=false);
 public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor, Revision? OrderRevision,long HiddenCount=0);
@@ -156,9 +159,7 @@ public sealed record MoveCardMutation(string OperationContext, string OperationN
 public sealed record CreateStateMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameStateMutation(string OperationContext,string OperationNonce,string ColumnId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 
-public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers,CodexRegistration[]? CodexClients);
-public sealed record CodexRegistration(string Id,string Name,BoardRole Role,Revision Administration,string PrincipalId,
-    [property:System.Text.Json.Serialization.JsonIgnore] bool Enabled);
+public sealed record BoardStateSettings(BoardInfo Board,ColumnInfo[] Columns,bool CanOrganize,bool CanChangeList,bool CanRenameBoard,bool CanManageDeletedCards,bool CanViewMembers);
 
 public sealed record ReorderStateMutation(string OperationContext,string OperationNonce,string BoardId,string ColumnId,string AnchorId,
     [property: System.Text.Json.Serialization.JsonRequired] bool Before, Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);

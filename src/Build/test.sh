@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 usage() {
-  echo "Usage: bash src/Build/test.sh list | backend SUITE [SUITE ...] | backend --all | web [TEST ...] | contracts" >&2
+  echo "Usage: bash src/Build/test.sh list | backend SUITE [SUITE ...] | backend --all | web [TEST ...] | contracts | local-tls" >&2
 }
 
 if [[ $# -lt 1 ]]; then usage; exit 2; fi
@@ -65,6 +65,10 @@ case "$command" in
     python3 src/Build/check-contracts.py
     backend_build
     proof --human-contract "$PWD/docs/contracts/human-v1.openapi.json"
+    ;;
+  local-tls)
+    if [[ $# -ne 0 ]]; then usage; exit 2; fi
+    python3 src/Tests/test_local_tls.py
     ;;
   *)
     usage

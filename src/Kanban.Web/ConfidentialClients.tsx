@@ -4,6 +4,7 @@ import type {AgentDirectory} from "./AgentDirectory";
 import {RequestError} from "./api";
 import {failureTone} from "./Notice";
 import {useAdminList} from "./useAdminList";
+import {Icon} from "./Icon";
 
 type Props=Omit<ComponentProps<typeof AgentDirectory>,"refreshClients">;
 type Client={id:string;name:string;principalId:string;enabled:boolean;agentEnabled:boolean;administration:unknown};
@@ -57,6 +58,12 @@ export function ConfidentialClients({locked,saving,notify,mutate}:Props){
        :`Enable ${label} across all boards? Valid credentials can be used again when the agent is enabled. Revoked connections stay revoked.`,
      client.enabled?"Client disabled.":"Client enabled.");
  }
+ function remove(client:Client){
+   if(!client.administration)return;
+   return submit("oauth-clients/delete",{clientId:client.id,expectedAdministration:client.administration},
+     `Permanently delete “${client.name}” (${client.id})? Its credentials and tokens will stop working. The agent, other clients, existing claims and activity history remain.`,
+     "Client deleted.");
+ }
  async function submit(path:string,body:object,message:string,success:string){
    if(locked||loading||!window.confirm(message))return;
    saving(true);
@@ -81,10 +88,14 @@ export function ConfidentialClients({locked,saving,notify,mutate}:Props){
      </button>
      {selected===client.id&&<>
        <p>Agent ID <code>{client.principalId}</code></p>
-       <button type="button" disabled={locked||loading||!client.administration}
-         onClick={()=>void changeStatus(client)}>{client.enabled?"Disable client":"Enable client"}</button>
-       <button type="button" disabled={locked||loading||!client.enabled||!client.agentEnabled||!client.administration}
-         onClick={()=>void rotate(client)}>Rotate credential</button>
+       <div className="agent-actions" role="group" aria-label="Client actions">
+         <button type="button" disabled={locked||loading||!client.administration}
+           onClick={()=>void changeStatus(client)}>{client.enabled?"Disable client":"Enable client"}</button>
+         <button type="button" disabled={locked||loading||!client.enabled||!client.agentEnabled||!client.administration}
+           onClick={()=>void rotate(client)}>Rotate credential</button>
+         <button type="button" className="remove-member" disabled={locked||loading||!client.administration}
+           onClick={()=>void remove(client)}><Icon name="trash"/>Delete client</button>
+       </div>
        <Credentials clientId={client.id} locked={locked||loading} revoke={item=>void revoke(client,item)}/>
      </>}
    </article>)}

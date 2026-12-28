@@ -86,6 +86,7 @@ reads={
     'admin/oauth-clients/{id}':'OAuthClient',
     'admin/confidential-clients':'ConfidentialClientPage', 'admin/credentials':'CredentialPage',
     'admin/accounts':'AccountPage', 'admin/agents':'AgentPage',
+    'agents':'OwnedClientPage', 'agent-boards':'AgentBoardPage',
     'admin/boards/{id}/members':'MemberPage',
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
     'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
@@ -110,6 +111,8 @@ admin_commands={
     'admin/oauth-clients':('RegisterClient','RegisterClientResult'),
     'admin/oauth-clients/provision':('ProvisionClient','ProvisionClientResult'),
     'admin/oauth-clients/status':('SetClientStatus','ClientResult'),
+    'admin/oauth-clients/delete':('DeleteClient','DeleteClientResult'),
+    'agents/access':('SetPrivateAgentAccess','PrivateAgentAccessResult'),
     'admin/credentials/rotate':('RotateCredential','RotateCredentialResult'),
     'admin/credentials/revoke':('RevokeCredential','RevokeCredentialResult'),
     'admin/delegations/revoke':('RevokeDelegation','RevokeDelegationResult'),
@@ -179,15 +182,19 @@ for route,(command,revisions) in writes.items():
         result=admin_commands[route][1]
         schema=schemas[command]
         defaults={key for key,value in schema['properties'].items() if value.get('default') is False}
-        assert set(schema['properties'])-defaults==set(schema['required']),route
+        optional={'additionalBoards'} if command=='ProvisionClient' else set()
+        assert set(schema['properties'])-defaults-optional==set(schema['required']),route
         if revisions: assert {'412','428'}<=set(op['responses']),route
         data=schemas[result]['properties']['data']
         assert 'security' in data['required'],route
         if command in {'SetAgentStatus','SetClientStatus'}:
             assert defaults=={'enabled'},route
         if command in {'ProvisionClient','RegisterClient'}:
-            assert defaults=={'confidential'},route
-            assert schema['then']['properties']['redirects']['minItems']==1,route
+            assert defaults==({'confidential','preauthorized'} if command=='ProvisionClient' else set()),route
+            if command=='ProvisionClient':
+                assert schema['then']['properties']['redirects']['minItems']==1 and schema['then']['properties']['preauthorized']['const'] is True,route
+            else:
+                assert schema['properties']['confidential']['const'] is True,route
     if route=='admin/accounts/status':
         result='SetHumanStatusResult'
         assert 'enabled' in schemas[command]['required']

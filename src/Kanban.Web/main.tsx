@@ -13,6 +13,7 @@ import {priorityChange,stateMove,type PriorityChange,type StateMove} from "./pri
 import {usePriorityDrag} from "./usePriorityDrag";
 import {InvitationLanding,readInvitation} from "./InvitationLanding";
 import {BoardSetup} from "./BoardSetup";
+import {SystemSettings} from "./SystemSettings";
 import {DeletedCards} from "./DeletedCards";
 import {deletePath,restorePath,lifecycleInput} from "./cardLifecycle";
 import {CardDialog} from "./CardDialog";
@@ -71,6 +72,7 @@ function App(){
  const [deletedOpen,setDeletedOpen]=useState(false);
  const issuance=useIssuedCredential(authenticated===true);
  const [setupOpen,setSetupOpen]=useState(false);
+ const [systemOpen,setSystemOpen]=useState(false);
  const [includeInactiveDone,setIncludeInactiveDone]=useState(false);
  const includeInactiveRef=useRef(false);includeInactiveRef.current=includeInactiveDone;
  const [notice,setNotice]=useNotice(),[busy,setBusy]=useState(false),[selected,setSelected]=useState<Card|null>(null);
@@ -251,6 +253,44 @@ function App(){
        throw new Error("Unable to confirm client registration.");
      if(sent.confidential)issuance.present(sent.clientId,result,false);
    }
+   if(operation.path==="/api/v1/admin/oauth-clients/provision"){
+     const sent=JSON.parse(operation.input);
+     const data=result.data as {grant?:{principalId:string;boardId:string;role:number};grants?:{principalId:string;boardId:string;role:number}[];security?:{
+       principalId?:string;agent?:{id:string};issuedCredential?:unknown;
+       client?:{id:string;principalId:string;confidential:boolean;preauthorized?:boolean;ownerId?:string;redirects?:{uri:string;dynamicLoopbackPort?:boolean}[];administration:unknown}
+     }};
+     const client=data?.security?.client,grant=data?.grant;
+     const expected=sent.redirects as {uri:string;dynamicLoopbackPort?:boolean}[];
+     if(result.outcome!=="success"||!client||client.id!==sent.clientId||client.confidential!==false||!client.administration||
+       !client.principalId||data.security?.principalId!==client.principalId||data.security.agent?.id!==client.principalId||
+       data.security.issuedCredential!=null||grant?.principalId!==client.principalId||grant.boardId!==sent.boardId||grant.role!==sent.role||
+       !expected?.length||client.redirects?.length!==expected.length||expected.some((redirect,index)=>
+         client.redirects![index].uri!==redirect.uri||
+         (client.redirects![index].dynamicLoopbackPort??false)!==(redirect.dynamicLoopbackPort??false)))
+       throw new Error("Unable to confirm agent registration.");
+     if(sent.preauthorized){
+       const expectedBoards=[{boardId:sent.boardId,role:sent.role},...(sent.additionalBoards??[])];
+       if(!client.preauthorized||client.ownerId!==principalId.current||data.grants?.length!==expectedBoards.length||
+         expectedBoards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role)))
+         throw new Error("Unable to confirm agent authorization.");
+     }
+   }
+   if(operation.path==="/api/v1/admin/oauth-clients/delete"){
+     const sent=JSON.parse(operation.input) as {clientId:string};
+     const data=result.data as {security?:{deletedClientId?:string}};
+     if(result.outcome!=="success"||data.security?.deletedClientId!==sent.clientId)
+       throw new Error("Unable to confirm client deletion.");
+   }
+     if(operation.path==="/api/v1/agents/access"){
+       const sent=JSON.parse(operation.input) as {clientId:string;boards:{boardId:string;role:number}[]};
+       const data=result.data as {security?:{client?:{id:string;principalId:string;ownerId:string;preauthorized:boolean;administration:unknown}};
+         grants?:{principalId:string;boardId:string;role:number}[]};
+       const client=data.security?.client;
+       if(result.outcome!=="success"||!client||client.id!==sent.clientId||client.ownerId!==principalId.current||!client.preauthorized||
+         !client.principalId||!client.administration||data.grants?.length!==sent.boards.length||
+         sent.boards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role)))
+         throw new Error("Unable to confirm agent access.");
+     }
    pending.current=null;
    return result;
  }
@@ -419,6 +459,12 @@ function App(){
  }
  if(original.path==="/api/v1/admin/credentials/revoke"){
    setNotice("Credential revocation confirmed. Reopen Confidential clients to review access.");return;
+ }
+ if(original.path==="/api/v1/agents/access"){
+   setNotice("Agent access confirmed. Reopen System settings to review it.");return;
+ }
+ if(original.path==="/api/v1/admin/oauth-clients/delete"){
+   setNotice("Client deletion confirmed. Reopen the client list to review it.");return;
  }
  if(original.path==="/api/v1/admin/agents"||original.path==="/api/v1/admin/agents/status"||original.path===registerClientPath||original.path.startsWith("/api/v1/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
@@ -616,7 +662,8 @@ function App(){
    })}</div>}
  {boardId&&<button title="Refresh" aria-label="Refresh" aria-busy={refreshing} disabled={busy||refreshing} onClick={()=>void manualRefresh()}><Icon name="refresh"/>{toolbarLabels&&"Refresh"}</button>}
 {boardId&&canManageDeleted&&<button aria-haspopup="dialog" aria-expanded={deletedOpen} title="Deleted cards" aria-label="Deleted cards" disabled={busy} onClick={()=>{notifyRestore("");setDeletedOpen(true);}}><Icon name="trash"/>{toolbarLabels&&"Deleted cards"}</button>}
-{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}</nav>
+{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="boardSetup"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}
+ <button aria-haspopup="dialog" aria-expanded={systemOpen} title="System settings" aria-label="System settings" disabled={busy} onClick={()=>setSystemOpen(true)}><Icon name="settings"/>{toolbarLabels&&"System"}</button></nav>
  {canCreateBoard&&<dialog className="new-board" ref={newBoard} aria-labelledby="new-board-heading" onCancel={e=>{if(busy)e.preventDefault();}}>
    <form className="editor" onSubmit={e=>{e.preventDefault();void createBoard();}}>
      <h2 id="new-board-heading">New board</h2>
@@ -634,11 +681,14 @@ function App(){
    {lifecyclePending&&retryControls}
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
  </DeletedCards>}
- {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} pendingRegistration={pending.current?.path==="/api/v1/admin/oauth-clients/provision"?JSON.parse(pending.current.input):undefined} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} pending={pending.current?.path==="/api/v1/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
+   accessPending={pending.current?.path==="/api/v1/agents/access"?JSON.parse(pending.current.input):undefined}
+   mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onClose={()=>setSystemOpen(false)}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
  <form id="new-card" aria-label="New card" className="editor composer" onSubmit={e=>{e.preventDefault();void create();}}><div className="detail-head"><h2>New card</h2>
- <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="settings"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
+ <button type="button" aria-label="Board setup" title="Board setup" aria-haspopup="dialog" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="boardSetup"/></button></div>{!canEditCards&&<p role="status">Read-only access. Copy your draft before closing.</p>}<label>Title (required)<input aria-label="Title (required)" data-initial-focus ref={createField} disabled={busy} readOnly={!canEditCards} value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/></label><label>Description<textarea disabled={busy} readOnly={!canEditCards} value={createDescription} onChange={e=>setCreateDescription(e.target.value)} rows={4} maxLength={10000}/></label>
  <label>Routing tags (one per line)<textarea disabled={busy} readOnly={!canEditCards} value={createTags} onChange={e=>setCreateTags(e.target.value)} rows={3}/></label>
  <label>State<select disabled={busy||!canEditCards} value={createColumn} onChange={e=>setCreateColumn(e.target.value)}><option value="">Choose a state</option>{columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="create-actions"><button disabled={busy||offline||!canEditCards||!createColumn||!createTitle.trim()} className="primary"><Icon name="check"/>Create card</button><button title="Cancel" aria-label="Cancel" type="button" disabled={busy} onClick={cancelCreate}><Icon name="close"/>Cancel</button></div></form>{feedback}</CardDialog>}
  <div className="workspace"><div ref={lanes} className="board" aria-label="Board columns">{columns.map(column=>{

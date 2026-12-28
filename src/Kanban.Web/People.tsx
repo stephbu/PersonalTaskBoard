@@ -2,7 +2,7 @@ import {Accounts} from "./Accounts";
 import {roleName} from "./memberRole";
 import {useEffect,useRef,useState,type ComponentProps} from "react";
 import {Members} from "./Members";
-import {copyField} from "./AgentSetup";
+import {copyField} from "./copyField";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
 import {failureTone} from "./Notice";

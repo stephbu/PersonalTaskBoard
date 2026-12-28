@@ -9,13 +9,13 @@ public sealed class OAuthRefresh(IBoardStore store,IRefreshIssuanceGate? gate=nu
         if(refresh.Length!=43)return Task.FromResult(new CodeExchange("invalid_grant"));
         return store.TransactAsync(tx=> {
             var client=tx.ReadOAuthClient(clientId);
-            if(client is not {Enabled:true}||!tx.IsAgent(client.PrincipalId))return new CodeExchange("invalid_client");
+            if(client is not {Enabled:true,Confidential:false,Preauthorized:true,OwnerId:not null}||!tx.IsAgent(client.PrincipalId))return new CodeExchange("invalid_client");
             var credential=secret is null?null:tx.AuthenticateClient(clientId,secret);
             if(client.Confidential?(credential is null):(secret is not null))return new("invalid_client");
             var stored=tx.ReadRefresh(OAuthRules.Hash(refresh));var family=stored is null?null:tx.ReadRefreshFamily(stored.FamilyId);
             if(family is null || family.ClientId!=client.Id || family.Generation!=tx.Generation || family.Revoked || family.IdleExpiresAt<=tx.Now || resource!=OAuthRules.Resource || client.Resource!=resource)return new("invalid_grant");
             var grant=tx.ReadDelegation(family.GrantId);
-            if(grant is not {Revoked:false,AllowRefresh:true} || grant.Generation!=tx.Generation || grant.ClientId!=client.Id || grant.PrincipalId!=client.PrincipalId || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
+            if(grant is not {Revoked:false,AllowRefresh:true} || grant.Generation!=tx.Generation || grant.ClientId!=client.Id || grant.PrincipalId!=client.PrincipalId || grant.HumanId!=client.OwnerId || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
             if(stored!.Consumed) {
                 tx.RevokeRefreshFamily(family.Id);
                 tx.AppendEvents(client.PrincipalId,[],["oauth.refresh.reused"],family.Id);

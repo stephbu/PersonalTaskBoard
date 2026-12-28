@@ -240,6 +240,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             return new(Outcome.Success,new(),true,["member.removed"],Reason:receipt);
         }
         if (request is GrantBoardMutation grant) {
+            if(tx.IsPrivateAgent(grant.PrincipalId))return new(Outcome.PermissionDenied);
             if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId) ||
                 (new[]{grant.Columns,grant.ClaimSources?.Columns,grant.MoveDestinations?.Columns}.Any(list=>list is not null && list.Any(id=>tx.ReadColumn(id)?.BoardId!=grant.BoardId)))) return new(Outcome.InvalidInput);
             var old = tx.ReadGrant(grant.PrincipalId, grant.BoardId);
@@ -336,11 +337,11 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var card = tx.ReadCard(id)?.Card;
         return card is not null && (!card.Deleted || includeDeleted) && tx.CanAccess(actor, new(card.BoardId, card.ColumnId, id), BoardRole.Reader) ? card : null;
     }, ct);
-    public Task<BoardStateSettings?> ReadStateSettingsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default,bool includeClients=false)=>store.TransactAsync(tx=> {
+    public Task<BoardStateSettings?> ReadStateSettingsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default)=>store.TransactAsync(tx=> {
         if(!tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
         var organize=actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
         var admin=tx.IsHumanAdministrator(actor);
-        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin,admin&&includeClients?tx.ListCodexClients(boardId):null);
+        return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin);
     },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);
@@ -381,6 +382,27 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
     public Task<IdentityPage<AgentInfo>> ListAgentsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
         ListIdentitiesAsync<AgentInfo>(actor,limit,cursor,ct,"agents",tx=>tx.AgentVersion(),
             (tx,after,take)=>tx.ListAgents(after,take),agent=>agent.Id);
+    public Task<IdentityPage<OwnedClient>> ListOwnedClientsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        store.TransactAsync(tx=>{
+            if(!actor.IsDirectHuman || actor.Authorization is not null || !tx.IsActorActive(actor))
+                return new IdentityPage<OwnedClient>(Outcome.PermissionDenied,[],null);
+            if(limit is <1 or >50 || cursor is {Length:>200})return new(Outcome.InvalidInput,[],null);
+            var rows=tx.ListOwnedClients(actor.PrincipalId,cursor??"",limit+1);
+            var visible=rows.Take(limit).Select(item=>item with {
+                Boards=item.Boards.Where(board=>tx.CanAccess(actor,new(board.BoardId),BoardRole.Reader)).ToArray()
+            }).ToArray();
+            return new(Outcome.Success,visible,rows.Length>limit?rows[limit-1].Client.Id:null);
+        },ct);
+    public Task<IdentityPage<AgentBoard>> ListAgentBoardsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
+        store.TransactAsync(tx=>{
+            if(!actor.IsDirectHuman || actor.Authorization is not null || !tx.IsActorActive(actor))
+                return new IdentityPage<AgentBoard>(Outcome.PermissionDenied,[],null);
+            if(limit is <1 or >50 || cursor is {Length:>200})return new(Outcome.InvalidInput,[],null);
+            var rows=tx.ListBoards(actor,cursor??"",limit+1);
+            var boards=rows.Take(limit).Select(board=>new AgentBoard(board.Id,board.Name,
+                tx.CanAccess(actor,new(board.Id),BoardRole.Contributor)?BoardRole.Contributor:BoardRole.Reader)).ToArray();
+            return new(Outcome.Success,boards,rows.Count>limit?rows[limit-1].Id:null);
+        },ct);
     public Task<IdentityPage<ConfidentialClient>> ListConfidentialClientsAsync(IAuthenticatedActor actor,int limit,string? cursor,CancellationToken ct) =>
         ListIdentitiesAsync<ConfidentialClient>(actor,limit,cursor,ct,"confidential",tx=>tx.ConfidentialClientVersion(),
             (tx,after,take)=>tx.ListConfidentialClients(after,take),client=>client.Id);

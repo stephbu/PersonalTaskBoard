@@ -1,6 +1,14 @@
 # Phase 5 — Board API and touch UI
 
-The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) covers 30 operations under `/api/v1`. It describes browser sessions, operation contexts, board and column queries, search, card history, ownership, five everyday card mutations, Admin claim recovery and the deleted-card lifecycle. It also covers initial board setup, board creation and rename, and intermediate state management. The draft also covers board grants and human membership listing. Agent provisioning remains outside this draft. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate.
+The [human HTTP OpenAPI draft](contracts/human-v1.openapi.json) describes browser sessions, board and card operations, administration, agent provisioning and owner-scoped agent listings. The frozen Phase 0 draft and the [worker MCP contract](contracts/v2/mcp.json) remain separate. Historical implementation notes below describe retired board-scoped and legacy-agent workflows; they are evidence, not current setup instructions. System settings exposes My agents to signed-in users and Users only to installation Admins. Legacy interactive enrollment, consent, board client listings and connections are unsupported. Admin APIs and client credentials for confidential service accounts remain available.
+
+On 2026-12-27, host verification with existing dependencies passed the full backend registry, web tests and production build, publish, suite-runner checks, contract checks and the human OpenAPI runtime proof. Focused Chromium agent and Users tests passed. `oauth-legacy-retirement` additionally verifies that existing legacy codes, refresh credentials and delegated bearer tokens fail, while confidential client credentials remain usable. This is host-only evidence; the running demo was not rebuilt and no live authentication was repeated.
+
+`python3 src/Build/test-apple-containers.py` also passed the full Linux ARM64 proof registry and hardened HTTP smoke/restart checks on Apple Containers 1.2.0, using the pinned stack. The dirty-worktree test image digest was `sha256:8d3cfad75c24952386c155b293bdf25abf64c528a819d4105c8ee54484636574`. The runtime reported UID/GID 1654, zero effective capabilities, NoNewPrivs 0 and Seccomp 0. This does not establish live authenticated client or durable-volume recovery behavior.
+
+After review, host full verification and the focused Chromium agent-setup proof passed with existing dependencies on the dirty worktree. Apple Containers 1.2.0 also passed the Linux ARM64 registry, runtime isolation and restart checks on image `sha256:d04da3c5d5e61ef816a4bdc626e7fbe94e0d29565cc94d0841a2ad45991b948e`; UID/GID was 1654, effective capabilities zero, NoNewPrivs 0 and Seccomp 0. This image was not deployed and these checks do not establish live authentication or durable-volume recovery.
+
+Private agent owners can replace their selected boards and roles via `POST /api/v1/agents/access` or **System settings → My agents → Edit board access**. The revision-checked mutation enforces the owner's current permissions and preserves exact retries. A changed selection revokes existing connections and pending authorizations, so the client must sign in again; an unchanged selection leaves them intact. Board setup uses a board-and-pencil icon, while System settings retains the gear.
 
 Use the browser session cookie for reads. For writes, also send the CSRF cookie and matching request header. Treat revisions as opaque objects and retain the exact operation body and any conditional headers for an uncertain retry. The [README examples](../README.md#http-api-examples) illustrate the flow.
 
@@ -140,7 +148,9 @@ Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `pyth
 
 ### Connect AI Agent
 
-[Setup instructions](codex-cli-setup.md). Board setup requests active and disabled Codex registrations with `includeClients=true` for human installation Admins. Ordinary polling omits this query. The UI uses the existing explicit provisioning and client status mutations. An unchanged retry retains the generated ID and operation envelope. Disabling a client affects all its boards.
+[Current setup instructions](codex-cli-setup.md). Private agents are configured under System settings, not board setup. An unchanged retry retains the generated ID and operation envelope. Disabling a client affects all its boards.
+
+[Experimental Copilot setup](copilot-agent-setup.md) also offers explicitly registered CLI and VS Code profiles with an operator-supplied callback. Their OAuth and processing interoperability are not verified.
 
 - Host verification with `EnableSourceControlManagerQueries=false bash src/Build/verify.sh` passed the public Reader registration query. The final frontend built during demo recreation. Isolated Chromium at 360 px verified Reader defaults, configuration and login copy with a simulated clipboard, and the revocation UI. Codex parsed the sample TOML.
 - Apple container 1.2.0 passed `python3 src/Build/demo.py up --recreate` and `python3 src/Build/test-apple-containers.py`. Runtime image manifest list `sha256:be37b8395a989368d076a3e8b3e3130d619a11684911a65787882741833cf876`. The smoke runtime reported NoNewPrivs and Seccomp both zero.
@@ -466,7 +476,7 @@ The touch browser proof reproduced an enabled priority button offline before the
 
 ### OAuth administration contract
 
-The [human OpenAPI draft](contracts/human-v1.openapi.json) covers nine additional installation Admin operations. These routes require a Google-authenticated human Admin. Writes also require CSRF protection, an operation context and a nonce. Use the relevant resource’s administration revision for status, rotation or revocation.
+The [human OpenAPI draft](contracts/human-v1.openapi.json) covers these administration operations. Service-account operations require a Google-authenticated human Admin; private client provisioning and status are also available to their owner. Writes require CSRF protection, an operation context and a nonce. Use the relevant resource’s administration revision for status, rotation or revocation.
 
 | Route under `/api/v1/admin/` | Purpose |
 | --- | --- |
@@ -477,9 +487,9 @@ The [human OpenAPI draft](contracts/human-v1.openapi.json) covers nine additiona
 | `POST credentials/rotate`, `POST credentials/revoke` | Issue a replacement credential or revoke an individual credential |
 | `POST delegations/revoke` | Revoke one delegated grant |
 
-Treat confidential issuance results as secrets. Never include them in logs or screenshots. Client metadata reads exclude secrets. Public Codex registration requires a callback and uses no client secret.
+Treat confidential issuance results as secrets. Never include them in logs or screenshots. Client metadata reads exclude secrets. Standalone client registration accepts confidential service accounts only. Private public clients are provisioned with `preauthorized=true` and a callback.
 
-Always send `enabled` and `confidential` explicitly. **Omitting `enabled` disables the target** on the v1 status endpoints when the caller supplies a valid revision. Omitting `confidential` selects public registration and requires at least one redirect. Use exact HTTPS callbacks or numeric HTTP loopback callbacks. Dynamic port matching applies only when explicitly enabled for loopback.
+Always send `enabled` and `confidential` explicitly. **Omitting `enabled` disables the target** on the v1 status endpoints when the caller supplies a valid revision. Omitting `confidential` selects false, which is rejected for standalone registration and requires `preauthorized=true` for private provisioning. Use exact HTTPS callbacks or numeric HTTP loopback callbacks. Dynamic port matching applies only when explicitly enabled for loopback.
 
 OpenAPI 3.1 validation passed. Existing paths and schemas were unchanged. The host verification script compares method and path pairs from the ASP.NET test server with the draft. All 39 operations matched. Isolated HTTP tests confirmed the registration and status defaults for both agents and clients. This checks route coverage and selected behaviors. It does not validate every response against its schema.
 
@@ -533,7 +543,7 @@ Installation Admins can open **Board setup → People → All Accounts** to revi
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation, five serial Chromium fixtures and `python3 src/Build/test-apple-containers.py` with Apple container 1.2.0 and the recorded stack. Linux ARM64 image `sha256:795bd63001fe36878cdf60f70d697f0d0eabfb8acabeb1f470eb1dd6469b5bc5` passed isolation and restart checks. Isolated OIDC and SQLite tests cover owner protection, stale updates, old cookies, re-enabling and selective delegated revocation. No live account was changed.
 
-### Reactivating Codex clients
+### Reactivating Codex clients (historical)
 
 For an installation Admin requesting board states with `includeClients=true`, `codexClients` continues to contain only active registrations. The additional `disabledCodexClients` list uses the same public fields and filters for board grant, enabled agent identity, resource and registered callback. Both lists are null for non-Admins and ordinary polling.
 
@@ -541,7 +551,7 @@ For an installation Admin requesting board states with `includeClients=true`, `c
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests, 47 HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 with the recorded stack. Linux ARM64 image `sha256:6e76043e9e6d65c1414304dd71ae53b066dcdca7ccbfe9d5ffa70cd7b1c6432a` passed isolation and restart checks. Isolated HTTP tests verify Reader denial, stale revisions and rejected old bearer access. All five serial Chromium fixtures passed, including cancellation and confirmation for two same-name clients at 320 px. No live client was changed.
 
-### Agent identity administration
+### Agent identity administration (historical UI)
 
 In **Board setup → AI Agents**, **Board clients** shows this board’s Codex registrations. Expand a registration to find its agent ID. **All agents** lists registered identities across the installation, including those without board grants. Match by full ID before confirming a change. An identity can own several clients.
 
@@ -561,7 +571,7 @@ The UI sends the identity revision to `POST /api/v1/admin/agents/status` with th
 
 Verification passed with `bash src/Build/verify.sh` (21 frontend tests and 48 registered human HTTP operations), OpenAPI validation and `python3 src/Build/test-apple-containers.py` on Apple container 1.2.0 using the recorded stack. Linux ARM64 image `sha256:210de7739cf2d0f83649791c6063d8e68e0b4fb3f8f0d49e55427b581dd6a945` passed isolation and restart checks. The isolated HTTP proofs cover Reader denial, pagination and stale revisions. All five serial Chromium fixtures passed, including selection by identity and client refresh at 320 px. No live agent was modified.
 
-### Confidential client administration
+### Confidential client administration (historical UI)
 
 Open **Board setup → AI Agents → Confidential clients** as installation Admin. This view covers every board. Expand a row to see the client ID, agent ID and credential records. A disabled agent blocks access even if its client is enabled. Disabling a client revokes its tokens and delegated connections. Enabling it again allows use of valid credentials if the agent is enabled.
 

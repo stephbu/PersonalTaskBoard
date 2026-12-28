@@ -11,20 +11,35 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
         try {
             BoardMutation normalized=request switch {
                 RegisterAgentMutation m=>m with {Name=Label(m.Name)},
-                ProvisionClientMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor && ValidClient(new(m.OperationContext,m.OperationNonce,m.ClientId,m.Name,"pending",m.Confidential,m.Redirects))=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray()},
-                RegisterClientMutation m when ValidClient(m)=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray()},
+                ProvisionClientMutation m when ValidProvision(m)=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray(),
+                    AdditionalBoards=m.AdditionalBoards?.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
+                RegisterClientMutation m when m.Confidential && ValidClient(m)=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray()},
                 RotateCredentialMutation m=>m,
                 RevokeCredentialMutation m=>m,
                 RevokeDelegationMutation m=>m,
                 SetAgentStatusMutation m=>m,
                 SetClientStatusMutation m=>m,
+                DeleteClientMutation m when m.ClientId is {Length:>0 and <=200} && m.ClientId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.')=>m,
+                SetPrivateAgentAccessMutation m when ValidBoards(m.Boards)=>m with {Boards=m.Boards.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
                 _=>throw new ArgumentException("Invalid security operation")
             };
-            var name=normalized switch {RegisterAgentMutation=>"identity.register.v1",ProvisionClientMutation=>"oauth.client.provision.v1",RegisterClientMutation=>"oauth.client.register.v1",RotateCredentialMutation=>"oauth.credential.rotate.v1",RevokeDelegationMutation=>"oauth.grant.revoke.v1",SetAgentStatusMutation=>"identity.status.v1",SetClientStatusMutation=>"oauth.client.status.v1",_=>"oauth.credential.revoke.v1"};
+            var name=normalized switch {RegisterAgentMutation=>"identity.register.v1",ProvisionClientMutation=>"oauth.client.provision.v1",RegisterClientMutation=>"oauth.client.register.v1",RotateCredentialMutation=>"oauth.credential.rotate.v1",RevokeDelegationMutation=>"oauth.grant.revoke.v1",SetAgentStatusMutation=>"identity.status.v1",SetClientStatusMutation=>"oauth.client.status.v1",DeleteClientMutation=>"oauth.client.delete.v1",SetPrivateAgentAccessMutation=>"oauth.client.access.v1",_=>"oauth.credential.revoke.v1"};
             var canonical=JsonSerializer.Serialize(normalized with {OperationContext="",OperationNonce=""},normalized.GetType());
             return pipeline.ExecuteAsync(actor,request.OperationContext,request.OperationNonce,name,canonical,
-                tx=>tx.IsHumanAdministrator(actor)?Outcome.Success:Outcome.PermissionDenied,tx=>Apply(tx,normalized),ct);
+                tx=>CanAdminister(tx,actor,normalized)?Outcome.Success:Outcome.PermissionDenied,tx=>Apply(tx,normalized,actor),ct);
         } catch(ArgumentException) {return Task.FromResult(MutationPipeline.Failure(Outcome.InvalidInput));}
+    }
+    static bool CanAdminister(IBoardTransaction tx,IAuthenticatedActor actor,BoardMutation request) {
+        if(request is SetPrivateAgentAccessMutation access)
+            return tx.IsActorActive(actor) && tx.ReadOAuthClient(access.ClientId) is {Preauthorized:true,OwnerId:not null} owned && owned.OwnerId==actor.PrincipalId;
+        if(request is SetClientStatusMutation status && tx.ReadOAuthClient(status.ClientId) is {OwnerId:not null} client)
+            return tx.IsActorActive(actor) && client.OwnerId==actor.PrincipalId;
+        if(request is DeleteClientMutation deletion) {
+            var existing=tx.ReadOAuthClient(deletion.ClientId);
+            var owner=existing is null?tx.DeletedClientOwner(deletion.ClientId):existing.OwnerId;
+            return owner is not null?tx.IsActorActive(actor) && owner==actor.PrincipalId:tx.IsHumanAdministrator(actor);
+        }
+        return tx.IsHumanAdministrator(actor) || request is ProvisionClientMutation {Preauthorized:true,Confidential:false} && tx.IsActorActive(actor);
     }
     static string Label(string value) {
         ArgumentNullException.ThrowIfNull(value);value=value.Normalize(System.Text.NormalizationForm.FormC);
@@ -32,25 +47,51 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
         return value;
     }
     static bool ValidClient(RegisterClientMutation m)=>m.ClientId is {Length:>0 and <=200} && m.ClientId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.') &&
-        m.Redirects is {Length:<=10} && (m.Confidential || m.Redirects.Length>0) && m.Redirects.All(OAuthRules.ValidRegistration);
-    static MutationEffect Apply(IBoardTransaction tx,BoardMutation request) {
+        m.Redirects is {Length:<=10} && (m.Confidential || m.Redirects.Length>0) && m.Redirects.All(r=>r is not null && OAuthRules.ValidRegistration(r));
+    static bool ValidBoards(ProvisionBoard[]? boards)=>boards is {Length:<=200} &&
+        boards.All(b=>b is not null && b.BoardId is {Length:>0 and <=200} && b.Role is BoardRole.Reader or BoardRole.Contributor) &&
+        boards.Select(b=>b.BoardId).Distinct(StringComparer.Ordinal).Count()==boards.Length;
+    static bool ValidProvision(ProvisionClientMutation m) =>
+        m.Role is BoardRole.Reader or BoardRole.Contributor && !string.IsNullOrEmpty(m.BoardId) &&
+        m.Preauthorized!=m.Confidential &&
+        ValidClient(new(m.OperationContext,m.OperationNonce,m.ClientId,m.Name,"pending",m.Confidential,m.Redirects)) &&
+        (m.AdditionalBoards is null || m.AdditionalBoards.Length<=199 &&
+            m.AdditionalBoards.All(b=>b is not null && !string.IsNullOrEmpty(b.BoardId) && b.BoardId!=m.BoardId && b.Role is BoardRole.Reader or BoardRole.Contributor) &&
+            m.AdditionalBoards.Select(b=>b.BoardId).Distinct(StringComparer.Ordinal).Count()==m.AdditionalBoards.Length);
+    static MutationEffect Apply(IBoardTransaction tx,BoardMutation request,IAuthenticatedActor actor) {
+        if(request is SetPrivateAgentAccessMutation access) {
+            var privateClient=tx.ReadOAuthClient(access.ClientId)!;
+            if(access.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            if(privateClient.Administration!=access.ExpectedAdministration)return new(Outcome.StalePrecondition);
+            if(access.Boards.Any(board=>!tx.CanAccess(actor,new(board.BoardId),board.Role)))return new(Outcome.PermissionDenied);
+            var current=tx.ReadPrivateAgentGrants(privateClient.PrincipalId);
+            var changed=current.Length!=access.Boards.Length || access.Boards.Any(board=>!current.Any(g=>g.BoardId==board.BoardId && g.Role==board.Role));
+            if(changed)privateClient=tx.UpdatePrivateAgentAccess(privateClient,access.Boards);
+            var grants=tx.ReadPrivateAgentGrants(privateClient.PrincipalId);
+            return new(Outcome.Success,new(Security:new(Client:privateClient),Grants:grants),changed,["oauth.client.access.changed"],
+                access.Boards.Select(board=>new ResourceAccess(board.BoardId)).ToArray(),Reason:JsonSerializer.Serialize(new{
+                    clientId=privateClient.Id,previous=current.Select(g=>new{g.BoardId,g.Role}),boards=access.Boards}),AuditOnly:true);
+        }
         if(request is ProvisionClientMutation provision) {
-            if(tx.ReadOAuthClient(provision.ClientId) is not null)return new(Outcome.OperationConflict);
-            if(tx.ReadBoard(provision.BoardId) is null)return new(Outcome.NotFound);
+            if(tx.ReadOAuthClient(provision.ClientId) is not null || tx.WasClientDeleted(provision.ClientId))return new(Outcome.OperationConflict);
+            var boards=new[]{new ProvisionBoard(provision.BoardId,provision.Role)}.Concat(provision.AdditionalBoards??[]).ToArray();
+            if(provision.Preauthorized && boards.Any(board=>!tx.CanAccess(actor,new(board.BoardId),board.Role)))return new(Outcome.PermissionDenied);
+            if(boards.Any(board=>tx.ReadBoard(board.BoardId) is null))return new(Outcome.NotFound);
             var principal=tx.RegisterAgent(provision.Name);
-            var registered=tx.RegisterOAuthClient(provision.ClientId,provision.Name,principal,provision.Confidential,provision.Redirects);
+            var registered=tx.RegisterOAuthClient(provision.ClientId,provision.Name,principal,provision.Confidential,provision.Redirects,provision.Preauthorized,provision.Preauthorized?actor.PrincipalId:null);
             var credential=provision.Confidential?tx.IssueCredential(registered):null;
-            var boardGrant=tx.WriteGrant(principal,provision.BoardId,provision.Role,null,null,null,null);
-            return new(Outcome.Success,new(Grant:boardGrant,Security:new(PrincipalId:principal,Client:tx.ReadOAuthClient(registered.Id),IssuedCredential:credential,Agent:tx.ReadAgent(principal))),true,
-                ["identity.registered","oauth.client.registered","grant.changed"],[new(provision.BoardId)],JsonSerializer.Serialize(new{principalId=principal,clientId=registered.Id}));
+            var grants=boards.Select(board=>tx.WriteGrant(principal,board.BoardId,board.Role,null,null,null,null)).ToArray();
+            return new(Outcome.Success,new(Grant:grants[0],Security:new(PrincipalId:principal,Client:tx.ReadOAuthClient(registered.Id),IssuedCredential:credential,Agent:tx.ReadAgent(principal)),
+                Grants:provision.Preauthorized||provision.AdditionalBoards is {Length:>0}?grants:null),true,
+                ["identity.registered","oauth.client.registered","grant.changed"],boards.Select(board=>new ResourceAccess(board.BoardId)).ToArray(),JsonSerializer.Serialize(new{principalId=principal,clientId=registered.Id}),AuditOnly:provision.Preauthorized);
         }
         if(request is RegisterAgentMutation agent) {
             var id=tx.RegisterAgent(agent.Name);
             return new(Outcome.Success,new(Security:new(PrincipalId:id,Agent:tx.ReadAgent(id))),true,["identity.registered"],Reason:JsonSerializer.Serialize(new{principalId=id}));
         }
         if(request is RegisterClientMutation client) {
-            if(!tx.IsAgent(client.PrincipalId))return new(Outcome.InvalidInput);
-            if(tx.ReadOAuthClient(client.ClientId) is not null)return new(Outcome.OperationConflict);
+            if(!client.Confidential || !tx.IsAgent(client.PrincipalId) || tx.IsPrivateAgent(client.PrincipalId))return new(Outcome.InvalidInput);
+            if(tx.ReadOAuthClient(client.ClientId) is not null || tx.WasClientDeleted(client.ClientId))return new(Outcome.OperationConflict);
             var saved=tx.RegisterOAuthClient(client.ClientId,client.Name,client.PrincipalId,client.Confidential,client.Redirects);
             var credential=client.Confidential?tx.IssueCredential(saved):null;
             return new(Outcome.Success,new(Security:new(Client:tx.ReadOAuthClient(saved.Id),IssuedCredential:credential)),true,["oauth.client.registered"],Reason:JsonSerializer.Serialize(new{clientId=saved.Id}));
@@ -72,6 +113,7 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
             return new(Outcome.Success,new(Security:new(Credential:saved)),!credential.Revoked,["oauth.credential.revoked"],Reason:JsonSerializer.Serialize(new{clientId=credential.ClientId,credentialId=credential.Id}));
         }
         if(request is SetAgentStatusMutation agentStatus) {
+            if(tx.IsPrivateAgent(agentStatus.PrincipalId))return new(Outcome.PermissionDenied);
             var currentAgent=tx.ReadAgent(agentStatus.PrincipalId);
             if(currentAgent is null)return new(Outcome.NotFound);
             if(agentStatus.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
@@ -81,11 +123,20 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
         }
         if(request is SetClientStatusMutation clientStatus) {
             var currentClient=tx.ReadOAuthClient(clientStatus.ClientId);
-            if(currentClient is null)return new(Outcome.NotFound);
+            if(currentClient is null || !currentClient.Confidential && !currentClient.Preauthorized)return new(Outcome.NotFound);
             if(clientStatus.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
             if(clientStatus.ExpectedAdministration!=currentClient.Administration)return new(Outcome.StalePrecondition);
             var saved=currentClient.Enabled==clientStatus.Enabled?currentClient:tx.SetClientStatus(currentClient.Id,clientStatus.Enabled);
             return new(Outcome.Success,new(Security:new(Client:saved)),currentClient.Enabled!=saved.Enabled,["oauth.client.status.changed"],Reason:JsonSerializer.Serialize(new{clientId=saved.Id,enabled=saved.Enabled}));
+        }
+        if(request is DeleteClientMutation deletion) {
+            var target=tx.ReadOAuthClient(deletion.ClientId);
+            if(target is null || !target.Confidential && !target.Preauthorized)return new(Outcome.NotFound);
+            if(deletion.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            if(deletion.ExpectedAdministration!=target.Administration)return new(Outcome.StalePrecondition);
+            var weight=tx.DeleteOAuthClient(target);
+            return new(Outcome.Success,new(Security:new(DeletedClientId:target.Id)),true,["oauth.client.deleted"],
+                Reason:JsonSerializer.Serialize(new{clientId=target.Id,ownerId=target.OwnerId,privatePrincipalId=target.OwnerId is null?null:target.PrincipalId,weight}),AuditOnly:true);
         }
         if(request is RevokeDelegationMutation revokeGrant) {
             var grant=tx.ReadDelegation(revokeGrant.GrantId);

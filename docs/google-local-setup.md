@@ -21,16 +21,15 @@ After client staging, prepare discovery configuration:
 
 ```sh
 python3 src/Build/prepare-local-google.py
-DOTNET_CLI_HOME=/tmp/ptb-dotnet-home .dotnet/dotnet dev-certs https --trust
-mkdir -m 700 -p data/certs
-DOTNET_CLI_HOME=/tmp/ptb-dotnet-home .dotnet/dotnet dev-certs https \
-  --export-path "$PWD/data/certs/localhost.pem" --format Pem --no-password
-chmod 600 data/certs/localhost.pem data/certs/localhost.key
+python3 src/Build/local-tls.py prepare
+python3 src/Build/local-tls.py trust
 bash src/Build/verify.sh
 bash src/Build/run-local-google.sh
 ```
 
-The key is unencrypted PEM inside a private ignored directory; do not copy it into an image. Trust changes may prompt through macOS Keychain. Never bypass a browser TLS warning.
+`prepare` needs OpenSSL with `req -addext` support. It creates a self-signed localhost certificate and owner-only unencrypted key under ignored `data/certs`, or reuses the configured pair after validating hostname, expiry and key match. It refuses to overwrite an existing or partial pair. The explicit `trust` command is macOS-only: review the displayed SHA-256 fingerprint and type `trust` to add SSL trust for localhost to the current user's Keychain. The private key is not imported. OS permission prompts may follow. For Windows and WSL trust, see [Windows setup](windows-wslc.md).
+
+After startup, `python3 src/Build/local-tls.py probe` verifies the running server's HTTPS certificate matches the configured public certificate. If a changed certificate was not copied into an existing demo container, recreate that container using the documented demo command; do not overwrite keys automatically. Do not copy the private key into an image or bypass TLS warnings. Each client must trust the certificate in its own execution environment.
 
 Configure the administrator by User Principal (email); no subject lookup is required:
 

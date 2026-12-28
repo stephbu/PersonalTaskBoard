@@ -13,9 +13,10 @@ bash src/Build/test.sh backend oauth-http-mcp-refresh
 bash src/Build/test.sh web accents refresh
 bash src/Build/test.sh web
 bash src/Build/test.sh contracts
+bash src/Build/test.sh local-tls
 ```
 
-`list` prints current backend suite names and web test names. Backend names must match exactly; multiple suites run in the given order, and unknown or duplicate names fail before any proof runs. `backend --all` runs every default backend suite. Each suite prints its elapsed time. Web names correspond to `src/Tests/Web/NAME.test.mjs`; omitting names runs all those files. Contract checks include the baseline/route checks and the human OpenAPI runtime proof.
+`list` prints current backend suite names and web test names. Backend names must match exactly; multiple suites run in the given order, and unknown or duplicate names fail before any proof runs. `backend --all` runs every default backend suite. Each suite prints its elapsed time. Web names correspond to `src/Tests/Web/NAME.test.mjs`; omitting names runs all those files. Contract checks include the baseline/route checks and the human OpenAPI runtime proof. `local-tls` tests certificate setup in temporary directories, using OpenSSL; trust-store and VS Code operations are mocked.
 
 Backend suites divide the original executable proofs at independent fixture/scenario boundaries:
 
