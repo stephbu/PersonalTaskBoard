@@ -82,4 +82,10 @@ ALTER TABLE OAuthClients ADD COLUMN Preauthorized INTEGER NOT NULL DEFAULT 0 CHE
 ALTER TABLE OAuthClients ADD COLUMN OwnerId TEXT REFERENCES Identities(Id) CHECK(Preauthorized=0 OR OwnerId IS NOT NULL);
 PRAGMA user_version=5;
 """;
+
+    internal const string BehaviorSettings = """
+CREATE TABLE BehaviorSettings(Scope TEXT PRIMARY KEY, Mode TEXT NOT NULL CHECK(Mode IN ('inherit','disabled','value')), Hours REAL, Revision INTEGER NOT NULL CHECK(Revision>1),
+ CHECK((Mode='value' AND Hours IS NOT NULL AND Hours>0 AND Hours<=87600) OR (Mode<>'value' AND Hours IS NULL)));
+PRAGMA user_version=6;
+""";
 }

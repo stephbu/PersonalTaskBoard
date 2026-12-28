@@ -28,6 +28,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         } catch(ArgumentException) { return Task.FromResult(MutationPipeline.Failure(Outcome.InvalidInput)); }
     }
     static string OperationName(BoardMutation mutation) => mutation switch {
+        SetBehaviorMutation => "behavior.set.v1",
         ReorderStateMutation => "state.reorder.v1",
         AddStatesMutation => "states.add.v1", RemoveStateMutation => "state.remove.v1",
         CreateStateMutation => "state.create.v1", RenameStateMutation => "state.rename.v1",
@@ -41,6 +42,9 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         _ => throw new ArgumentException("Unknown operation")
     };
     static BoardMutation Normalize(BoardMutation mutation) => mutation switch {
+        SetBehaviorMutation m when (m.BoardId is null || m.BoardId is {Length:>0 and <=128}) &&
+            (m.Mode=="value" && m.Hours is {} hours && double.IsFinite(hours) && hours>0 && hours<=87600 ||
+             (m.Mode is "inherit" or "disabled") && m.Hours is null) => m,
         AddStatesMutation m when m.Names is {Length: >0 and <=198} => m with {Names=m.Names.Select(n=>Text(n,200).Trim()).ToArray()},
         ReorderStateMutation or RemoveStateMutation => mutation,
         CreateStateMutation m => m with {Name=Text(m.Name,200).Trim()},
@@ -83,6 +87,11 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         && (tx.IsHumanAdministrator(actor) || tx.ReadGrant(actor.PrincipalId,boardId) is { Columns: null });
 
     static Outcome Authorize(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if(request is SetBehaviorMutation behavior)
+            return behavior.BoardId is null
+                ? tx.IsHumanAdministrator(actor)?Outcome.Success:Outcome.PermissionDenied
+                : actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(behavior.BoardId),BoardRole.Contributor)
+                    ?Outcome.Success:Outcome.PermissionDenied;
         if (request is DeleteCardMutation or RestoreCardMutation or RenameBoardMutation or CreateBoardMutation or SetupBoardMutation or GrantBoardMutation or RemoveMemberMutation or SetHumanStatusMutation)
             return tx.IsHumanAdministrator(actor) ? Outcome.Success : Outcome.PermissionDenied;
         var listBoard = request switch {
@@ -125,6 +134,16 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             true,[deleting?"card.deleted":"card.restored"],[new(card.BoardId,column.Id,cardId)]);
     }
     static MutationEffect Apply(IBoardTransaction tx, IAuthenticatedActor actor, BoardMutation request) {
+        if(request is SetBehaviorMutation behavior) {
+            var existing=tx.ReadBehavior(behavior.BoardId);
+            if(behavior.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
+            if(behavior.ExpectedAdministration!=existing.Revision)return new(Outcome.StalePrecondition);
+            var changed=existing.Mode!=behavior.Mode || existing.Hours!=behavior.Hours;
+            var result=changed?tx.WriteBehavior(behavior.BoardId,behavior.Mode,behavior.Hours):existing;
+            return new(Outcome.Success,new(Behavior:result),changed,changed?["behavior.changed"]:[],
+                behavior.BoardId is null?[]:[new(behavior.BoardId)],
+                JsonSerializer.Serialize(new{behavior.BoardId,behavior.Mode,behavior.Hours}),AuditOnly:true);
+        }
         if(request is DeleteCardMutation deletion)
             return ChangeDeletion(tx,deletion.CardId,true,null,deletion.ExpectedContent,deletion.ExpectedMetadata,deletion.ExpectedOrder);
         if(request is RestoreCardMutation restore)
@@ -343,6 +362,13 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var admin=tx.IsHumanAdministrator(actor);
         return new BoardStateSettings(tx.ReadBoard(boardId)!,tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),organize,CanChangeList(tx,actor,boardId),admin,admin,admin);
     },ct);
+    public Task<BehaviorSettings?> ReadBehaviorAsync(IAuthenticatedActor actor,string? boardId,CancellationToken ct=default)=>store.TransactAsync(tx=> {
+        var admin=tx.IsHumanAdministrator(actor);
+        if(boardId is null && !admin || boardId is not null && !tx.CanAccess(actor,new(boardId),BoardRole.Reader))return null;
+        var effective=hiding.Effective(tx,boardId);
+        var editable=boardId is null?admin:actor.IsDirectHuman && actor.Authorization is null && tx.CanAccess(actor,new(boardId),BoardRole.Contributor);
+        return new BehaviorSettings(tx.ReadBehavior(boardId),effective.Hours,effective.Source,editable);
+    },ct);
     public Task<ColumnInfo[]> ListColumnsAsync(IAuthenticatedActor actor,string boardId,CancellationToken ct=default) => store.TransactAsync(tx =>
         tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray(),ct);
     public Task<ColumnInfo?> ReadColumnAsync(IAuthenticatedActor actor, string id, CancellationToken ct = default) => store.TransactAsync(tx => {
@@ -353,7 +379,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         var column = tx.ReadColumn(columnId);
         if (column is null || !tx.CanAccess(actor, new(column.BoardId, columnId), BoardRole.Reader)) return new CardPage(Outcome.PermissionDenied, [], null, null);
         if (limit is < 1 or > 200) return new CardPage(Outcome.InvalidInput, [], null, column.Order);
-        var inactivity=column.Kind=="Done"?hiding.InactivityMilliseconds(column.BoardId):null;
+        var inactivity=column.Kind=="Done"?hiding.InactivityMilliseconds(tx,column.BoardId):null;
         var hiddenCount=inactivity is {} period?tx.CountInactiveCards(columnId,tx.Now.ToUnixTimeMilliseconds()-period):0;
         var hideAfter=includeHidden?null:inactivity;
         var visibleAfter=hideAfter is {} duration?tx.Now.ToUnixTimeMilliseconds()-duration:(long?)null;

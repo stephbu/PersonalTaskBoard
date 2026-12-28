@@ -24,6 +24,7 @@ Backend suites divide the original executable proofs at independent fixture/scen
 - `human-auth`, `administrator`, `invitations` and `states`: human identity, account/board administration and state workflows.
 - `oauth-*`: protocol rules, credential and authorization workflows, and HTTP/MCP integration with and without refresh enabled.
 - `search`: query parsing and storage-backed search behavior.
+- `behavior-settings`: durable defaults and overrides, authorization, retries and cursor invalidation.
 
 The full backend runner uses the same suite registry and preserves the existing scenario order. Existing special-purpose proof arguments remain available for the container demo and child-process restart proofs; the human OpenAPI proof is separate because its contract file is not staged in the Linux SDK context. Add new independent scenarios to the appropriate registry so focused and full runs both include them. Keep fixtures isolated and clean up their own resources. Do not run simultaneous builds against the same checkout/output directories; these commands do not implement build-output locking.
 

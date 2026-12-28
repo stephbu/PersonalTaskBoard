@@ -64,7 +64,7 @@ The runner stages a minimal context, exports the actual COPY inputs to audit har
 
 The latest security audit, fixes and runtime limitations are recorded in [container-security-review.md](container-security-review.md). The runner labels the image with the current Git revision and dirty-state indicator; uncommitted test images are not release provenance.
 
-The current empty-database schema is version 5. Existing schema-4 databases are refused; migration from schema 4 is not planned. Use disposable proof data and preserve existing data unless its owner explicitly authorizes disposal. Builds use one MSBuild node with build-server reuse disabled after intermittent host worker startup failures.
+The current empty-database schema is version 6. Existing schema-4 and schema-5 databases are refused; no upgrade is implemented. Use disposable proof data and preserve existing data unless its owner explicitly authorizes disposal. Builds use one MSBuild node with build-server reuse disabled after intermittent host worker startup failures.
 
 ### Distinguishing runtime size from build storage
 

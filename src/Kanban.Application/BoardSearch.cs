@@ -21,7 +21,7 @@ public sealed class BoardSearch(IBoardStore store,DoneVisibilityPolicy? visibili
                 var visible=tx.ListColumns(boardId).Where(c=>tx.CanAccess(actor,new(boardId,c.Id),BoardRole.Reader)).ToArray();
                 if(visible.Length==0)return new BoardSearchPage(Outcome.PermissionDenied,[],null);
                 var columns=visible.Where(c=>(terms.States.Length==0||terms.States.Contains(c.Name,StringComparer.OrdinalIgnoreCase)) && (selected.Length==0||selected.Contains(c.Id,StringComparer.Ordinal))).Select(c=>c.Id).ToArray();
-                var hideAfter=query.IncludeDone||visible.Any(c=>c.Kind=="Done"&&terms.States.Contains(c.Name,StringComparer.OrdinalIgnoreCase))?null:hiding.InactivityMilliseconds(boardId);
+                var hideAfter=query.IncludeDone||visible.Any(c=>c.Kind=="Done"&&terms.States.Contains(c.Name,StringComparer.OrdinalIgnoreCase))?null:hiding.InactivityMilliseconds(tx,boardId);
                 var visibleAfter=hideAfter is {} duration?tx.Now.ToUnixTimeMilliseconds()-duration:(long?)null;
                 var binding=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{boardId,text,tags,hideAfter,terms.States,terms.AssignedTo,selected,query.IncludeDone,actor.PrincipalId,columns})));
                 var stamp=tx.SearchStamp(boardId);

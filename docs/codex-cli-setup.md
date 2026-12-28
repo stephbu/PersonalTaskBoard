@@ -14,4 +14,4 @@ To reuse the same public ID, select **Enable client** on its disabled row and si
 
 The former `/setup/agent` registration and interactive consent workflow is no longer supported. Existing legacy interactive connections stop working; create a private agent and sign in again. Admin-provisioned confidential service accounts remain supported separately.
 
-The [Phase 4 evidence](phase-4-oauth-mcp.md) is historical. Current builds require a fresh schema-5 installation; preserve existing schema-4 data rather than upgrading it directly. Lost committed refresh responses can require reauthorization: replay defense revokes that connection family. Do not weaken TLS validation or copy credentials between stores to work around a failed connection.
+The [Phase 4 evidence](phase-4-oauth-mcp.md) is historical. Current builds require a fresh schema-6 installation; existing earlier databases are not upgraded directly. Lost committed refresh responses can require reauthorization: replay defense revokes that connection family. Do not weaken TLS validation or copy credentials between stores to work around a failed connection.

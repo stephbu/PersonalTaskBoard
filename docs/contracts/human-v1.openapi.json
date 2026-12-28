@@ -11,6 +11,52 @@
     }
   ],
   "paths": {
+    "/api/v1/admin/behavior": {
+      "get": {
+        "operationId": "getGlobalBehavior",
+        "summary": "Read the global behavior default (human Admin only)",
+        "responses": {
+          "200": {"description": "Effective settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BehaviorSettings"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/UnavailableResource"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/boards/{id}/behavior": {
+      "get": {
+        "operationId": "getBoardBehavior",
+        "summary": "Read the board override and effective behavior",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Effective settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BehaviorSettings"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/UnavailableResource"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/behavior": {
+      "post": {
+        "operationId": "setBehavior",
+        "summary": "Set or reset a global default or board override",
+        "description": "Global changes require a human Admin. Board changes require a human Contributor or Admin. Retain the operation body for exact retries.",
+        "security": [{"SessionCookie": [], "CsrfCookie": [], "CsrfHeader": []}],
+        "parameters": [{"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetBehavior"}}}},
+        "responses": {
+          "200": {"description": "Accepted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BehaviorResult"}}}},
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/OperationConflict"},
+          "410": {"$ref": "#/components/responses/ExpiredOperation"},
+          "412": {"$ref": "#/components/responses/StaleRevision"},
+          "428": {"$ref": "#/components/responses/MissingRevision"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "operationId": "getSession",
@@ -3145,6 +3191,46 @@
       }
     },
     "schemas": {
+      "StoredBehavior": {
+        "type": "object",
+        "properties": {
+          "mode": {"type": "string", "enum": ["unset", "inherit", "disabled", "value"]},
+          "hours": {"type": ["number", "null"]},
+          "revision": {"$ref": "#/components/schemas/Revision"}
+        },
+        "required": ["mode", "hours", "revision"]
+      },
+      "BehaviorSettings": {
+        "type": "object",
+        "properties": {
+          "setting": {"$ref": "#/components/schemas/StoredBehavior"},
+          "effectiveHours": {"type": ["number", "null"]},
+          "source": {"type": "string", "enum": ["board", "operator board", "global", "operator default"]},
+          "canEdit": {"type": "boolean"}
+        },
+        "required": ["setting", "effectiveHours", "source", "canEdit"]
+      },
+      "SetBehavior": {
+        "type": "object",
+        "properties": {
+          "operationContext": {"type": "string"},
+          "operationNonce": {"type": "string"},
+          "boardId": {"type": ["string", "null"], "description": "Null selects the global default."},
+          "mode": {"type": "string", "enum": ["inherit", "disabled", "value"]},
+          "hours": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 87600},
+          "expectedAdministration": {"$ref": "#/components/schemas/Revision"}
+        },
+        "required": ["operationContext", "operationNonce", "boardId", "mode", "hours", "expectedAdministration"]
+      },
+      "BehaviorResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {"type": "string"},
+          "replayed": {"type": "boolean"},
+          "data": {"type": "object", "properties": {"behavior": {"$ref": "#/components/schemas/StoredBehavior"}}}
+        },
+        "required": ["outcome", "replayed", "data"]
+      },
       "Revision": {
         "type": "object",
         "description": "Opaque revision object. Return it unchanged for the same resource and revision domain."

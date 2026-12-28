@@ -19,6 +19,7 @@ if (args is ["--states-proof"]) { await BoardStatesProof.RunAsync(); return; }
     .Concat(PhaseFourProof.Suites())
     .Concat([
         ("search", PhaseFiveSearchProof.RunAsync),
+        ("behavior-settings", BehaviorSettingsProof.RunAsync),
         ("administrator", AdministratorPrincipalProof.RunAsync),
         ("states", BoardStatesProof.RunAsync),
         ("invitations", InvitationProof.RunAsync)

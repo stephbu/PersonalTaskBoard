@@ -5,6 +5,7 @@ import {ConfidentialClients} from "./ConfidentialClients";
 import {Icon} from "./Icon";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {request,RequestError} from "./api";
+import {BehaviorSettings} from "./BehaviorSettings";
 
 type Board={id:string;name:string;role:1|2};
 type Redirect={uri:string;dynamicLoopbackPort?:boolean};
@@ -40,7 +41,7 @@ async function pages<T>(path:string):Promise<T[]>{
 
 export function SystemSettings({admin,disabled,pending,accessPending,mutate,onClose}:Props){
  const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
- const [view,setView]=useState<"My agents"|"Users"|"Service accounts">("My agents");
+ const [view,setView]=useState<"My agents"|"Users"|"Service accounts"|"Behavior">("My agents");
  const [busy,setBusy]=useState(false),[notice,notify]=useNotice("Loading system settings…");
  const [boards,setBoards]=useState<Board[]|null>(null),[clients,setClients]=useState<Entry[]|null>(null);
  const [resource,setResource]=useState("");
@@ -138,7 +139,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
    <header><h2 id="system-settings-heading" ref={heading} tabIndex={-1}>System settings</h2>
      <button type="button" aria-label="Close system settings" disabled={locked} onClick={close}><Icon name="close"/>Close</button></header>
    <div className="setup-layout"><div className="setup-menu" role="group" aria-label="System settings sections">
-     {(["My agents",...(admin?["Users","Service accounts"] as const:[])] as const).map(item=><button type="button" key={item} disabled={locked||!!pending||!!accessPending||!!editing} aria-pressed={view===item} onClick={()=>setView(item)}>{item}</button>)}
+     {(["My agents",...(admin?["Users","Service accounts","Behavior"] as const:[])] as const).map(item=><button type="button" key={item} disabled={locked||!!pending||!!accessPending||!!editing} aria-pressed={view===item} onClick={()=>setView(item)}>{item}</button>)}
    </div><section className="editor setup" aria-label={view}>
    {view==="My agents"?<>
      <p>Your private agents act on your behalf. They cannot exceed your current access; changes to your access apply immediately.</p>
@@ -195,7 +196,8 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
        {boards?.map(board=><option key={board.id} value={board.id}>{board.name}</option>)}</select></label>
      {boardSettings&&<People boardId={boardSettings.board.id} boardName={boardSettings.board.name} columns={boardSettings.columns}
        locked={locked} saving={setBusy} notify={notify} mutate={mutate}/>}
-   </>:admin&&view==="Service accounts"?<ConfidentialClients locked={locked} saving={setBusy} notify={notify} mutate={mutate}/>:null}
+   </>:admin&&view==="Service accounts"?<ConfidentialClients locked={locked} saving={setBusy} notify={notify} mutate={mutate}/>:
+     admin&&view==="Behavior"?<BehaviorSettings disabled={locked} mutate={mutate}/>:null}
    </section></div><Notice {...notice} progress={busy?"Saving…":undefined} onDismiss={()=>notify("")}/>
  </dialog>;
 }

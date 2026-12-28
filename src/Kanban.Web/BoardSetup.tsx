@@ -7,6 +7,7 @@ import {useEffect,useRef,useState} from "react";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {Icon} from "./Icon";
 import {request,RequestError} from "./api";
+import {BehaviorSettings} from "./BehaviorSettings";
 
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
@@ -121,7 +122,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
    dialog.current?.close();
    onClose();
  }
- const sections=["General","States"];
+ const sections=["General","States","Behavior"];
  const current=sections.includes(section)?section:"General";
  return <dialog ref={dialog} id="board-setup" aria-labelledby="setup-heading"
    onCancel={event=>{event.preventDefault();close();}}>
@@ -161,6 +162,9 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
      <p>Opening this link requires board access. {new URL(settings.boardUrl).hostname==="localhost"&&"This localhost link works only on the machine running the demo."}</p>
    </details>}
    {nameConflict&&<p role="alert">The board was renamed elsewhere. Copy your draft and reload setup to review the current name.</p>}
+   </section>
+   <section aria-label="Behavior" hidden={current!=="Behavior"} className="editor setup">
+     {current==="Behavior"&&<BehaviorSettings boardId={boardId} disabled={locked} mutate={mutate} onChanged={onChanged}/>}
    </section>
    <section aria-label="States" hidden={current!=="States"} className="editor setup state-list">
    {settings&&!settings.canOrganize&&<p>You need Contributor access to organize states.</p>}

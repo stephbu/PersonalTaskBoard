@@ -20,7 +20,7 @@ Administrators can delete an individual confidential client under **Service acco
 
 The observed Copilot CLI flow requested `kanban.read`, authenticated and read a board, its columns and a card. On 2026-12-27, the owner reported successful VS Code authentication and a board-list result after the local CA setup. Write scopes, processing and refresh behavior require separate evidence for each client. See the [OAuth contract](oauth-contract.md) and [implementation plan](implementation-plan.md). Configuration format references: [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers).
 
-The private-agent changes require schema 5 on a fresh database. Existing schema-4 data is not migrated, and a schema-4-to-5 migration is not planned. The general Phase 6 snapshot and upgrade safeguards remain in scope for future upgrades.
+Current builds require schema 6 on a fresh database. Existing schema-4 and schema-5 data is not migrated. The general Phase 6 snapshot and upgrade safeguards remain in scope for future upgrades.
 
 ## Troubleshooting localhost TLS
 

@@ -91,6 +91,7 @@ reads={
     'admin/boards/{id}/deleted-cards':'DeletedCardPage',
     'session':'Session', 'boards':'BoardPage', 'boards/{id}/columns':'Columns',
     'boards/{id}/states':'Settings', 'boards/{id}/search':'SearchPage',
+    'admin/behavior':'BehaviorSettings', 'boards/{id}/behavior':'BehaviorSettings',
     'columns/{id}':'Column', 'columns/{id}/cards':'ColumnPage',
     'cards/{id}':'Card', 'cards/{id}/activity':'Activity', 'cards/{id}/history':'HistoryPage',
 }
@@ -131,6 +132,7 @@ writes={
     **board_writes,
     'admin/accounts/status':('SetHumanStatus',('expectedAdministration',)),
     'admin/members/remove':('RemoveMember',('expectedAdministration',)),
+    'behavior':('SetBehavior',('expectedAdministration',)),
     'grants':('GrantBoard',()),
     'operation-contexts':('ContextRequest',()),
     'admin/claims/{claimId}/recover':('RecoverClaim',()),
@@ -200,6 +202,9 @@ for route,(command,revisions) in writes.items():
         assert 'enabled' in schemas[command]['required']
     if route=='admin/members/remove':
         result='RemoveMemberResult'
+        assert {'412','428'}<=set(op['responses'])
+    if route=='behavior':
+        result='BehaviorResult'
         assert {'412','428'}<=set(op['responses'])
     if route=='grants':
         result='GrantResult'

@@ -3,6 +3,10 @@ namespace Kanban.Server;
 
 internal static class BoardQueryEndpoints {
     public static void MapBoardQueries(this WebApplication app,string origin) {
+        app.MapGet("/api/v1/admin/behavior",async(HttpContext c,BoardApplication boards)=>
+            await boards.ReadBehaviorAsync(GoogleIdentity.Actor(c.User)!,null,c.RequestAborted) is {} settings?Results.Json(settings):Results.NotFound()).RequireAuthorization();
+        app.MapGet("/api/v1/boards/{id}/behavior",async(string id,HttpContext c,BoardApplication boards)=>
+            await boards.ReadBehaviorAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted) is {} settings?Results.Json(settings):Results.NotFound()).RequireAuthorization();
         app.MapGet("/api/v1/boards/{id}/states",async(string id,HttpContext c,BoardApplication boards)=> {
             var settings=await boards.ReadStateSettingsAsync(GoogleIdentity.Actor(c.User)!,id,c.RequestAborted);
             return settings is null?Results.NotFound():Results.Json(new {

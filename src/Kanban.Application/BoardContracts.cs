@@ -30,11 +30,15 @@ public sealed record BoardMember(GrantInfo Grant,bool Enabled);
 public sealed record MemberPage(Outcome Outcome,BoardMember[] Entries,string? NextCursor);
 public sealed record GrantInfo(string PrincipalId, string BoardId, BoardRole Role, string[]? Columns, Revision Administration, string[]? ClaimSources = null, string[]? MoveDestinations = null);
 public sealed record ResourceAccess(string BoardId, string? ColumnId = null, string? CardId = null);
+public sealed record StoredBehavior(string Mode,double? Hours,Revision Revision);
+public sealed record BehaviorSettings(StoredBehavior Setting,double? EffectiveHours,string Source,bool CanEdit);
 public sealed record MutationData(BoardInfo? Board = null, ColumnInfo[]? Columns = null, Card? Card = null, GrantInfo? Grant = null, WorkerData? Worker = null, SecurityData? Security = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     InvitationLink? Invitation = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    GrantInfo[]? Grants = null);
+    GrantInfo[]? Grants = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    StoredBehavior? Behavior = null);
 public sealed record MutationEffect(Outcome Outcome, MutationData? Data = null, bool Changed = false,
     string[]? Events = null, ResourceAccess[]? Access = null, string? Reason = null, WorkerBinding? Worker = null, bool AuditOnly = false);
 public sealed record StoredResult(string InputHash, CommandResult Result, ResourceAccess[] Access);
@@ -65,6 +69,8 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     bool IsEnabled(string principalId);
     string[] PendingInvitations(string boardId);
     bool IsHumanAdministrator(IAuthenticatedActor actor);
+    StoredBehavior ReadBehavior(string? boardId);
+    StoredBehavior WriteBehavior(string? boardId,string mode,double? hours);
     bool CanAccess(IAuthenticatedActor actor, ResourceAccess resource, BoardRole minimum, ColumnCapability capability = ColumnCapability.General);
     bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource);
     BoardInfo? ReadBoard(string id);
@@ -116,6 +122,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
 }
 
 public abstract record BoardMutation(string OperationContext, string OperationNonce);
+public sealed record SetBehaviorMutation(string OperationContext,string OperationNonce,string? BoardId,string Mode,double? Hours,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record RenameBoardMutation(string OperationContext,string OperationNonce,string BoardId,string Name,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record CreateBoardMutation(string OperationContext, string OperationNonce, string Name) : BoardMutation(OperationContext, OperationNonce);
 public sealed record CreateCardMutation(string OperationContext, string OperationNonce, string BoardId, string ColumnId,

@@ -31,6 +31,21 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         return rows;
     }
     Revision Version(string resource, RevisionDomain domain, long counter) => new(Generation, resource, domain, counter);
+    static string BehaviorScope(string? boardId)=>boardId is null?"global":"board:"+boardId;
+    public StoredBehavior ReadBehavior(string? boardId) {
+        var scope=BehaviorScope(boardId);
+        var row=Rows("SELECT Mode,Hours,Revision FROM BehaviorSettings WHERE Scope=$scope",("scope",scope)).SingleOrDefault();
+        return row is null?new("unset",null,Version("behavior:"+scope,RevisionDomain.Administration,1)):
+            new((string)row[0],row[1] is DBNull?null:Convert.ToDouble(row[1]),Version("behavior:"+scope,RevisionDomain.Administration,(long)row[2]));
+    }
+    public StoredBehavior WriteBehavior(string? boardId,string mode,double? hours) {
+        var scope=BehaviorScope(boardId);
+        Execute("""
+            INSERT INTO BehaviorSettings(Scope,Mode,Hours,Revision) VALUES($scope,$mode,$hours,2)
+            ON CONFLICT(Scope) DO UPDATE SET Mode=excluded.Mode,Hours=excluded.Hours,Revision=Revision+1
+            """,("scope",scope),("mode",mode),("hours",hours));
+        return ReadBehavior(boardId);
+    }
     static string NewId() => Guid.NewGuid().ToString("N");
     public bool RegisterHuman(string id, string issuer, string subject) {
         var existing=Rows("SELECT Issuer,Subject,Enabled FROM Identities WHERE Id=$id",("id",id)).SingleOrDefault();

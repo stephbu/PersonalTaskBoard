@@ -239,6 +239,7 @@ public static class ServerHost {
         MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
         MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
         MapMutation<RenameBoardMutation>(app,"/api/v1/boards/rename");
+        MapMutation<SetBehaviorMutation>(app,"/api/v1/behavior");
         MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
         MapMutation<DeleteCardMutation>(app,"/api/v1/admin/cards/delete");
         MapMutation<RestoreCardMutation>(app,"/api/v1/admin/cards/restore");
@@ -298,6 +299,7 @@ public static class ServerHost {
             TagCardMutation m=>(false,m.ExpectedMetadata),
             RankCardMutation m=>(false,m.ExpectedMetadata),
             SetHumanStatusMutation m=>(false,m.ExpectedAdministration),
+            SetBehaviorMutation m=>(false,m.ExpectedAdministration),
             RemoveMemberMutation m=>(false,m.ExpectedAdministration),
             GrantBoardMutation m=>(false,m.ExpectedAdministration),
             RenameBoardMutation m=>(false,m.ExpectedAdministration),

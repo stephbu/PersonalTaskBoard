@@ -281,6 +281,12 @@ function App(){
      if(result.outcome!=="success"||data.security?.deletedClientId!==sent.clientId)
        throw new Error("Unable to confirm client deletion.");
    }
+   if(operation.path==="/api/v1/behavior"){
+     const sent=JSON.parse(operation.input) as {mode:string;hours:number|null};
+     const behavior=(result.data as {behavior?:{mode:string;hours:number|null;revision:unknown}})?.behavior;
+     if(result.outcome!=="success"||!behavior?.revision||behavior.mode!==sent.mode||behavior.hours!==sent.hours)
+       throw new Error("Unable to confirm behavior change.");
+   }
      if(operation.path==="/api/v1/agents/access"){
        const sent=JSON.parse(operation.input) as {clientId:string;boards:{boardId:string;role:number}[]};
        const data=result.data as {security?:{client?:{id:string;principalId:string;ownerId:string;preauthorized:boolean;administration:unknown}};
@@ -463,6 +469,10 @@ function App(){
  if(original.path==="/api/v1/agents/access"){
    setNotice("Agent access confirmed. Reopen System settings to review it.");return;
  }
+ if(original.path==="/api/v1/behavior"){
+   await refresh(boardId,generation.current);
+   setNotice("Behavior change confirmed. Reopen settings to review it.");return;
+ }
  if(original.path==="/api/v1/admin/oauth-clients/delete"){
    setNotice("Client deletion confirmed. Reopen the client list to review it.");return;
  }
@@ -618,13 +628,21 @@ function App(){
    <button disabled={busy} onClick={async()=>{
      setBusy(true);
      try{
+       if(pending.current?.path==="/api/v1/behavior"){
+         const original=pending.current,scope=JSON.parse(original.input).boardId as string|null;
+         const path=scope?`/api/v1/boards/${encodeURIComponent(scope)}/behavior`:"/api/v1/admin/behavior";
+         const current=await request<{setting:{mode:string;hours:number|null};effectiveHours:number|null;source:string}>(path);
+         if(pending.current===original)original.reviewed=true;
+         notifyRetry(`Saved behavior: ${current.setting.mode}${current.setting.hours===null?"":` (${current.setting.hours} hours)`}. Effective: ${current.effectiveHours===null?"disabled":`${current.effectiveHours} hours`} (${current.source}).`,"warning");
+         return;
+       }
        if(await refresh(boardId,generation.current)){
          if(pending.current)pending.current.reviewed=true;
          if(lifecyclePending)refreshDeleted(v=>v+1);
          notifyRetry("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
        }
-     }finally{setBusy(false);}
-   }}>{pending.current.path===rotatePath||pending.current.path===registerClientPath?"Refresh board":"Refresh saved cards"}</button>
+     }catch(e){error(e);}finally{setBusy(false);}
+   }}>{pending.current.path==="/api/v1/behavior"?"Refresh saved behavior":pending.current.path===rotatePath||pending.current.path===registerClientPath?"Refresh board":"Refresh saved cards"}</button>
    {pending.current.reviewed&&<button disabled={busy} onClick={()=>{
      if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved result.")){
        pending.current=null;
