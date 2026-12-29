@@ -28,6 +28,8 @@ The earlier Copilot CLI flow requested `kanban.read`, authenticated and read a b
 
 On 2026-12-29, Copilot CLI 1.0.129 reauthenticated against MCP v3 on the demo built from clean revision `a8bf513ac084e985d0dcba0a4504e95708b73af597fec5fbddefd243981cd370`, image `sha256:d155d2f4a453ae87eae38dc993161ba65ad15e22a418e172e57d6a02ad4e2639`. A Contributor listed boards and states, created and reread a disposable Test-board card, and ended its worker. A separate Reader-only registration listed only its granted Test board, read its states and a card, and received `permission_denied` when creating a card with an active worker; that worker was ended. These results do not independently distinguish the role check from the narrowed OAuth scope, or establish claim/finish, refresh interoperability, other clients, or durable-volume recovery.
 
+Later that day, the Reader connection successfully listed its granted board without another interactive sign-in, after an observation from 19:42:12 to 20:43:17 UTC, exceeding the demo's configured 60-minute access-token lifetime. This demonstrates continued access after the wait, but token rotation was not independently observed. It does not establish lost-response recovery, simultaneous refresh handling, shared-store behavior or the full per-client refresh gate.
+
 Current builds initialize schema 6 and can reopen existing schema-6 databases without a schema migration. Legacy state-selection records remain stored but are ignored by this version. Existing schema-4 and schema-5 data is not migrated. The general Phase 6 snapshot and upgrade safeguards remain in scope for future upgrades. Do not roll back to an older binary without addressing its different permission and token semantics.
 
 ## Troubleshooting localhost TLS
