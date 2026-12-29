@@ -40,3 +40,9 @@ On 2026-12-29, all checks ran against the dirty feature tree based on `79f71f4` 
 - `python3 src/Build/test-apple-containers.py`: all 41 backend suites and publish passed in pinned Linux ARM64, followed by image/runtime/HTTP/stop-start checks. Dirty-tree test image: `sha256:fc5169186426f3316c4fcc0fbea806cf8b07b02b5e6ade6e37b899150181d1a7`. Runtime UID/GID 1654, zero capabilities, read-only root and restricted writable scratch passed; NoNewPrivs 0 and Seccomp 0 were observed.
 
 Pinned base digests remain in [stack.json](../src/Build/stack.json): SDK `sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e`, ASP.NET runtime `sha256:5efca42a75c78c16876e36912483be9152f5b26948a83500c364a2a0c9d61b04`. No OS vulnerability scan, signing/provenance verification, durable-volume recovery or real Google/client/browser-acoustics acceptance is claimed. Demo deployment evidence follows after pushing the clean source revision.
+
+## Local demo receipt
+
+The feature was committed and pushed as `79782dac956a845e03669c5f3a0042c0f29f75f80eac17958285abeddcae59f5`. `python3 src/Build/demo.py up --recreate` refreshed the demo once from that clean tree, preserving its existing named data/private volumes. The build repeated the 41 Linux backend suites. Runtime isolation, trusted HTTPS, anonymous authentication rejection and readiness passed. `demo.py status` reported ready; `local-tls.py probe` verified the configured certificate.
+
+The running container's image descriptor matches `personaltaskboard:demo`: `sha256:ee7b9f71eeb656837041fee5a4fec7d5da34e503aed00008a82416eb338702f9`. Image labels identify the full pushed feature revision and `io.personaltaskboard.source-dirty=false`. This receipt is a documentation-only follow-up; the running application intentionally stays on the verified feature revision. No fresh real Google sign-in, client move or physical sound test was performed by these probes.
