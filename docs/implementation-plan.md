@@ -182,6 +182,8 @@ Owner addition (2026-12-29): [Phase 5B](board-access-requests.md) plans board-en
 
 [Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The Members view lists explicit human grants and supports confirmed board-role changes. State-specific restrictions have been removed for humans and agents, including existing grants; see [agent setup](copilot-agent-setup.md) for the contract and reconnect transition. Under System settings, the Admin-only Users section separates Authorized Users, Invites and Pending Responses. All Accounts controls installation-wide human account status.
 
+Owner addition (2026-12-29): implement an [opt-in task move sound prototype](move-sounds.md), advancing the verified 1897 Dukas phrase for every committed between-state move, including agent moves. This is a small local UI feedback feature; general notifications remain deferred. Default off, bounded bursts, quiet initial/reconnect baselines and no durable security/schema change. Acoustic quality and autoplay behavior require live browser feedback.
+
 **Remaining Phase 5 work**
 
 | Area | Next deliverable |

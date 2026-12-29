@@ -53,6 +53,7 @@ for path,methods in human['paths'].items():
         assert method=='post' and op['security']==[{'SessionCookie':[],'CsrfCookie':[],'CsrfHeader':[]}],path
 
 reads={
+    'boards/{id}/movements':'BoardMovementPage',
     'admin/boards/{id}/invitations':'PendingInvitations',
     'admin/oauth-clients/{id}':'OAuthClient',
     'admin/confidential-clients':'ConfidentialClientPage', 'admin/credentials':'CredentialPage',

@@ -12,6 +12,7 @@ import {initialRefresh,scheduleRefresh} from "./refresh";
 import {priorityChange,stateMove,type PriorityChange,type StateMove} from "./priority";
 import {usePriorityDrag} from "./usePriorityDrag";
 import {InvitationLanding,readInvitation} from "./InvitationLanding";
+import {useMoveSounds} from "./useMoveSounds";
 import {BoardSetup} from "./BoardSetup";
 import {SystemSettings} from "./SystemSettings";
 import {DeletedCards} from "./DeletedCards";
@@ -41,6 +42,7 @@ function linkedBoard(){
 function App(){
  const principalId=useRef("");
  const [authenticated,setAuthenticated]=useState<boolean|null>(null),[boards,setBoards]=useState<Board[]>([]),[boardId,setBoardId]=useState("");
+ const sound=useMoveSounds(boardId,authenticated===true);
  const colors=useColumnColors(principalId.current,boardId);
  const [canManageDeleted,setCanManageDeleted]=useState(false);
  const [deletedVersion,refreshDeleted]=useState(0);
@@ -210,7 +212,7 @@ function App(){
  const target=loadedCounts.current[c.id]??50;
  while(page.nextCursor&&page.cards.length<target){const next=await request<Page>(`/api/v2/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);page={...next,cards:[...page.cards,...next.cards]};}
  return [c.id,page] as const;}));
- if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
+ if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));void sound.observe();setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
  }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
  useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setDeletedOpen(false);setCanEditCards(false);setCanManageDeleted(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
  void refresh(boardId,epoch);
@@ -689,10 +691,12 @@ function App(){
        const el=lanes.current;if(el)el.scrollBy({left:dir*Math.max(1,el.clientWidth-48)});
      }}><Icon name={dir<0?"left":"right"}/></button>;
    })}</div>}
+ {boardId&&<button aria-pressed={sound.enabled} title={sound.enabled?"Mute move sounds":"Enable move sounds"} aria-label={sound.enabled?"Mute move sounds":"Enable move sounds"} onClick={()=>void sound.toggle()}><Icon name={sound.enabled?"volume":"volumeOff"}/>{toolbarLabels&&"Move sounds"}</button>}
  {boardId&&<button title="Refresh" aria-label="Refresh" aria-busy={refreshing} disabled={busy||refreshing} onClick={()=>void manualRefresh()}><Icon name="refresh"/>{toolbarLabels&&"Refresh"}</button>}
 {boardId&&canManageDeleted&&<button aria-haspopup="dialog" aria-expanded={deletedOpen} title="Deleted cards" aria-label="Deleted cards" disabled={busy} onClick={()=>{notifyRestore("");setDeletedOpen(true);}}><Icon name="trash"/>{toolbarLabels&&"Deleted cards"}</button>}
 {boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="boardSetup"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}
  <button aria-haspopup="dialog" aria-expanded={systemOpen} title="System settings" aria-label="System settings" disabled={busy} onClick={()=>setSystemOpen(true)}><Icon name="settings"/>{toolbarLabels&&"System"}</button></nav>
+ {sound.status&&<p role="status">{sound.status}</p>}
  {canCreateBoard&&<dialog className="new-board" ref={newBoard} aria-labelledby="new-board-heading" onCancel={e=>{if(busy)e.preventDefault();}}>
    <form className="editor" onSubmit={e=>{e.preventDefault();void createBoard();}}>
      <h2 id="new-board-heading">New board</h2>
@@ -710,7 +714,7 @@ function App(){
    {lifecyclePending&&retryControls}
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
  </DeletedCards>}
- {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
+ {setupOpen&&boardId&&<BoardSetup sound={sound} colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
  {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} currentBoardId={boardId} showLabels={toolbarLabels} onShowLabels={changeToolbarLabels} pending={pending.current?.path==="/api/v2/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
    accessPending={pending.current?.path==="/api/v2/agents/access"?JSON.parse(pending.current.input):undefined}
    mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onClose={()=>setSystemOpen(false)}/>}

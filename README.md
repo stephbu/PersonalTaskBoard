@@ -211,3 +211,5 @@ One ASP.NET Core service stores board data in SQLite. The React and TypeScript f
 Phase 5 is awaiting [live acceptance checks](docs/phase-5-acceptance.md) and the newly planned [Phase 5B board-entry/access-request workflow](docs/board-access-requests.md), which is not yet implemented. The project is still under development; backward compatibility is not promised until the owner announces v1-complete. Review the [implementation plan](docs/implementation-plan.md) and [operations guide](docs/operations.md) before deploying.
 
 [Specification](docs/spec.md) · [Build and verification](docs/build-and-verification.md) · [Search syntax](docs/board-search.md) · [OAuth](docs/oauth-contract.md) · [MCP tool schema](docs/contracts/v3/mcp.json) · [Storage layout](docs/container-disk-layout.md)
+
+Task move sounds are an [opt-in prototype](docs/move-sounds.md). Enable the speaker button for the current board; volume and a phrase preview are under Board setup → General.

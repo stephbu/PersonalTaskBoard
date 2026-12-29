@@ -27,6 +27,7 @@ Backend suites divide the original executable proofs at independent fixture/scen
 - `search`: query parsing and storage-backed search behavior.
 - `behavior-settings`: durable defaults and overrides, authorization, retries and cursor invalidation.
 - `phase-five-acceptance`: Done reopening/claiming and reconciliation after rerank/move/delete using real SQLite.
+- `board-movements`: opt-in feedback counts from immutable history, quiet baselines, human/worker/removal moves, replay, role/generation invalidation and deleted-card privacy.
 - `human-contract`: registered HTTP routes plus sampled actual response schemas, conditional workflows and permission failures against the embedded current OpenAPI file.
 
 The full backend runner uses the same suite registry and preserves the existing scenario order. Existing special-purpose proof arguments remain available for the container demo and child-process restart proofs. The current human OpenAPI file is explicitly allowlisted and embedded in the test assembly, so the shared registry includes its route/payload proof on both host and Linux. No other documents are added to the container context. Add new independent scenarios to the appropriate registry so focused and full runs both include them. Keep fixtures isolated and clean up their own resources. Do not run simultaneous builds against the same checkout/output directories; these commands do not implement build-output locking.

@@ -1,3 +1,4 @@
+import {MoveSoundSettings,type SoundControls} from "./useMoveSounds";
 import {StateHandle} from "./StateHandle";
 import {ColorButton,type useColumnColors} from "./ColumnColors";
 import {refreshOptions,refreshSeconds,saveRefresh,type RefreshSeconds} from "./refresh";
@@ -12,7 +13,7 @@ import {BehaviorSettings} from "./BehaviorSettings";
 type State={id:string;name:string;kind:string;administrationIfMatch:string;administration:unknown;order:unknown};
 type Board={id:string;name:string;administrationIfMatch:string;administration:unknown};
 type Settings={boardUrl:string;board:Board;canRenameBoard:boolean;canViewMembers:boolean;columns:State[];canOrganize:boolean;canChangeList:boolean};
-type Props={colors:ReturnType<typeof useColumnColors>;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
+type Props={sound:SoundControls;colors:ReturnType<typeof useColumnColors>;intervalSeconds:RefreshSeconds;onIntervalChange:(value:RefreshSeconds)=>void;onBoard:(board:Board)=>void;toolbarLabels:boolean;onToolbarLabels:(show:boolean)=>void;boardId:string;disabled:boolean;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onChanged:()=>Promise<unknown>;onClose:()=>void};
 
 function NameField({label,original,value,onChange,disabled,action}:{
  label:string;original:string;value:string;onChange:(value:string)=>void;disabled:boolean;action:string
@@ -25,7 +26,7 @@ function NameField({label,original,value,onChange,disabled,action}:{
  </div>;
 }
 
-export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
+export function BoardSetup({sound,colors,intervalSeconds,onIntervalChange,onBoard,toolbarLabels,onToolbarLabels,boardId,disabled,mutate,onChanged,onClose}:Props){
  const [section,select]=useState("General");
  const boardUrl=useRef<HTMLInputElement>(null);
  const [settings,setSettings]=useState<Settings|null>(null);
@@ -136,6 +137,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
      {sections.map(item=><button key={item} disabled={locked} aria-pressed={item===current} onClick={()=>select(item)}>{item}</button>)}
    </div>
    <section aria-label="General" hidden={current!=="General"} className="editor setup">
+   <MoveSoundSettings sound={sound}/>
    <label className="visibility-toggle"><input type="checkbox" checked={toolbarLabels}
      onChange={event=>onToolbarLabels(event.target.checked)}/>Show toolbar labels on this device</label>
 

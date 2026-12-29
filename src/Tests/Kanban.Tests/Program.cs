@@ -24,6 +24,7 @@ if (args is ["--states-proof"]) { await BoardStatesProof.RunAsync(); return; }
         ("states", BoardStatesProof.RunAsync),
         ("invitations", InvitationProof.RunAsync),
         ("phase-five-acceptance", PhaseFiveAcceptanceProof.RunAsync),
+        ("board-movements", BoardMovementProof.RunAsync),
         ("human-contract", HumanContractProof.RunEmbeddedAsync)
     ]).ToArray();
 var byName = suites.ToDictionary(suite => suite.Name, suite => suite.Run, StringComparer.Ordinal);

@@ -11,6 +11,25 @@
     }
   ],
   "paths": {
+    "/api/v2/boards/{id}/movements": {
+      "get": {
+        "operationId": "getBoardMovements",
+        "summary": "Read a count of authorized committed state moves for optional UI sound feedback",
+        "description": "The first read returns a quiet baseline. Pass its opaque cursor on subsequent reads. Counts include human moves, worker finishes and live-card state-removal moves, including intermediate transitions between polls. Creation, tags, ranking, deletion and restoration do not count. Non-Admins cannot count deleted-card history. No card content, actor or worker data is returned. Scope/generation changes invalidate the cursor; establish a new quiet baseline.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 2048}}
+        ],
+        "responses": {
+          "200": {"description": "Movement count and next cursor", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BoardMovementPage"}}}},
+          "400": {"description": "Invalid cursor"},
+          "401": {"description": "Sign in again"},
+          "404": {"description": "Unavailable or private board"},
+          "409": {"description": "Cursor scope, generation or visible history changed; establish a new baseline"},
+          "503": {"description": "Unavailable or contended"}
+        }
+      }
+    },
     "/api/v2/admin/behavior": {
       "get": {
         "operationId": "getGlobalBehavior",
@@ -3191,6 +3210,15 @@
       }
     },
     "schemas": {
+      "BoardMovementPage": {
+        "type": "object",
+        "required": ["outcome", "moves", "cursor"],
+        "properties": {
+          "outcome": {"type": "string"},
+          "moves": {"type": "integer", "format": "int64"},
+          "cursor": {"type": ["string", "null"]}
+        }
+      },
       "StoredBehavior": {
         "type": "object",
         "properties": {

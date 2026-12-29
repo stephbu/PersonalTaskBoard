@@ -22,6 +22,7 @@ internal static class HumanPayloadProof {
         var id=board.GetProperty("id").GetString()!;
         await Get("boards","boards");
         await Get($"boards/{id}/states","boards/{id}/states");
+        await Get($"boards/{id}/movements","boards/{id}/movements");
         var columns=(await Get($"boards/{id}/columns","boards/{id}/columns")).GetProperty("columns").EnumerateArray().ToArray();
         var ready=columns.Single(c=>c.GetProperty("kind").GetString()=="Ready");
         var doing=columns.Single(c=>c.GetProperty("kind").GetString()=="Intermediate");

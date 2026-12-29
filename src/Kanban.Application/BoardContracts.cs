@@ -47,6 +47,7 @@ public sealed record CardPage(Outcome Outcome, Card[] Cards, string? NextCursor,
 public sealed record CompletionResult(string? Summary, string[] Links);
 public sealed record HistoryEntry(long Ordinal, Guid Generation, long Change, int EventIndex, string ResourceId, string ActorId, string EventType, string? Reason, string? WorkerName, Guid? SessionInstanceId, DateTimeOffset At, CompletionResult? Completion = null);
 public sealed record CardHistoryPage(Outcome Outcome, HistoryEntry[] Entries, string? NextCursor);
+public sealed record BoardMovementPage(Outcome Outcome,long Moves,string? Cursor);
 public sealed class StorageContentionException : Exception;
 public sealed class ServerClockException : Exception;
 
@@ -119,6 +120,7 @@ public interface IBoardTransaction : IWorkerTransaction, IOAuthTransaction, IOAu
     void ObserveIssuedWindow(string keyId, DateTimeOffset deadline);
     int PurgeExpiredResults();
     IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor, string boardId, long beforeOrdinal, int take, string? cardId = null);
+    (long Change,long Moves) ReadBoardMovements(IAuthenticatedActor actor,string boardId,long? afterChange);
 }
 
 public abstract record BoardMutation(string OperationContext, string OperationNonce);

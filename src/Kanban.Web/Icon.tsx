@@ -1,4 +1,6 @@
 const paths = {
+  volume:"M3 9h4l5-5v16l-5-5H3z M16 8q5 4 0 8 M19 5q8 7 0 14",
+  volumeOff:"M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M22 9l-6 6",
   grip:"M9 5h.8M15 5h.8M9 12h.8M15 12h.8M9 19h.8M15 19h.8",
   copy:"M9 9h12v12H9z M15 6V3H3v12h3",
   history:"M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2",

@@ -286,7 +286,7 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             if(current.ContentState!=move.ExpectedContent || source.Order!=move.ExpectedSourceOrder || destination.Order!=move.ExpectedDestinationOrder) return new(Outcome.StalePrecondition);
             if(source.Id==destination.Id) return new(Outcome.Success,new(Card:current,Columns:[source]),Access:[..access,new(current.BoardId,source.Id)]);
             if(!tx.MoveCard(current,destination.Id,move.ExpectedContent,move.ExpectedSourceOrder,move.ExpectedDestinationOrder)) return new(Outcome.StalePrecondition);
-            return new(Outcome.Success,new(Card:tx.ReadCard(id)!.Card,Columns:[tx.ReadColumn(source.Id)!,tx.ReadColumn(destination.Id)!]),true,["card.moved"],[new(current.BoardId,source.Id),new(current.BoardId,destination.Id),new(current.BoardId,destination.Id,current.Id)]);
+            return new(Outcome.Success,new(Card:tx.ReadCard(id)!.Card,Columns:[tx.ReadColumn(source.Id)!,tx.ReadColumn(destination.Id)!]),true,["card.moved"],[new(current.BoardId,destination.Id,current.Id),new(current.BoardId,source.Id),new(current.BoardId,destination.Id)]);
         }
         if (request is EditCardMutation edit) {
             if (edit.ExpectedContent is null) return new(Outcome.MissingPrecondition);
@@ -491,6 +491,26 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
             var next=rows.Length>size?Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
                 new DeletedCursor(tx.Generation,boardId,version,rows[size-1].Card.Id))):null;
             return new DeletedCardPage(Outcome.Success,rows.Take(size).ToArray(),next);
+        },ct);
+
+    sealed record MovementCursor(Guid Generation,string BoardId,string PrincipalId,bool Administrator,Revision? Grant,long Change);
+    public Task<BoardMovementPage> BoardMovementsAsync(IAuthenticatedActor actor,string boardId,string? cursor=null,CancellationToken ct=default) =>
+        store.TransactAsync(tx=>{
+            if(!actor.IsDirectHuman || !tx.CanAccess(actor,new(boardId),BoardRole.Reader))return new BoardMovementPage(Outcome.PermissionDenied,0,null);
+            var admin=tx.IsHumanAdministrator(actor);
+            var grant=admin?null:tx.ReadGrant(actor.PrincipalId,boardId)?.Administration;
+            MovementCursor? position=null;
+            if(cursor is not null) {
+                position=DecodeCursor<MovementCursor>(cursor);
+                if(position is null || position.BoardId!=boardId || position.PrincipalId!=actor.PrincipalId || position.Change<0)
+                    return new BoardMovementPage(Outcome.InvalidInput,0,null);
+                if(position.Generation!=tx.Generation || position.Administrator!=admin || position.Grant!=grant)
+                    return new BoardMovementPage(Outcome.StalePrecondition,0,null);
+            }
+            var window=tx.ReadBoardMovements(actor,boardId,position?.Change);
+            if(position is not null && position.Change>window.Change)return new BoardMovementPage(Outcome.StalePrecondition,0,null);
+            var next=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new MovementCursor(tx.Generation,boardId,actor.PrincipalId,admin,grant,window.Change)));
+            return new BoardMovementPage(Outcome.Success,position is null?0:window.Moves,next);
         },ct);
 
     sealed record HistoryCursor(Guid Generation,string CardId,long Before);

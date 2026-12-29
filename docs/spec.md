@@ -24,7 +24,7 @@ Board entry refinement (2026-12-29; planned Phase 5B): a signed-out visitor to h
 
 **R1.8 — Client rollout.** First prove the local API/OAuth/MCP flow with Codex CLI; then Codex desktop, GitHub Copilot in VS Code, and GitHub Copilot CLI. Microsoft 365 Copilot follows internet hosting and tenant integration. Chrome and Edge are web targets; UI requirements are OS-independent. Documentation support is not live interoperability certification.
 
-**Deferred scope:** whole-board deletion/archive/restore, per-board snapshot export, multiple application replicas, hosted multi-tenancy, stdio, direct claim-by-card-ID, offline mutation queues, rich-text/Markdown rendering, attachments, recurring tasks, notifications and general external integrations. Snapshot blob providers and the named MCP clients are explicitly included integrations. History archive tiering can follow while preserving records indefinitely.
+**Deferred scope:** whole-board deletion/archive/restore, per-board snapshot export, multiple application replicas, hosted multi-tenancy, stdio, direct claim-by-card-ID, offline mutation queues, rich-text/Markdown rendering, attachments, recurring tasks, general notifications and general external integrations. Snapshot blob providers and the named MCP clients are explicitly included integrations. History archive tiering can follow while preserving records indefinitely.
 
 ## 2. Cards, columns, and history
 
@@ -148,6 +148,8 @@ Scope domain retry IDs by principal + normalized worker name, or direct-human se
 **R5.3 — Freshness.** Poll every **5 seconds** by default, configurable, with manual refresh. Preserve forms/edits/selection/scroll and do not overwrite draft data. Save conflicts use relevant revisions. Report stale/failure state. No push requirement initially.
 
 **R5.4 — Loading.** Top **50 visible cards per column** initially, then Load more, with equivalent paginated API/MCP. Claim-next still searches all eligible work. Counts respect access/hiding/deletion; partial browser pages cannot redefine actual order. Concurrent reranking requires cursor/order reconciliation without silent loss/duplicates.
+
+**R5.4a — Opt-in move sound prototype.** Owner refinement (2026-12-29): any committed task move between states, including agent moves, advances one note in a repeating phrase from a verified public-domain 1897 Dukas score. Sound defaults off each page load; explicit enablement, mute, volume and preview are available. Initial, hidden, offline and reconnection baselines are quiet; rapid bursts are bounded. This does not add general notifications. See [source, behavior and limitations](move-sounds.md).
 
 **R5.5 — Search.** Board-scoped case-insensitive title/description text search, tag/column filters, paginated across all matching cards. AND between filter categories, column-display order then priority order. User refinement (2026-12-17): one 300 ms debounced search/filter box supports `tag:`, `state:` and `assignedto:` with double-quoted values containing spaces. `state:` names a column; `assignedto:` matches actual live claim worker/principal identity rather than routing tags. Unknown prefixes are literal text. Plain text matches title, description, routing tags and state names by case-insensitive literal substring. No general query language or cross-board search. Hidden Done excluded unless requested; deleted view separate. Proposed details: literal substring text, match-any within selected tags/columns, empty category imposes no restriction. Search changes neither claims nor inactivity timestamps.
 

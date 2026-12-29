@@ -398,6 +398,22 @@ AND (s.LastActivity+s.IdleTimeoutMs>$now OR EXISTS(SELECT 1 FROM Claims cl WHERE
     }
     public void ObserveIssuedWindow(string key,DateTimeOffset deadline) => Execute("INSERT INTO EnvelopeKeys VALUES($key,$deadline) ON CONFLICT(KeyId) DO UPDATE SET LastIssuedDeadline=MAX(LastIssuedDeadline,excluded.LastIssuedDeadline)",("key",key),("deadline",deadline.ToUnixTimeMilliseconds()));
     public int PurgeExpiredResults() => Execute("DELETE FROM OperationResults WHERE RetainUntil<=$now",("now",Now.ToUnixTimeMilliseconds()));
+    public (long Change,long Moves) ReadBoardMovements(IAuthenticatedActor actor,string boardId,long? afterChange) {
+        var admin=IsHumanAdministrator(actor)?1:0;
+        var latest=Convert.ToInt64(Scalar("""
+SELECT h.ChangeNumber FROM History h LEFT JOIN Cards c ON c.Id=h.ResourceId
+WHERE h.BoardId=$b AND h.Generation=$g AND (c.Id IS NULL OR c.Deleted=0 OR $admin=1)
+ORDER BY h.ChangeNumber DESC,h.EventIndex DESC LIMIT 1
+""",("b",boardId),("g",Generation.ToString()),("admin",admin)));
+        if(afterChange is null || afterChange>=latest)return(latest,0);
+        var moves=Convert.ToInt64(Scalar("""
+SELECT COUNT(*) FROM History h JOIN Cards c ON c.Id=h.ResourceId
+WHERE h.BoardId=$b AND h.Generation=$g AND h.ChangeNumber>$after AND h.ChangeNumber<=$through
+ AND h.EventType IN ('card.moved','card.finished') AND (c.Deleted=0 OR $admin=1)
+""",("b",boardId),("g",Generation.ToString()),("after",afterChange.Value),("through",latest),("admin",admin)));
+        return(latest,moves);
+    }
+
     public IReadOnlyList<HistoryEntry> ReadHistory(IAuthenticatedActor actor,string board,long before,int take,string? cardId=null) => Rows("""
 SELECT h.Ordinal,h.Generation,h.ChangeNumber,h.EventIndex,h.ResourceId,h.ActorId,h.EventType,h.Reason,h.WorkerName,h.SessionInstanceId,h.At,
        result.Summary,result.Links

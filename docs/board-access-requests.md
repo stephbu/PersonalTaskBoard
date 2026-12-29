@@ -56,7 +56,7 @@ Proposed human HTTP surface below is a design sketch, **not registered routes or
 | `GET /api/v2/admin/boards/{id}/access-requests` | Direct human Admin's bounded review queue; no ordinary member or bot access. |
 | `POST /api/v2/admin/access-requests/{id}/decide` | Direct human Admin approves/declines with explicit approval role where applicable, current revision/validator and operation envelope. |
 
-Use existing distinguishable command outcomes and revision/replay semantics. Do not change issuer, OAuth scope or callback rules for this workflow. Publish actual request/result/error schemas alongside route implementation, then extend the shared `human-contract` proof; do not advertise unimplemented endpoints in the current 57-operation manifest. Before v1-complete, only current implemented contracts are validation targets.
+Use existing distinguishable command outcomes and revision/replay semantics. Do not change issuer, OAuth scope or callback rules for this workflow. Publish actual request/result/error schemas alongside route implementation, then extend the shared `human-contract` proof; do not advertise unimplemented endpoints in the current implemented-operation manifest. Before v1-complete, only current implemented contracts are validation targets.
 
 ## Implementation tasks
 
