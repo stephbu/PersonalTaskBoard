@@ -18,6 +18,8 @@ The current MCP HTTP authorization profile uses OAuth and resource/authorization
 
 Use ASP.NET Core's first-party OIDC client handler to challenge Google, validate the returned identity, and establish a secure cookie session. Preserve only validated local return URLs. Authenticate before granting board access; resolve the Google issuer/subject to application membership. This authenticates a human, not an arbitrary worker.
 
+Planned [Phase 5B board entry](board-access-requests.md) distinguishes a signed-out home/board visit from a signed-in human lacking membership: sign in and return to the target in the first case; submit an in-app request for explicit Admin approval in the second. This application workflow does not grant access at sign-in or change OAuth issuer/resource/scopes, MCP consent, client registrations or refresh behavior. It is not yet implemented.
+
 Google owns its authorization/token endpoints. Our `/signin-google` is the callback for Google sign-in, not the callback to an MCP client. No downstream OIDC identity service is required solely to authenticate the browser. [ASP.NET Core OIDC client](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-oidc-web-authentication)
 
 ### F2. Interactive MCP authorization-code flow with PKCE

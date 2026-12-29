@@ -1,5 +1,7 @@
 # Phase 5 — Board API and touch UI
 
+Planned addition (2026-12-29): [Phase 5B board entry and in-app access requests](board-access-requests.md) adds separate sign-in/access-needed states and a human-Admin approval queue. Its proposed routes and task breakdown are design only; the current HTTP/MCP manifests and implementation have not changed. The existing live invitation walkthrough can continue independently.
+
 **Version transition:** The notes below are historical evidence for HTTP v1 and MCP v2. Current board roles cover every state and use [human HTTP v2](contracts/human-v2.openapi.json) and [MCP v3](contracts/v3/mcp.json); see [agent setup](copilot-agent-setup.md) for client migration. Old state-access controls and restrictions described below are superseded.
 
 The current [human HTTP OpenAPI draft](contracts/human-v2.openapi.json) describes browser sessions, board and card operations, administration, agent provisioning and owner-scoped agent listings. The active [worker MCP contract](contracts/v3/mcp.json) is separate. Historical drafts are references only; compatibility guarantees begin after the owner's v1-complete announcement. Historical implementation notes below describe retired board-scoped and legacy-agent workflows; they are evidence, not current setup instructions. System settings exposes My agents to signed-in users and Users only to installation Admins. Legacy interactive enrollment, consent, board client listings and connections are unsupported. Admin APIs and client credentials for confidential service accounts remain available.

@@ -39,6 +39,10 @@ For browser UI changes, run the relevant `src/Tests/Web/*.browser.cjs` proof wit
 
 For Linux container changes and container verification, use `python3 src/Build/test-apple-containers.py` after building frontend assets. It executes the full default backend registry inside the pinned Linux ARM64 SDK, builds the image and checks the documented runtime isolation and restart behavior. Host-only focused runs do not establish Linux, persistence, TLS or real authentication coverage. See [build and verification](build-and-verification.md) for prerequisites, evidence and limitations.
 
+## Planned Phase 5B coverage
+
+[Access-request tasks AR-01–AR-08](board-access-requests.md) require new tests when implemented; no access-request suites or routes exist yet. Add independent backend scenarios to the shared registry and sample actual implemented payloads in `human-contract`. Cover the home/board/session entry matrix; 401 versus unavailable-board versus transient service errors; trusted applicant identity and own-request isolation; unknown/private-target non-disclosure; human-only decisions; exact replay and dropped responses; expiry, quotas, cancellation and competing decisions; existing membership and no revival after removal/disable. Use real SQLite and controlled time for state/races. Browser proofs must preserve the board destination through sign-in, avoid automatic request submission, keep scope/status clear and work with compact/optional labels and keyboard/touch. L7 remains a separate real-account/Chrome/Edge gate. AR-09 adds request-state sanitization and generation-invalidation tests to Phase 6; it does not pull snapshot implementation into this planning change.
+
 ## Verification of suite selection
 
 On 2026-12-23, with Node 24.3.0, .NET SDK 10.0.405 and the stack in [stack.json](../src/Build/stack.json):

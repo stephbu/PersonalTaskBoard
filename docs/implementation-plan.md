@@ -52,6 +52,7 @@ Storage and snapshot-destination interfaces are separate seams. The storage inte
 | 3 | Google owner setup and local human API access | 1; may overlap 2 | Real local sign-in, private board and human/bot policy checks |
 | 4 | In-process OAuth + MCP, Codex CLI proof | 2–3 | Authenticated session/claim/finish demonstration; refresh gate closed before enabling refresh |
 | 5 | Complete human API and touch UI | 3–4 foundation | Browser workflows at target display; no bypass of ETags or claims |
+| 5B | Board entry and in-app access requests (planned addition) | 3–5 foundation; storage preservation checkpoint | Correct sign-in/access-needed states; private request lifecycle; atomic human-Admin approval; two-account and browser evidence |
 | 6 | Snapshots, restore, schedules and upgrades | 1–3; UI controls from 5 | Consistent sanitized round trip and failure/recovery tests |
 | 7 | Local release: containers, WSL2, OTel and client matrix | 4–6 | Reproducible setup, persistence and supported local client evidence |
 | 8 | Internet/Azure/ACME/M365 | Local release | Durable hosted deployment and hosted-client proof |
@@ -175,6 +176,8 @@ Human Admins can [soft-delete and restore cards](phase-5-board-api.md#soft-delet
 
 The [authenticated queries](phase-5-board-api.md), create and edit dialogs, ownership details, touch controls, prefix search and Done inactivity filter are implemented. The [Phase 5 acceptance checklist](phase-5-acceptance.md) tracks current automated evidence and the live-account, client and physical-display gates still required before phase completion.
 
+Owner addition (2026-12-29): [Phase 5B](board-access-requests.md) plans board-entry sign-in versus request-access behavior and an in-app Admin approval workflow. It is not implemented. Existing L1–L6 acceptance can continue; overall Phase 5 signoff also requires the new 5B slice and L7 evidence. This does not reopen the selected OAuth refresh profile or add backward compatibility before v1-complete.
+
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
 [Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The Members view lists explicit human grants and supports confirmed board-role changes. State-specific restrictions have been removed for humans and agents, including existing grants; see [agent setup](copilot-agent-setup.md) for the contract and reconnect transition. Under System settings, the Admin-only Users section separates Authorized Users, Invites and Pending Responses. All Accounts controls installation-wide human account status.
@@ -183,6 +186,7 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 | Area | Next deliverable |
 | --- | --- |
+| Board entry and access requests | Planned Phase 5B, tasks AR-01–AR-08: signed-out sign-in, signed-in requests, private lifecycle, Admin review/approval, contracts and L7 acceptance. Resolve the schema-6 preservation approach before promising deployment. |
 | Invitations and membership | Real Google invitation/role/removal/account-status journeys: acceptance rows L1–L3. Deterministic handler/SQLite and UI proofs are in the shared suites. |
 | Identity and client administration | Complete the real client board-role/revocation matrix in L4–L5. Extended standalone client redirect configurations remain API-only. |
 | System settings and private agents | Complete both clients using one shared Copilot CLI/VS Code registration, including owner isolation and permitted processing: L4–L5. Schema 6 can reopen schema-6 data; schema-4/5 upgrades are not implemented. |
@@ -212,11 +216,28 @@ Chrome/Edge verification at 1920 × 720, touch without drag, keyboard/focus and 
 
 Explicitly verify Done claim rejection and human reopening; inactivity at the hide boundary, disabled hiding, include-hidden counts/direct reads and visibility after edits; pagination across concurrent rerank/move/delete with explicit reconciliation; column removal racing claim acquisition with all-or-nothing migration and no grant expansion; and denied Reader/Contributor access to deleted-card history through API/MCP as applicable. Use controlled time and real storage for these policy/race checks.
 
+## Phase 5B — Board entry and access requests
+
+Status: planned only. [Feature design and task breakdown](board-access-requests.md) is the detailed source for this increment.
+
+**Work and sequence**
+
+- AR-01: implement distinct home/board entry states, canonical sign-in return paths and retryable service errors.
+- AR-02: settle current-data preservation, durable request projection, expiry, duplicate/rate bounds and restart/concurrency behavior. Start with the existing schema-6-compatible invitation/audit pattern; if a schema upgrade is necessary, explicitly attach the Phase 6 safety dependency rather than silently migrating or resetting the demo.
+- AR-03–AR-04: add trusted human applicant operations and atomic human-Admin decisions, including cancellation, existing membership, account disable and stale-approval invalidation.
+- AR-05–AR-06: add requester states and **System settings → Users → Access requests**, preserving current-board scope, optional icon labels, confirmations and offline/retry rules.
+- AR-07–AR-08: publish only implemented HTTP schemas; extend shared backend/browser proofs and collect real Google/Chrome/Edge evidence. Human-only operations stay absent from MCP.
+
+**Exit evidence**
+
+Cover the entry matrix, unknown/private-target non-disclosure, applicant isolation, Reader-default/explicit-Contributor approval, pending/decline/cancel/expiry, duplicate and lost-response retries, competing decisions and no grant revival after membership removal. Use real SQLite, both host/Linux gates, production-bundle browser tests and live L7. A pending request never substitutes for current authorization. Existing L1–L6 remain separate gates.
+
 ## Phase 6 — Snapshots, restore and upgrade safety
 
 **Work**
 
 - Define a versioned portable sanitized format/manifest. Create consistent exports through the storage interface during normal writes; include full data/history and one correct generation/change watermark. Never recursively copy the volume or accidentally export token/credential/handle/replay secrets.
+- AR-09: include the access-request workflow in export/restore and upgrade design. Pending requests and replay contexts are nonportable security state; retained decision history must not revive requests or grants after generation replacement. Resolve any explicit schema-deployment dependency identified by Phase 5B before upgrading existing data.
 - Standardize stream metadata and naming by installation/generation/last-change/time/unique snapshot ID. Add bounded staging, validation, checksums and publish-only-on-completion. Multiple exports of the same state do not collide.
 - Add HTTP client-file upload/download and snapshot destination adapters for local storage and Azure Blob; credentials stay deployment-controlled. Optional list/delete capabilities support managed retention. No arbitrary filesystem paths/URLs and no large binary MCP results.
 - Implement human-Admin-only replace import: validate/migrate supported older formats in staging, reject newer/unsupported formats, confirm target, enter maintenance, activate completely or keep a recoverable prior dataset. Preserve history and target owner/config secrets; start a new generation, clear claims/sessions/tokens and invalidate stale revisions/operation windows. Require workers to reauthenticate/re-provision and claim again.
@@ -309,6 +330,7 @@ This is a grouped coverage index, not a substitute for the source requirements o
 | R3.1–R3.9, R6.2, R6.12, G1: worker processing, revisions, retry and storage | 0–2, 4, 6 | Provider race/rollback suite; preference/capacity/lease/session checks; finite-window replay expiry; restart and restore-generation isolation |
 | R4.1–R4.10, G2–G3: human identity, membership and actor boundaries | 3–5 | Real Google sign-in; default-deny boards; invitation redemption; current board roles; human-only denial for bots |
 | R4.11, OAuth contract F1–F5, G4 | 3–4, 7–8 | Clean-install Admin provisioning; protocol/code/token/lineage tests; consent intersection; per-client refresh/recovery evidence |
+| R1.7 refinement, R4.12: board entry and access requests | 5B; restore integration in 6 | AR-01–AR-09; session-aware entry, private applicant lifecycle, atomic human-Admin approval, no stale grant revival and live L7 |
 | R5.1–R5.3, R5.6: touch, freshness and disconnects | 5, 7 | Chrome/Edge target-display and keyboard checks; polling preserves drafts/scroll; deliberate conflict reconciliation; no queued offline writes |
 | R6.4: configuration | 0, 5, 7 | Validated bounds/precedence; effective value/source; reset-to-inherit and explicit disabled values; human-only global defaults |
 | R6.7, R6.14: snapshots and upgrades; operations snapshot/upgrade sections | 6–7 | Sanitized consistent round trip; attributed claim clearing; retention/failure tests; exclusive upgrades and process-crash recovery |
@@ -321,6 +343,6 @@ This is a grouped coverage index, not a substitute for the source requirements o
 
 ## Completion definition
 
-The local first release is complete after phases 0–7 pass their gates, including the full agreed board/identity/worker experience, backups/restore, Docker/WSL2, operations and supported local-client evidence. Phase 8 completes the selected public/Azure/M365 rollout. No phase silently includes deferred squad management, extra database implementations, replicas, stdio, offline writes, full workflow engines or board deletion/archive.
+The local first release is complete after phases 0–7, including the explicitly added Phase 5B, pass their gates: the full agreed board/identity/worker experience, access-request approval, backups/restore, Docker/WSL2, operations and supported local-client evidence. Phase 8 completes the selected public/Azure/M365 rollout. No phase silently includes deferred squad management, extra database implementations, replicas, stdio, offline writes, full workflow engines or board deletion/archive.
 
 Start with phase 0 and the phase-1 optimistic-concurrency acceptance proof. Refresh recovery is the only remaining user-facing security gate; close it with client evidence before enabling that flow. Routine engineering choices should be documented and implemented without another long questionnaire.
