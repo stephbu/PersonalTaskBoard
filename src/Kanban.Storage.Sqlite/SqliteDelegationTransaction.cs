@@ -22,7 +22,7 @@ internal sealed partial class SqliteBoardTransaction {
         if(!IsEnabled(id) || Convert.ToInt64(Scalar("SELECT COUNT(*) FROM Identities WHERE Id=$id AND Kind='Human'",("id",id)))!=1)return false;
         if(id==administrator)return true;
         var grant=ReadGrant(id,resource.BoardId);
-        return grant is not null && grant.Role>=minimum && (resource.ColumnId is null || grant.Columns is null || grant.Columns.Contains(resource.ColumnId,StringComparer.Ordinal));
+        return grant is not null && grant.Role>=minimum;
     }
     public ConsentBoard[] ConsentBoards(string humanId,string principal,string scopes) {
         if(!IsAgent(principal))return [];
@@ -31,9 +31,7 @@ internal sealed partial class SqliteBoardTransaction {
             var board=(string)row[0];var target=ReadGrant(principal,board)!;
             if(!HumanAllows(humanId,new(board),BoardRole.Reader))continue;
             var role=target.Role>=BoardRole.Contributor && scopes.Split(' ').Contains(OAuthRules.WriteScope,StringComparer.Ordinal) && HumanAllows(humanId,new(board),BoardRole.Contributor)?BoardRole.Contributor:BoardRole.Reader;
-            var columns=Rows("SELECT Id FROM Columns WHERE BoardId=$b ORDER BY Id",("b",board)).Select(r=>(string)r[0])
-                .Where(id=>(target.Columns is null || target.Columns.Contains(id,StringComparer.Ordinal)) && HumanAllows(humanId,new(board,id),role)).ToArray();
-            if(columns.Length>0)result.Add(new(ReadBoard(board)!,role,columns));
+            result.Add(new(ReadBoard(board)!,role,[],true));
         }
         return result.Take(200).ToArray();
     }
@@ -44,13 +42,15 @@ internal sealed partial class SqliteBoardTransaction {
     }
     public DelegatedGrant? ReadDelegation(string id) {
         var row=Rows("SELECT ClientId,PrincipalId,HumanId,Scopes,Boards,Revoked,Revision,Generation,AllowRefresh FROM DelegatedGrants WHERE Id=$id",("id",id)).SingleOrDefault();
-        return row is null?null:new(id,(string)row[0],(string)row[1],(string)row[2],(string)row[3],JsonSerializer.Deserialize<GrantBoardCap[]>((string)row[4])!,
+        if(row is null)return null;
+        var boards=JsonSerializer.Deserialize<GrantBoardCap[]>((string)row[4])!;
+        return new(id,(string)row[0],(string)row[1],(string)row[2],(string)row[3],boards,
             (long)row[5]==1,Version("oauth-grant:"+id,RevisionDomain.Administration,(long)row[6]),Guid.Parse((string)row[7]),(long)row[8]==1);
     }
     public bool DelegationAllows(DelegatedGrant grant,ResourceAccess resource,BoardRole minimum) {
         var board=grant.Boards.SingleOrDefault(b=>b.BoardId==resource.BoardId);
         return !grant.Revoked && grant.Generation==Generation && board is not null && board.Role>=minimum &&
-            (resource.ColumnId is null || board.Columns.Contains(resource.ColumnId,StringComparer.Ordinal)) && HumanAllows(grant.HumanId,resource,minimum);
+            board.AllStates && HumanAllows(grant.HumanId,resource,minimum);
     }
     public void RevokeDelegation(string id)=>Execute("UPDATE DelegatedGrants SET Revoked=1,Revision=Revision+1 WHERE Id=$id AND Revoked=0",("id",id));
     public void SaveCode(AuthorizationCode code)=>Execute("INSERT INTO AuthorizationCodes(Hash,Generation,ClientId,RedirectUri,Resource,Challenge,GrantId,ExpiresAt) VALUES($hash,$generation,$client,$redirect,$resource,$challenge,$grant,$expires)",

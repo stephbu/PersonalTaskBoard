@@ -95,7 +95,7 @@ def probe():
             time.sleep(.2)
     else:
         raise RuntimeError('container liveness timeout')
-    for path, status in [('/health/ready', 503), ('/api/v1/cards', 400), ('/mcp', 404),
+    for path, status in [('/health/ready', 503), ('/api/v2/cards', 400), ('/mcp', 404),
                          ('/boards/invalid', 404), ('/boards/' + 'a' * 32 + '/extra', 404)]:
         try:
             http.open(f'http://127.0.0.1:{port}' + path, timeout=3)
@@ -146,9 +146,8 @@ try:
     run('start', name)
     probe()
     security_checks()
-    # Retain the last passing image, never replace it with a failed build.
-    # Apple can retain an older, distinct unqualified BuildKit reference.
-    retained = 'docker.io/library/personaltaskboard:phase0'
+    # Keep this run's tag separate from any image owned by another user.
+    retained = 'docker.io/library/personaltaskboard:' + name + '-verified'
     expected = json.loads(capture('image', 'inspect', image))[0]['id']
     run('image', 'tag', image, retained)
     if json.loads(capture('image', 'inspect', retained))[0]['id'] != expected:
@@ -163,8 +162,7 @@ finally:
         subprocess.run(['container', 'stop', name], cwd=root, check=False)
         subprocess.run(['container', 'delete', name], cwd=root, check=False)
 
-    # Retire only the unique build reference. The engine can now collect
-    # snapshots no longer referenced after replacing the previous phase0 tag.
+    # Retire only this run's build reference.
     if subprocess.run(['container', 'image', 'inspect', image], cwd=root,
                       capture_output=True).returncode == 0:
         run('image', 'delete', image)

@@ -34,7 +34,7 @@ export function CardHistory({cardId,title,principalId}:{cardId:string;title:stri
    setError("");setLoading(true);
    try{
      const query=cursor?"?cursor="+encodeURIComponent(cursor):"";
-     const next=await request<Page>("/api/v1/cards/"+encodeURIComponent(cardId)+"/history"+query,{signal:controller.signal});
+     const next=await request<Page>("/api/v2/cards/"+encodeURIComponent(cardId)+"/history"+query,{signal:controller.signal});
      if(controller.signal.aborted)return;
      setPage(old=>cursor&&old?{...next,entries:[...old.entries,...next.entries]}:next);
    }catch(e){

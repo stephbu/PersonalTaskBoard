@@ -1,5 +1,7 @@
 # Worker application contract 2
 
+Historical migration guidance: MCP v2 is retired. See the [v3 migration](../v3/migration.md) for current routes and permissions.
+
 The implemented pre-release worker adapter uses `/mcp/v2` and the exact resource `https://localhost:7443/mcp/v2`. The OAuth issuer remains `https://localhost:7443`; protected-resource metadata lives at `/.well-known/oauth-protected-resource/mcp/v2`.
 
 The frozen Phase 0 v1 draft remains in `contracts/v1` and `baseline-v1`. Its MCP registration was never live. `/mcp` has not been redirected, reinterpreted or retired as v2. This is an explicit new registration/resource, not a silent semantic change at the v1 URL. Future published major contracts must coexist until an explicit client migration/retirement decision.

@@ -66,11 +66,11 @@ internal static class PhaseThreeProof {
     static async Task Discovery() {
         await using var host=await Harness.Start(null);
         var user=new Browser(host);
-        Check((await user.Get("/api/v1/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"missing owner binding fails closed");
+        Check((await user.Get("/api/v2/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"missing owner binding fails closed");
         Check(await user.Login("discovery")==HttpStatusCode.Redirect,"real OIDC handler authenticates discovery identity");
         var identity=await (await user.Get("/setup/identity")).Content.ReadFromJsonAsync<JsonElement>();
         Check(identity.GetProperty("subject").GetString()=="discovery" && !Directory.Exists(Path.Combine(host.Directory,"state","db")),"discovery returns verified subject without initializing board storage");
-        Check((await user.Get("/api/v1/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"discovery sign-in grants no board access");
+        Check((await user.Get("/api/v2/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"discovery sign-in grants no board access");
         Check((await user.Get("/auth/login?returnUrl=%2f%2fevil.test")).StatusCode==HttpStatusCode.BadRequest,"login rejects external return URL");
         using var wrongHost=new HttpRequestMessage(HttpMethod.Get,"https://evil.test/auth/login");
         Check((await host.Client.SendAsync(wrongHost)).StatusCode==HttpStatusCode.BadRequest,"host header cannot change canonical authentication origin");
@@ -79,17 +79,17 @@ internal static class PhaseThreeProof {
     }
     static async Task BatchStateChanges(Browser owner,Browser stranger,BoardInfo board) {
         AddStatesMutation Add(string e,string n)=>new(e,n,board.Id,["Verify","Ship"],board.Administration);
-        const string add="/api/v1/states/add",remove="/api/v1/states/remove";
+        const string add="/api/v2/states/add",remove="/api/v2/states/remove";
         Check((await stranger.Mutate(add,Add)).Outcome==Outcome.PermissionDenied,"private board denies batch state changes");
         var added=Data(await owner.Mutate(add,Add));
         var source=added.Columns![0];var destination=added.Columns[1];
         Check(source.Name=="Verify" && destination.Name=="Ship" && added.Board!.Id==board.Id,
             "HTTP batch returns the board and new states in input order");
         Check((await owner.Mutate(add,Add)).Outcome==Outcome.StalePrecondition,"HTTP batch rejects stale board administration");
-        const string reorder="/api/v1/states/reorder";
+        const string reorder="/api/v2/states/reorder";
         ReorderStateMutation MoveBefore(string e,string n)=>new(e,n,board.Id,destination.Id,source.Id,true,added.Board!.Administration);
         Check((await stranger.Mutate(reorder,MoveBefore)).Outcome==Outcome.PermissionDenied,"private board denies state reorder");
-        var orderContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var orderContext=await (await owner.Post("/api/v2/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
         var missingDirection=new {operationContext=orderContext.GetProperty("operationContext"),operationNonce=Guid.NewGuid().ToString("N"),
             boardId=board.Id,columnId=source.Id,anchorId=destination.Id,expectedAdministration=added.Board!.Administration};
         Check((await owner.Post(reorder,missingDirection,ifMatch:RevisionCodec.StrongTag(added.Board.Administration))).StatusCode==HttpStatusCode.BadRequest,
@@ -105,18 +105,18 @@ internal static class PhaseThreeProof {
             "HTTP removal requires both current order revisions");
         var removed=Data(await owner.Mutate(remove,Remove));
         Check(removed.Board!.Id==board.Id && removed.Columns!.Single().Id==destination.Id &&
-            (await owner.Get("/api/v1/columns/"+source.Id)).StatusCode==HttpStatusCode.NotFound,
+            (await owner.Get("/api/v2/columns/"+source.Id)).StatusCode==HttpStatusCode.NotFound,
             "HTTP removal returns the destination and retires the source");
     }
     static async Task ConditionalCardChanges(Browser owner,JsonElement firstPage,JsonElement secondPage) {
-        var context=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var context=await (await owner.Post("/api/v2/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
         var envelope=context.GetProperty("operationContext").GetString()!;
         var entry=secondPage.GetProperty("cards")[0];
         var card=entry.Deserialize<Card>(JsonSerializerOptions.Web)!;
         var content=entry.GetProperty("contentIfMatch").GetString()!;
         var metadata=entry.GetProperty("metadataIfMatch").GetString()!;
         async Task<JsonElement> Write(string action,BoardMutation input,string wrong,string correct) {
-            var path="/api/v1/cards/"+action;
+            var path="/api/v2/cards/"+action;
             Check((await owner.Post(path,input,ifMatch:wrong)).StatusCode==HttpStatusCode.PreconditionFailed,
                 action+" rejects a different revision domain");
             var response=await owner.Post(path,input,ifMatch:correct);
@@ -144,7 +144,7 @@ internal static class PhaseThreeProof {
     static async Task AuthenticationAndAccess() {
         await using var host=await Harness.Start("owner");
         var owner=new Browser(host);var stranger=new Browser(host);
-        Check((await owner.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"anonymous API returns 401 rather than login redirect");
+        Check((await owner.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"anonymous API returns 401 rather than login redirect");
         Check(await owner.Login("owner")==HttpStatusCode.Redirect,"Google code flow produces protected local session");
         void StorageFault(bool enabled) {
             using var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"));
@@ -158,49 +158,49 @@ internal static class PhaseThreeProof {
             Check((await owner.Get("/health/ready")).StatusCode==HttpStatusCode.ServiceUnavailable,"readiness detects SQLite failure");
         } finally {StorageFault(false);}
         Check(owner.CookieHeaders.Any(v=>v.StartsWith("__Host-Kanban=",StringComparison.Ordinal) && v.Contains("secure",StringComparison.OrdinalIgnoreCase) && v.Contains("httponly",StringComparison.OrdinalIgnoreCase) && v.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase)),"auth cookie has Secure HttpOnly SameSite=Lax host prefix");
-        Check((await owner.Post("/api/v1/setup",new SetupBoardMutation("bad",Guid.NewGuid().ToString("N"),"private"),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"missing CSRF rejected before application mutation");
-        var setup=await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"private"));
+        Check((await owner.Post("/api/v2/setup",new SetupBoardMutation("bad",Guid.NewGuid().ToString("N"),"private"),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"missing CSRF rejected before application mutation");
+        var setup=await owner.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"private"));
         var data=Data(setup);
         Check(setup.Outcome==Outcome.Success,"configured Google owner initializes private board");
-        var again=await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"other"));
+        var again=await owner.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"other"));
         Check(Data(again).Board!.Id==data.Board!.Id,"HTTP setup is idempotent");
         Check(await stranger.Login("other-subject")==HttpStatusCode.Redirect,"second validated Google subject signs in");
-        var list=await (await stranger.Get("/api/v1/boards")).Content.ReadFromJsonAsync<JsonElement>();
+        var list=await (await stranger.Get("/api/v2/boards")).Content.ReadFromJsonAsync<JsonElement>();
         Check(list.GetProperty("boards").GetArrayLength()==0,"second identity cannot list private boards");
-        Check((await stranger.Get("/api/v1/columns/"+data.Columns![0].Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private columns");
-        Check((await stranger.Get("/api/v1/boards/"+data.Board!.Id+"/columns")).StatusCode==HttpStatusCode.NotFound,"board column discovery conceals private boards");
-        Check((await stranger.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards")).StatusCode==HttpStatusCode.NotFound,"card pages conceal private columns");
-        Check((await owner.Get("/api/v1/boards?limit=0")).StatusCode==HttpStatusCode.BadRequest,"board pagination rejects invalid limits");
-        Check((await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?cursor=invalid")).StatusCode==HttpStatusCode.BadRequest,"HTTP card pagination passes cursors to application validation");
-        var visibleColumns=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/columns")).Content.ReadFromJsonAsync<JsonElement>();
+        Check((await stranger.Get("/api/v2/columns/"+data.Columns![0].Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private columns");
+        Check((await stranger.Get("/api/v2/boards/"+data.Board!.Id+"/columns")).StatusCode==HttpStatusCode.NotFound,"board column discovery conceals private boards");
+        Check((await stranger.Get("/api/v2/columns/"+data.Columns![0].Id+"/cards")).StatusCode==HttpStatusCode.NotFound,"card pages conceal private columns");
+        Check((await owner.Get("/api/v2/boards?limit=0")).StatusCode==HttpStatusCode.BadRequest,"board pagination rejects invalid limits");
+        Check((await owner.Get("/api/v2/columns/"+data.Columns![0].Id+"/cards?cursor=invalid")).StatusCode==HttpStatusCode.BadRequest,"HTTP card pagination passes cursors to application validation");
+        var visibleColumns=await (await owner.Get("/api/v2/boards/"+data.Board!.Id+"/columns")).Content.ReadFromJsonAsync<JsonElement>();
         Check(visibleColumns.GetProperty("columns").GetArrayLength()==3,"owner discovers board columns through HTTP");
-        var stateSettings=await (await owner.Get("/api/v1/boards/"+data.Board!.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        var stateSettings=await (await owner.Get("/api/v2/boards/"+data.Board!.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
         var boardPath="/boards/"+data.Board.Id;
         Check(stateSettings.GetProperty("boardUrl").GetString()=="https://localhost:7443"+boardPath,"board link uses the configured canonical origin");
         await new Browser(host).Login("owner",destination:boardPath);
         Check(stateSettings.GetProperty("mcpServerUrl").GetString()==OAuthRules.Resource,"board setup advertises the MCP OAuth resource");
         Check(stateSettings.GetProperty("canOrganize").GetBoolean(),"owner receives state setup controls");
-        Check((await stranger.Get("/api/v1/boards/"+data.Board.Id+"/states")).StatusCode==HttpStatusCode.NotFound,"state setup conceals private boards");
-        var extra=Data(await owner.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"Second")));
+        Check((await stranger.Get("/api/v2/boards/"+data.Board.Id+"/states")).StatusCode==HttpStatusCode.NotFound,"state setup conceals private boards");
+        var extra=Data(await owner.Mutate("/api/v2/boards",(e,n)=>new CreateBoardMutation(e,n,"Second")));
         var original=extra.Board!;
-        var beforeRename=await (await owner.Get("/api/v1/boards/"+original.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        var beforeRename=await (await owner.Get("/api/v2/boards/"+original.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
         Check(original.Id!=data.Board.Id && extra.Columns!.Select(c=>c.Name).SequenceEqual(["Ready","Doing","Done"]),"picker creates a separate board with initial states");
         Check(!list.GetProperty("canCreateBoard").GetBoolean() && stateSettings.GetProperty("canRenameBoard").GetBoolean(),"board controls reflect administrator access");
-        Check((await stranger.Mutate("/api/v1/boards",(e,n)=>new CreateBoardMutation(e,n,"Forbidden"))).Outcome==Outcome.PermissionDenied,"non-admin cannot create board");
+        Check((await stranger.Mutate("/api/v2/boards",(e,n)=>new CreateBoardMutation(e,n,"Forbidden"))).Outcome==Outcome.PermissionDenied,"non-admin cannot create board");
         RenameBoardMutation Rename(string e,string n)=>new(e,n,original.Id,"Renamed",original.Administration);
-        Check((await stranger.Mutate("/api/v1/boards/rename",Rename)).Outcome==Outcome.PermissionDenied,"non-admin cannot rename board");
-        Check((await owner.Post("/api/v1/boards/rename",Rename("bad",Guid.NewGuid().ToString("N")),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"board rename requires CSRF");
+        Check((await stranger.Mutate("/api/v2/boards/rename",Rename)).Outcome==Outcome.PermissionDenied,"non-admin cannot rename board");
+        Check((await owner.Post("/api/v2/boards/rename",Rename("bad",Guid.NewGuid().ToString("N")),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"board rename requires CSRF");
         var boardTag=beforeRename.GetProperty("board").GetProperty("administrationIfMatch").GetString()!;
         var stateTag=beforeRename.GetProperty("columns")[0].GetProperty("administrationIfMatch").GetString()!;
         var probe=Rename("unused",Guid.NewGuid().ToString("N"));
         foreach(var badTag in new[]{"*","W/"+boardTag,boardTag+", "+stateTag})
-            Check((await owner.Post("/api/v1/boards/rename",probe,ifMatch:badTag)).StatusCode==HttpStatusCode.BadRequest,
+            Check((await owner.Post("/api/v2/boards/rename",probe,ifMatch:badTag)).StatusCode==HttpStatusCode.BadRequest,
                 "board rename rejects wildcard, weak and multiple validators");
-        Check((await owner.Post("/api/v1/boards/rename",probe,ifMatch:stateTag)).StatusCode==HttpStatusCode.PreconditionFailed,
+        Check((await owner.Post("/api/v2/boards/rename",probe,ifMatch:stateTag)).StatusCode==HttpStatusCode.PreconditionFailed,
             "state validator cannot authorize a board rename");
-        var renameContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var renameContext=await (await owner.Post("/api/v2/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
         var conditional=Rename(renameContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
-        async Task<JsonElement> ConditionalRename()=>await (await owner.Post("/api/v1/boards/rename",conditional,ifMatch:boardTag))
+        async Task<JsonElement> ConditionalRename()=>await (await owner.Post("/api/v2/boards/rename",conditional,ifMatch:boardTag))
             .Content.ReadFromJsonAsync<JsonElement>();
         var savedBoard=(await ConditionalRename()).GetProperty("data").GetProperty("board");
         var renamedBoard=savedBoard.Deserialize<BoardInfo>(JsonSerializerOptions.Web)!;
@@ -208,43 +208,43 @@ internal static class PhaseThreeProof {
             savedBoard.GetProperty("administrationIfMatch").GetString()!=boardTag &&
             (await ConditionalRename()).GetProperty("replayed").GetBoolean(),"conditional rename returns a fresh validator and retries exactly once");
         Check(renamedBoard.Id==original.Id && renamedBoard.Name=="Renamed" && renamedBoard.Administration.Counter==original.Administration.Counter+1,"rename preserves ID and advances board revision");
-        var afterRename=await (await owner.Get("/api/v1/boards/"+renamedBoard.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
+        var afterRename=await (await owner.Get("/api/v2/boards/"+renamedBoard.Id+"/states")).Content.ReadFromJsonAsync<JsonElement>();
         Check(afterRename.GetProperty("boardUrl").GetString()==beforeRename.GetProperty("boardUrl").GetString(),"rename preserves board URL");
-        Check((await owner.Mutate("/api/v1/boards/rename",Rename)).Outcome==Outcome.StalePrecondition,"stale board rename cannot overwrite newer name");
-        var refreshed=await (await owner.Get("/api/v1/boards")).Content.ReadFromJsonAsync<JsonElement>();
+        Check((await owner.Mutate("/api/v2/boards/rename",Rename)).Outcome==Outcome.StalePrecondition,"stale board rename cannot overwrite newer name");
+        var refreshed=await (await owner.Get("/api/v2/boards")).Content.ReadFromJsonAsync<JsonElement>();
         Check(refreshed.GetProperty("canCreateBoard").GetBoolean() && refreshed.GetProperty("boards").EnumerateArray().Any(b=>b.GetProperty("id").GetString()==original.Id && b.GetProperty("name").GetString()=="Renamed"),"picker reads back saved board name");
         await BatchStateChanges(owner,stranger,renamedBoard);
         var editable=data.Columns!.Single(c=>c.Kind=="Intermediate");
-        Check((await owner.Post("/api/v1/states/rename",new RenameStateMutation("bad",Guid.NewGuid().ToString("N"),editable.Id,"Renamed",editable.Administration),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"state rename requires CSRF");
-        var stateRename=await owner.Mutate("/api/v1/states/rename",(e,n)=>new RenameStateMutation(e,n,editable.Id,"Waiting for review",editable.Administration));
+        Check((await owner.Post("/api/v2/states/rename",new RenameStateMutation("bad",Guid.NewGuid().ToString("N"),editable.Id,"Renamed",editable.Administration),csrf:false)).StatusCode==HttpStatusCode.BadRequest,"state rename requires CSRF");
+        var stateRename=await owner.Mutate("/api/v2/states/rename",(e,n)=>new RenameStateMutation(e,n,editable.Id,"Waiting for review",editable.Administration));
         Check(stateRename.Outcome==Outcome.Success && Data(stateRename).Columns![0].Name=="Waiting for review","HTTP setup renames actual state");
-        var stateAdd=await owner.Mutate("/api/v1/states",(e,n)=>new CreateStateMutation(e,n,data.Board.Id,"Blocked",Data(stateRename).Board!.Administration));
+        var stateAdd=await owner.Mutate("/api/v2/states",(e,n)=>new CreateStateMutation(e,n,data.Board.Id,"Blocked",Data(stateRename).Board!.Administration));
         Check(stateAdd.Outcome==Outcome.Success && Data(stateAdd).Columns![0].Kind=="Intermediate","HTTP setup adds free-form state");
-        Check((await stranger.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"hijack"))).Outcome==Outcome.PermissionDenied,"wrong configured subject cannot bootstrap owner access");
-        var created=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card","First description",["ui,ux"," Build ","build"]));
-        var savedCard=await (await owner.Get("/api/v1/cards/"+Data(created).Card!.Id)).Content.ReadFromJsonAsync<Card>();
+        Check((await stranger.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"hijack"))).Outcome==Outcome.PermissionDenied,"wrong configured subject cannot bootstrap owner access");
+        var created=await owner.Mutate("/api/v2/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"private card","First description",["ui,ux"," Build ","build"]));
+        var savedCard=await (await owner.Get("/api/v2/cards/"+Data(created).Card!.Id)).Content.ReadFromJsonAsync<Card>();
         Check(savedCard?.Description=="First description" && savedCard.Tags.SequenceEqual(["BUILD","UI,UX"]),"creation persists description and normalized tags together");
-        var invalid=await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board.Id,data.Columns[0].Id,"invalid","draft",[new string('x',81)]));
+        var invalid=await owner.Mutate("/api/v2/cards",(e,n)=>new CreateCardMutation(e,n,data.Board.Id,data.Columns[0].Id,"invalid","draft",[new string('x',81)]));
         Check(invalid.Outcome==Outcome.InvalidInput,"invalid initial tags reject creation before writing");
-        await owner.Mutate("/api/v1/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"second private card"));
-        var firstPage=await (await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?limit=1")).Content.ReadFromJsonAsync<JsonElement>();
+        await owner.Mutate("/api/v2/cards",(e,n)=>new CreateCardMutation(e,n,data.Board!.Id,data.Columns![0].Id,"second private card"));
+        var firstPage=await (await owner.Get("/api/v2/columns/"+data.Columns![0].Id+"/cards?limit=1")).Content.ReadFromJsonAsync<JsonElement>();
         Check(firstPage.GetProperty("cards").GetArrayLength()==1 && firstPage.GetProperty("nextCursor").ValueKind==JsonValueKind.String,"HTTP card limit yields a bounded page and continuation");
-        var secondPage=await (await owner.Get("/api/v1/columns/"+data.Columns![0].Id+"/cards?limit=1&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!))).Content.ReadFromJsonAsync<JsonElement>();
+        var secondPage=await (await owner.Get("/api/v2/columns/"+data.Columns![0].Id+"/cards?limit=1&cursor="+Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!))).Content.ReadFromJsonAsync<JsonElement>();
         Check(secondPage.GetProperty("cards").GetArrayLength()==1 && secondPage.GetProperty("cards")[0].GetProperty("id").GetString()!=firstPage.GetProperty("cards")[0].GetProperty("id").GetString() && secondPage.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"HTTP cursor advances without duplicate or missing cards");
-        Check((await stranger.Get("/api/v1/cards/"+Data(created).Card!.Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private card");
+        Check((await stranger.Get("/api/v2/cards/"+Data(created).Card!.Id)).StatusCode==HttpStatusCode.NotFound,"second identity cannot read private card");
         await ConditionalCardChanges(owner,firstPage,secondPage);
         var moveCard=firstPage.GetProperty("cards")[0];
         var moveTag=moveCard.GetProperty("contentIfMatch").GetString()!;
         var moveRevision=moveCard.GetProperty("contentState").Deserialize<Revision>(JsonSerializerOptions.Web)!;
-        var sourceOrder=(await (await owner.Get("/api/v1/columns/"+data.Columns[0].Id)).Content.ReadFromJsonAsync<ColumnInfo>())!.Order;
+        var sourceOrder=(await (await owner.Get("/api/v2/columns/"+data.Columns[0].Id)).Content.ReadFromJsonAsync<ColumnInfo>())!.Order;
         var destination=Data(stateAdd).Columns![0];
-        var moveContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        var moveContext=await (await owner.Post("/api/v2/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
         var move=new MoveCardMutation(moveContext.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"),
             moveCard.GetProperty("id").GetString()!,destination.Id,moveRevision,sourceOrder,destination.Order);
-        Check((await owner.Post("/api/v1/cards/move",move,ifMatch:boardTag)).StatusCode==HttpStatusCode.PreconditionFailed &&
-            (await owner.Post("/api/v1/cards/move",move,ifMatch:"*")).StatusCode==HttpStatusCode.BadRequest,
+        Check((await owner.Post("/api/v2/cards/move",move,ifMatch:boardTag)).StatusCode==HttpStatusCode.PreconditionFailed &&
+            (await owner.Post("/api/v2/cards/move",move,ifMatch:"*")).StatusCode==HttpStatusCode.BadRequest,
             "move rejects a board validator and wildcard");
-        var moved=await (await owner.Post("/api/v1/cards/move",move,ifMatch:moveTag)).Content.ReadFromJsonAsync<JsonElement>();
+        var moved=await (await owner.Post("/api/v2/cards/move",move,ifMatch:moveTag)).Content.ReadFromJsonAsync<JsonElement>();
         var movedCard=moved.GetProperty("data").GetProperty("card");
         Check(movedCard.GetProperty("columnId").GetString()==destination.Id && movedCard.GetProperty("contentIfMatch").GetString()!=moveTag,
             "conditional HTTP move returns the destination and fresh content validator");
@@ -256,18 +256,18 @@ internal static class PhaseThreeProof {
         Check(await new Browser(host).Login("owner",badSignature:true)==HttpStatusCode.Unauthorized,"OIDC rejects untrusted signature");
         Check(await new Browser(host).Login("owner",dropCorrelation:true)==HttpStatusCode.Unauthorized,"OIDC rejects callback without correlation cookie");
         var forged=new Browser(host);await forged.Login("owner");forged.CorruptSession();
-        Check((await forged.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"forged session cookie grants no authority");
+        Check((await forged.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"forged session cookie grants no authority");
         var disabled=new Browser(host);await disabled.Login("other-subject");
         using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(host.Directory,"state","db","kanban.db"))) {
             db.Open();using var command=db.CreateCommand();command.CommandText="UPDATE Identities SET Enabled=0 WHERE Subject='other-subject'";command.ExecuteNonQuery();
         }
-        Check((await disabled.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"disabled identity loses existing cookie access immediately");
-        Check(await new Browser(host).Login("other-subject")==HttpStatusCode.Redirect && (await stranger.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"fresh Google login never re-enables a disabled identity");
+        Check((await disabled.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"disabled identity loses existing cookie access immediately");
+        Check(await new Browser(host).Login("other-subject")==HttpStatusCode.Redirect && (await stranger.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"fresh Google login never re-enables a disabled identity");
         Check((await owner.Post("/auth/logout",new{},csrf:false)).StatusCode==HttpStatusCode.BadRequest,"logout requires CSRF");
-        Check((await owner.Post("/auth/logout",new{})).StatusCode==HttpStatusCode.NoContent && (await owner.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"CSRF-protected logout removes session cookie");
+        Check((await owner.Post("/auth/logout",new{})).StatusCode==HttpStatusCode.NoContent && (await owner.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"CSRF-protected logout removes session cookie");
         Check(host.Backchannel.SawPkce,"OIDC code redemption sends PKCE verifier");
         var expiring=new Browser(host);await expiring.Login("owner");host.CookieClock.Utc=host.CookieClock.Utc.AddHours(9);
-        Check((await expiring.Get("/api/v1/boards")).StatusCode==HttpStatusCode.Unauthorized,"expired cookie cannot authorize a request");
+        Check((await expiring.Get("/api/v2/boards")).StatusCode==HttpStatusCode.Unauthorized,"expired cookie cannot authorize a request");
     }
     internal sealed class Harness: IAsyncDisposable {
         public string Directory {get;}=Path.Combine(Path.GetTempPath(),"ptb-human-"+Guid.NewGuid().ToString("N"));
@@ -363,7 +363,7 @@ internal static class PhaseThreeProof {
             return await Send(request);
         }
         public async Task<CommandResult> Mutate(string path,Func<string,string,BoardMutation> make) {
-            var context=await (await Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
+            var context=await (await Post("/api/v2/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
             var mutation=make(context.GetProperty("operationContext").GetString()!,Guid.NewGuid().ToString("N"));
             var content=mutation switch {
                 DeleteCardMutation m=>m.ExpectedContent, RestoreCardMutation m=>m.ExpectedContent,

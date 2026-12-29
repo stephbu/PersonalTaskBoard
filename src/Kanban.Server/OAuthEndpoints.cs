@@ -7,22 +7,22 @@ namespace Kanban.Server;
 
 internal static class OAuthEndpoints {
     public static void MapOAuthFoundation(this WebApplication app) {
-        MapAdmin<SetAgentStatusMutation>(app,"/api/v1/admin/agents/status");
-        MapAdmin<SetClientStatusMutation>(app,"/api/v1/admin/oauth-clients/status");
-        MapAdmin<DeleteClientMutation>(app,"/api/v1/admin/oauth-clients/delete");
-        MapAdmin<SetPrivateAgentAccessMutation>(app,"/api/v1/agents/access");
-        MapAdmin<ProvisionClientMutation>(app,"/api/v1/admin/oauth-clients/provision");
-        MapAdmin<RegisterAgentMutation>(app,"/api/v1/admin/agents");
-        MapAdmin<RegisterClientMutation>(app,"/api/v1/admin/oauth-clients");
-        MapAdmin<RotateCredentialMutation>(app,"/api/v1/admin/credentials/rotate");
-        MapAdmin<RevokeCredentialMutation>(app,"/api/v1/admin/credentials/revoke");
-        app.MapGet("/api/v1/admin/oauth-clients/{id}",async(string id,HttpContext c,IBoardStore store)=> {
+        MapAdmin<SetAgentStatusMutation>(app,"/api/v2/admin/agents/status");
+        MapAdmin<SetClientStatusMutation>(app,"/api/v2/admin/oauth-clients/status");
+        MapAdmin<DeleteClientMutation>(app,"/api/v2/admin/oauth-clients/delete");
+        MapAdmin<SetPrivateAgentAccessMutation>(app,"/api/v2/agents/access");
+        MapAdmin<ProvisionClientMutation>(app,"/api/v2/admin/oauth-clients/provision");
+        MapAdmin<RegisterAgentMutation>(app,"/api/v2/admin/agents");
+        MapAdmin<RegisterClientMutation>(app,"/api/v2/admin/oauth-clients");
+        MapAdmin<RotateCredentialMutation>(app,"/api/v2/admin/credentials/rotate");
+        MapAdmin<RevokeCredentialMutation>(app,"/api/v2/admin/credentials/revoke");
+        app.MapGet("/api/v2/admin/oauth-clients/{id}",async(string id,HttpContext c,IBoardStore store)=> {
             var actor=GoogleIdentity.Actor(c.User)!;
             return await store.TransactAsync(tx=>tx.IsHumanAdministrator(actor) && tx.ReadOAuthClient(id) is {} client &&
                 (client.Confidential || client is {Preauthorized:true,OwnerId:not null}) &&
                 (client.OwnerId is null || client.OwnerId==actor.PrincipalId)?client:null,c.RequestAborted) is {} client?Results.Json(client):Results.NotFound();
         }).RequireAuthorization();
-        MapAdmin<RevokeDelegationMutation>(app,"/api/v1/admin/delegations/revoke");
+        MapAdmin<RevokeDelegationMutation>(app,"/api/v2/admin/delegations/revoke");
         app.MapPost("/oauth/token",Token);
         app.MapPost("/oauth/revoke",Revoke);
         var refreshEnabled=app.Services.GetRequiredService<IRefreshIssuanceGate>().Enabled;
@@ -33,8 +33,8 @@ internal static class OAuthEndpoints {
             authorization_response_iss_parameter_supported=true,token_endpoint_auth_methods_supported=new[]{"none","client_secret_basic"},
             scopes_supported=new[]{OAuthRules.ReadScope,OAuthRules.WriteScope}
         }));
-        app.MapGet("/.well-known/oauth-protected-resource/mcp/v2",()=>Results.Json(new {
-            resource="https://localhost:7443/mcp/v2",authorization_servers=new[]{"https://localhost:7443"},bearer_methods_supported=new[]{"header"},
+        app.MapGet("/.well-known/oauth-protected-resource/mcp/v3",()=>Results.Json(new {
+            resource="https://localhost:7443/mcp/v3",authorization_servers=new[]{"https://localhost:7443"},bearer_methods_supported=new[]{"header"},
             scopes_supported=new[]{OAuthRules.ReadScope,OAuthRules.WriteScope}
         }));
     }
@@ -65,7 +65,7 @@ internal static class OAuthEndpoints {
         if(form["grant_type"]!="client_credentials")return Error("unsupported_grant_type");
         var credential=Basic(context);
         if(credential is null || form.ContainsKey("client_secret") || form.ContainsKey("client_id"))return InvalidClient(context);
-        if(form["resource"]!="https://localhost:7443/mcp/v2")return Error("invalid_target");
+        if(form["resource"]!="https://localhost:7443/mcp/v3")return Error("invalid_target");
         if(OAuthRules.NormalizeScopes(form["scope"]) is null)return Error("invalid_scope");
         var issued=await security.ClientCredentialsAsync(credential.Value.Id,credential.Value.Secret,form["resource"].ToString(),form["scope"].ToString(),context.RequestAborted);
         return issued is null?InvalidClient(context):TokenResponse(issued);

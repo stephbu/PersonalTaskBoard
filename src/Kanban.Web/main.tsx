@@ -31,7 +31,8 @@ function confirmsSelection(saved:string[]|null|undefined,selection:Selection|und
  return Array.isArray(saved)&&saved.length===new Set(selection.columns).size&&selection.columns.every(id=>saved.includes(id));
 }
 function confirmsLimits(saved:AgentGrant,expected:Limits,defaultAll:boolean){
- return confirmsSelection(saved.claimSources,expected.claimSources,defaultAll)&&confirmsSelection(saved.moveDestinations,expected.moveDestinations,defaultAll);
+ return saved.claimSources===null&&saved.moveDestinations===null&&
+   confirmsSelection(saved.claimSources,expected.claimSources,defaultAll)&&confirmsSelection(saved.moveDestinations,expected.moveDestinations,defaultAll);
 }
 function linkedBoard(){
  return /^\/boards\/([a-f0-9]{32})\/?$/i.exec(location.pathname)?.[1];
@@ -62,7 +63,7 @@ function App(){
    if(!name||busy)return;
    setBusy(true);setBoardError("");
    try{
-     const {data}=await mutate<{board:Board}>("/api/v1/boards",{name});
+     const {data}=await mutate<{board:Board}>("/api/v2/boards",{name});
      createdBoard(data.board);
    }catch(e){
      setBoardError(e instanceof Error?e.message:"Could not create the board.",failureTone(e));
@@ -167,11 +168,11 @@ function App(){
  useEffect(()=>{
    let disposed=false;
    async function openBoard(){
-     const session=await request<{csrfToken:string;principalId:string}>("/api/v1/session");
+     const session=await request<{csrfToken:string;principalId:string}>("/api/v2/session");
      if(disposed)return;
      principalId.current=session.principalId;
      csrf.current=session.csrfToken;
-     const result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v1/boards");
+     const result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v2/boards");
      if(disposed)return;
      setCanCreateBoard(result.canCreateBoard);
      setBoards(result.boards);
@@ -180,7 +181,7 @@ function App(){
      // A shared link may point beyond the first page of the picker.
      if(target&&!result.boards.some(board=>board.id===target)){
        try{
-         const linked=await request<{board:Board}>(`/api/v1/boards/${target}/states`);
+         const linked=await request<{board:Board}>(`/api/v2/boards/${target}/states`);
          if(disposed)return;
          rememberBoard(linked.board);
        }catch(e){
@@ -199,15 +200,15 @@ function App(){
  },[]);
  async function refresh(id:string,epoch:number,quiet=false){
  if(loadingMore.current||(quiet&&readsInFlight.current>0))return;const sequence=++readSequence.current;++readsInFlight.current;
- try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean;canManageDeletedCards:boolean}>(`/api/v1/boards/${encodeURIComponent(id)}/states`);
+ try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean;canManageDeletedCards:boolean}>(`/api/v2/boards/${encodeURIComponent(id)}/states`);
  if(epoch!==generation.current||sequence!==readSequence.current)return;
  setCanManageDeleted(result.canManageDeletedCards===true);
  if(!result.canManageDeletedCards)setDeletedOpen(false);
  if(!result.canOrganize)setCanEditCards(false);
  const loaded=await Promise.all(result.columns.map(async c=>{
- let page=await request<Page>(`/api/v1/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}`);
+ let page=await request<Page>(`/api/v2/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}`);
  const target=loadedCounts.current[c.id]??50;
- while(page.nextCursor&&page.cards.length<target){const next=await request<Page>(`/api/v1/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);page={...next,cards:[...page.cards,...next.cards]};}
+ while(page.nextCursor&&page.cards.length<target){const next=await request<Page>(`/api/v2/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);page={...next,cards:[...page.cards,...next.cards]};}
  return [c.id,page] as const;}));
  if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
  }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
@@ -228,7 +229,7 @@ function App(){
    ++readSequence.current;
    setBusy(true);
    try{
-     const next=await request<Page>(`/api/v1/columns/${encodeURIComponent(column.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);
+     const next=await request<Page>(`/api/v2/columns/${encodeURIComponent(column.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);
      if(epoch!==generation.current)return;
      const seen=new Set(page.cards.map(card=>card.id));
      setPages(p=>({...p,[column.id]:{...next,cards:[...page.cards,...next.cards.filter(card=>!seen.has(card.id))]}}));
@@ -263,7 +264,7 @@ function App(){
        throw new Error("Unable to confirm client registration.");
      if(sent.confidential)issuance.present(sent.clientId,result,false);
    }
-   if(operation.path==="/api/v1/admin/oauth-clients/provision"){
+   if(operation.path==="/api/v2/admin/oauth-clients/provision"){
      const sent=JSON.parse(operation.input);
      const data=result.data as {grant?:AgentGrant;grants?:AgentGrant[];security?:{
        principalId?:string;agent?:{id:string};issuedCredential?:unknown;
@@ -285,19 +286,19 @@ function App(){
          throw new Error("Unable to confirm agent authorization.");
      }
    }
-   if(operation.path==="/api/v1/admin/oauth-clients/delete"){
+   if(operation.path==="/api/v2/admin/oauth-clients/delete"){
      const sent=JSON.parse(operation.input) as {clientId:string};
      const data=result.data as {security?:{deletedClientId?:string}};
      if(result.outcome!=="success"||data.security?.deletedClientId!==sent.clientId)
        throw new Error("Unable to confirm client deletion.");
    }
-   if(operation.path==="/api/v1/behavior"){
+   if(operation.path==="/api/v2/behavior"){
      const sent=JSON.parse(operation.input) as {mode:string;hours:number|null};
      const behavior=(result.data as {behavior?:{mode:string;hours:number|null;revision:unknown}})?.behavior;
      if(result.outcome!=="success"||!behavior?.revision||behavior.mode!==sent.mode||behavior.hours!==sent.hours)
        throw new Error("Unable to confirm behavior change.");
    }
-     if(operation.path==="/api/v1/agents/access"){
+     if(operation.path==="/api/v2/agents/access"){
        const sent=JSON.parse(operation.input) as {clientId:string;boards:({boardId:string;role:number}&Limits)[]};
        const data=result.data as {security?:{client?:{id:string;principalId:string;ownerId:string;preauthorized:boolean;administration:unknown}};
          grants?:AgentGrant[]};
@@ -316,7 +317,7 @@ function App(){
  if(pending.current&&(pending.current.path!==path||pending.current.input!==input||pending.current.ifMatch!==ifMatch))throw new ActionWarning("A previous save has an unknown result. Retry its unchanged draft or check the saved board before making another change.");
  if(!pending.current){
  let context:{operationContext:string};
- try{context=await request<{operationContext:string}>("/api/v1/operation-contexts",jsonPost("{}"));}
+ try{context=await request<{operationContext:string}>("/api/v2/operation-contexts",jsonPost("{}"));}
  catch(e){
    if(e instanceof RequestError&&e.status<500)throw e;
    throw new ActionWarning("Could not prepare the save. This change was not sent. Please try again.");
@@ -330,7 +331,7 @@ function App(){
  useEffect(()=>{
    setActivity(undefined);
    if(!selected)return;
-   const url=`/api/v1/cards/${encodeURIComponent(selected.id)}/activity`;
+   const url=`/api/v2/cards/${encodeURIComponent(selected.id)}/activity`;
    let pendingRead:AbortController|undefined;
    async function read(){
      const controller=new AbortController();
@@ -373,7 +374,7 @@ function App(){
    if(busy||!canEditCards||filter.active||pending.current||offline)return;
    setBusy(true);
    try{
-     await mutate("/api/v1/cards/move",change,disconnects.current,undefined,ifMatch);
+     await mutate("/api/v2/cards/move",change,disconnects.current,undefined,ifMatch);
      const name=columns.find(c=>c.id===change.destinationColumnId)?.name;
      if(await refresh(boardId,generation.current))setNotice(`Moved to the bottom of ${name??"the destination state"}.`);
    }catch(e){
@@ -388,7 +389,7 @@ function App(){
    if(busy||!canEditCards)return;
    setBusy(true);
    try{
-     const result=await mutate("/api/v1/cards/rank",change,disconnects.current,undefined,ifMatch);
+     const result=await mutate("/api/v2/cards/rank",change,disconnects.current,undefined,ifMatch);
      acceptMetadata(result.data.card);
      if(await refresh(boardId,generation.current))setNotice("Card priority updated.");
    }catch(e){
@@ -413,10 +414,10 @@ function App(){
  async function move(){if(!selected||!destination||busy||contentReadOnly)return;
  if(title!==selected.title||description!==(selected.description??"")||tags!==selected.tags.join("\n")){setNotice("Save or reconcile your draft before moving this card.","warning");return;}
  const start=disconnects.current;
- setBusy(true);try{requireConnection(start);const [source,target]=await Promise.all([request<Column>(`/api/v1/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v1/columns/${encodeURIComponent(destination)}`)]);
+ setBusy(true);try{requireConnection(start);const [source,target]=await Promise.all([request<Column>(`/api/v2/columns/${encodeURIComponent(selected.columnId)}`),request<Column>(`/api/v2/columns/${encodeURIComponent(destination)}`)]);
  const change=stateMove(selected,boardId,destination,source.order,target.order);
  if(!change)throw new ActionWarning("Reload the card and choose a different state.");
- const result=await mutate("/api/v1/cards/move",change,start,undefined,selected.contentIfMatch);setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
+ const result=await mutate("/api/v2/cards/move",change,start,undefined,selected.contentIfMatch);setSelected(result.data.card);setTags(result.data.card.tags.join("\n"));setDestination("");setActivity(undefined);await refresh(boardId,generation.current);setNotice("Card moved.");}catch(e){error(e);}finally{setBusy(false);}}
  const canDelete=!!activity?.contentIfMatch&&canManageDeleted&&canEditCards&&!claimStatus.locked&&!override&&!editingDraft&&!busy&&!offline&&!pending.current;
  async function lifecycleSaved(path:string,card:Card){
    const deleting=path===deletePath;
@@ -455,7 +456,7 @@ function App(){
  }
  const lifecyclePending=pending.current?.path===deletePath||pending.current?.path===restorePath;
  const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
- async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath||(original.path===registerClientPath&&JSON.parse(original.input).confidential))return;const sameCreate=original.path==="/api/v1/cards"&&creating&&original.input===JSON.stringify(createInput());
+ async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath||(original.path===registerClientPath&&JSON.parse(original.input).confidential))return;const sameCreate=original.path==="/api/v2/cards"&&creating&&original.input===JSON.stringify(createInput());
  if(original.path===deletePath||original.path===restorePath){
    await lifecycleSaved(original.path,confirmed.data.card);
    return;
@@ -464,46 +465,46 @@ function App(){
    await recoverySaved();
    return;
  }
- if(original.path.startsWith("/api/v1/admin/invitations")){
+ if(original.path.startsWith("/api/v2/admin/invitations")){
    setNotice("Invitation change confirmed. Open People → Pending Responses to review it.");return;
  }
- if(original.path==="/api/v1/admin/accounts/status"){
+ if(original.path==="/api/v2/admin/accounts/status"){
    setNotice("Account change confirmed. Reopen All Accounts to review status.");return;
  }
- if(original.path==="/api/v1/grants"||original.path==="/api/v1/admin/members/remove"){
+ if(original.path==="/api/v2/grants"||original.path==="/api/v2/admin/members/remove"){
    setNotice("Membership change confirmed. Reopen People to review access.");return;
  }
- if(original.path==="/api/v1/admin/credentials/revoke"){
+ if(original.path==="/api/v2/admin/credentials/revoke"){
    setNotice("Credential revocation confirmed. Reopen Confidential clients to review access.");return;
  }
- if(original.path==="/api/v1/agents/access"){
+ if(original.path==="/api/v2/agents/access"){
    setNotice("Agent access confirmed. Reopen System settings to review it.");return;
  }
- if(original.path==="/api/v1/behavior"){
+ if(original.path==="/api/v2/behavior"){
    await refresh(boardId,generation.current);
    setNotice("Behavior change confirmed. Reopen settings to review it.");return;
  }
- if(original.path==="/api/v1/admin/oauth-clients/delete"){
+ if(original.path==="/api/v2/admin/oauth-clients/delete"){
    setNotice("Client deletion confirmed. Reopen the client list to review it.");return;
  }
- if(original.path==="/api/v1/admin/agents"||original.path==="/api/v1/admin/agents/status"||original.path===registerClientPath||original.path.startsWith("/api/v1/admin/oauth-clients/")){
+ if(original.path==="/api/v2/admin/agents"||original.path==="/api/v2/admin/agents/status"||original.path===registerClientPath||original.path.startsWith("/api/v2/admin/oauth-clients/")){
    setNotice("Agent change confirmed. Reopen Board setup to review registrations.");return;
  }
  if(confirmed.data.board){
-   if(original.path==="/api/v1/boards"){
+   if(original.path==="/api/v2/boards"){
      if(original.input===JSON.stringify({name:boardName.trim()}))createdBoard(confirmed.data.board);
      else{rememberBoard(confirmed.data.board);setNotice("Board created. Your newer board name is kept.");}
      return;
    }
    rememberBoard(confirmed.data.board);
  }
- if((original.path==="/api/v1/cards/tags"||original.path==="/api/v1/cards/rank")&&selected?.id===confirmed.data.card.id){
+ if((original.path==="/api/v2/cards/tags"||original.path==="/api/v2/cards/rank")&&selected?.id===confirmed.data.card.id){
    const sent=JSON.parse(original.input);
    if(sameRevision(selected.metadata,sent.expectedMetadata))acceptMetadata(confirmed.data.card,sent.tags);
    if(await refresh(boardId,generation.current))setNotice("Original save confirmed. Any newer edits are still in the editor.");
    return;
  }
- if(original.path==="/api/v1/cards/edit"&&selected?.id===confirmed.data.card.id){
+ if(original.path==="/api/v2/cards/edit"&&selected?.id===confirmed.data.card.id){
    const saved=confirmed.data.card;
    const sent=JSON.parse(original.input);
    acceptEdit(saved,selected);
@@ -549,7 +550,7 @@ function App(){
          requireConnection(start);
          let fresh:Activity;
          try{
-           fresh=await request<Activity>(`/api/v1/cards/${encodeURIComponent(original.id)}/activity`);
+           fresh=await request<Activity>(`/api/v2/cards/${encodeURIComponent(original.id)}/activity`);
          }catch(e){
            setActivity(null);
            if(e instanceof RequestError&&e.status===401)throw e;
@@ -566,14 +567,14 @@ function App(){
            if(!sameRecovery(recovery,checked.recovery))
              throw new ActionWarning("Recovery details changed. Review the claim again.");
            if(!window.confirm(`Release “${original.title}” from ${checked.owner}? Another worker can claim it. No card edits will be saved.`))return;
-           await mutate(`/api/v1/admin/claims/${encodeURIComponent(recovery.claimId)}/recover`,
+           await mutate(`/api/v2/admin/claims/${encodeURIComponent(recovery.claimId)}/recover`,
              {reason:override.reason.trim()},start,recovery);
            await recoverySaved();
            return;
          }
          if(!window.confirm(`End the claim held by ${checked.owner} and save changes to “${original.title}”? The reason will appear in card history.`))return;
        }
-       const result=await mutate("/api/v1/cards/edit",override?
+       const result=await mutate("/api/v2/cards/edit",override?
          {...input,overrideReason:override.reason.trim(),expectedLease:override.lease}:input,start,undefined,original.contentIfMatch);
        const saved=result.data.card;
        acceptEdit(saved,original);
@@ -587,7 +588,7 @@ function App(){
        contentSaved=true;
      }
      if(tagsDirty){
-       const result=await mutate("/api/v1/cards/tags",{cardId:original.id,tags:sent,expectedMetadata:original.metadata},
+       const result=await mutate("/api/v2/cards/tags",{cardId:original.id,tags:sent,expectedMetadata:original.metadata},
          start,undefined,original.metadataIfMatch);
        acceptMetadata(result.data.card,sent);
      }
@@ -622,7 +623,7 @@ function App(){
    }
    setBusy(true);
    try{
-     const result=await mutate("/api/v1/cards",input);
+     const result=await mutate("/api/v2/cards",input);
      finishCreate(result.data.card);
      await refresh(boardId,generation.current);
      setNotice(editingDraft?"Card created. Your other card draft is still open.":"Card created.");
@@ -638,9 +639,9 @@ function App(){
    <button disabled={busy} onClick={async()=>{
      setBusy(true);
      try{
-       if(pending.current?.path==="/api/v1/behavior"){
+       if(pending.current?.path==="/api/v2/behavior"){
          const original=pending.current,scope=JSON.parse(original.input).boardId as string|null;
-         const path=scope?`/api/v1/boards/${encodeURIComponent(scope)}/behavior`:"/api/v1/admin/behavior";
+         const path=scope?`/api/v2/boards/${encodeURIComponent(scope)}/behavior`:"/api/v2/admin/behavior";
          const current=await request<{setting:{mode:string;hours:number|null};effectiveHours:number|null;source:string}>(path);
          if(pending.current===original)original.reviewed=true;
          notifyRetry(`Saved behavior: ${current.setting.mode}${current.setting.hours===null?"":` (${current.setting.hours} hours)`}. Effective: ${current.effectiveHours===null?"disabled":`${current.effectiveHours} hours`} (${current.source}).`,"warning");
@@ -652,7 +653,7 @@ function App(){
          notifyRetry("Board refreshed. Check whether the previous save committed before discarding the retry.","warning");
        }
      }catch(e){error(e);}finally{setBusy(false);}
-   }}>{pending.current.path==="/api/v1/behavior"?"Refresh saved behavior":pending.current.path===rotatePath||pending.current.path===registerClientPath?"Refresh board":"Refresh saved cards"}</button>
+   }}>{pending.current.path==="/api/v2/behavior"?"Refresh saved behavior":pending.current.path===rotatePath||pending.current.path===registerClientPath?"Refresh board":"Refresh saved cards"}</button>
    {pending.current.reviewed&&<button disabled={busy} onClick={()=>{
      if(window.confirm("Have you checked whether the previous save committed? Discard this retry only after checking the saved result.")){
        pending.current=null;
@@ -679,7 +680,7 @@ function App(){
  {!boardId&&<option value="">Choose a board</option>}
  {canCreateBoard&&<option value="new-board">＋ New board…</option>}
  {boards.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
- {boardCursor&&<button onClick={async()=>{try{const next=await request<{boards:Board[];nextCursor:string|null}>(`/api/v1/boards?cursor=${encodeURIComponent(boardCursor)}`);setBoards(b=>[...b,...next.boards.filter(item=>!b.some(old=>old.id===item.id))]);setBoardCursor(next.nextCursor);}catch(e){error(e);}}}>More boards</button>}
+ {boardCursor&&<button onClick={async()=>{try{const next=await request<{boards:Board[];nextCursor:string|null}>(`/api/v2/boards?cursor=${encodeURIComponent(boardCursor)}`);setBoards(b=>[...b,...next.boards.filter(item=>!b.some(old=>old.id===item.id))]);setBoardCursor(next.nextCursor);}catch(e){error(e);}}}>More boards</button>}
  {boardId&&<SearchPanel filter={filter}/>}
  {boardId&&<button className="done-toggle" aria-pressed={includeInactiveDone} title="Include inactive Done" aria-label="Include inactive Done" disabled={busy} onClick={()=>setIncludeInactiveDone(!includeInactiveDone)}><Icon name={includeInactiveDone?"eye":"eyeOff"}/>{toolbarLabels&&"Inactive Done"}</button>}
  {(edges.left||edges.right)&&<div className="arrows">{([-1,1] as const).map(dir=>{
@@ -710,8 +711,8 @@ function App(){
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
  </DeletedCards>}
  {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
- {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} pending={pending.current?.path==="/api/v1/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
-   accessPending={pending.current?.path==="/api/v1/agents/access"?JSON.parse(pending.current.input):undefined}
+ {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} pending={pending.current?.path==="/api/v2/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
+   accessPending={pending.current?.path==="/api/v2/agents/access"?JSON.parse(pending.current.input):undefined}
    mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onClose={()=>setSystemOpen(false)}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}
  {creating&&<CardDialog label="New card" busy={busy} onClose={cancelCreate}>
@@ -748,7 +749,7 @@ function App(){
  <div className="card-actions">
  {canManageDeleted&&canEditCards&&!override&&<button type="button" className="delete-card" disabled={!canDelete}
    onClick={()=>void changeDeletion(selected,selected.columnId,true,activity?.contentIfMatch)}><Icon name="trash"/>Delete card</button>}
- <button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||offline||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v1/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button>
+ <button title="Load current card" aria-label="Reload current card" type="button" disabled={busy||offline||!!override||pending.current!==null} onClick={async()=>{setBusy(true);const epoch=generation.current;try{const current=await request<Card>(`/api/v2/cards/${encodeURIComponent(selected.id)}`);if(epoch!==generation.current)return;if(window.confirm("Replace your draft with the current saved card?")){setSelected(current);setTitle(current.title);setDescription(current.description??"");setTags(current.tags.join("\n"));setNotice("Current card loaded.");}}catch(e){error(e);}finally{setBusy(false);}}}><Icon name="refresh"/>Reload</button>
  {canEditCards&&!recovery&&<button form="card-fields" type="submit" className={override?"end-claim":"primary"} disabled={!canSave}>
    {override?"End claim and save":tagsOnly?"Save tags":"Save changes"}
  </button>}

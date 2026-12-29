@@ -1,6 +1,6 @@
 # Phase 4 — OAuth and MCP implementation
 
-This is historical evidence. Legacy interactive enrollment and consent described here have since been removed; see [current setup](codex-cli-setup.md). The live-client observations below do not verify the current private-agent flow.
+This is historical evidence for MCP v2. Legacy interactive enrollment and consent described here have since been removed; see [current setup](copilot-agent-setup.md) and the [v3 migration](contracts/v3/migration.md). The live-client observations below do not verify the current private-agent flow.
 
 Phase 4 is implemented and verified for Codex CLI 0.153.0 with the tested default local credential store/home. The G4 proof and explicit operator approval are complete. Production `VerifiedRefreshGate` advertises and issues refresh tokens only through newly reviewed renewable consent; the explicitly closed regression profile remains tested.
 

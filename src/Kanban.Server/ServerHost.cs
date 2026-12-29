@@ -130,7 +130,7 @@ public static class ServerHost {
                 builder.Services.AddSingleton(sqlite.Transactions);
                 var envelope=new OperationEnvelope(new Dictionary<string,byte[]>{{"v1",PrivateFiles.EnvelopeKey(keys)}},"v1",TimeProvider.System);
                 builder.Services.AddSingleton(envelope);
-                builder.Services.AddMcpServer(o=>o.ServerInfo=new(){Name="PersonalTaskBoard",Version="2.0.0"})
+                builder.Services.AddMcpServer(o=>o.ServerInfo=new(){Name="PersonalTaskBoard",Version="3.0.0"})
                     .WithHttpTransport(o=>o.SessionMode=HttpServerSessionMode.Stateless).WithTools<KanbanTools>()
                     .WithRequestFilters(filters=> {
                         filters.AddListToolsFilter(next=>async(request,ct)=>ContractManifest.Stamp(await next(request,ct)));
@@ -224,32 +224,32 @@ public static class ServerHost {
             var board=JsonSerializer.Deserialize<MutationData>(result.Payload!)!.Board!;
             return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p><a href='/'>Open board</a></p></html>","text/html; charset=utf-8");
         }).RequireAuthorization();
-        app.MapGet("/api/v1/session",(HttpContext c,IAntiforgery csrf)=>Results.Json(new {
+        app.MapGet("/api/v2/session",(HttpContext c,IAntiforgery csrf)=>Results.Json(new {
             principalId=GoogleIdentity.Actor(c.User)!.PrincipalId,csrfToken=csrf.GetAndStoreTokens(c).RequestToken
         })).RequireAuthorization();
-        app.MapPost("/api/v1/operation-contexts",async(ContextRequest request,HttpContext c,MutationPipeline pipeline)=>request.WorkerName is not null || request.SessionHandle is not null?Results.BadRequest():Results.Json(new {
+        app.MapPost("/api/v2/operation-contexts",async(ContextRequest request,HttpContext c,MutationPipeline pipeline)=>request.WorkerName is not null || request.SessionHandle is not null?Results.BadRequest():Results.Json(new {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)
         })).RequireAuthorization();
         app.MapBoardQueries(settings.Origin);
         app.MapInvitations(settings.Origin);
-        app.MapPost("/api/v1/admin/claims/{claimId:guid}/recover", RecoverClaim).RequireAuthorization();
-        MapMutation<ReorderStateMutation>(app,"/api/v1/states/reorder");
-        MapMutation<AddStatesMutation>(app,"/api/v1/states/add");
-        MapMutation<RemoveStateMutation>(app,"/api/v1/states/remove");
-        MapMutation<CreateStateMutation>(app,"/api/v1/states");MapMutation<RenameStateMutation>(app,"/api/v1/states/rename");
-        MapMutation<SetupBoardMutation>(app,"/api/v1/setup");MapMutation<CreateBoardMutation>(app,"/api/v1/boards");
-        MapMutation<RenameBoardMutation>(app,"/api/v1/boards/rename");
-        MapMutation<SetBehaviorMutation>(app,"/api/v1/behavior");
-        MapMutation<CreateCardMutation>(app,"/api/v1/cards");MapMutation<EditCardMutation>(app,"/api/v1/cards/edit");
-        MapMutation<DeleteCardMutation>(app,"/api/v1/admin/cards/delete");
-        MapMutation<RestoreCardMutation>(app,"/api/v1/admin/cards/restore");
-        MapMutation<MoveCardMutation>(app,"/api/v1/cards/move");MapMutation<TagCardMutation>(app,"/api/v1/cards/tags");
-        MapMutation<SetHumanStatusMutation>(app,"/api/v1/admin/accounts/status");
-        MapMutation<RemoveMemberMutation>(app,"/api/v1/admin/members/remove");
-        MapMutation<RankCardMutation>(app,"/api/v1/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v1/grants");
+        app.MapPost("/api/v2/admin/claims/{claimId:guid}/recover", RecoverClaim).RequireAuthorization();
+        MapMutation<ReorderStateMutation>(app,"/api/v2/states/reorder");
+        MapMutation<AddStatesMutation>(app,"/api/v2/states/add");
+        MapMutation<RemoveStateMutation>(app,"/api/v2/states/remove");
+        MapMutation<CreateStateMutation>(app,"/api/v2/states");MapMutation<RenameStateMutation>(app,"/api/v2/states/rename");
+        MapMutation<SetupBoardMutation>(app,"/api/v2/setup");MapMutation<CreateBoardMutation>(app,"/api/v2/boards");
+        MapMutation<RenameBoardMutation>(app,"/api/v2/boards/rename");
+        MapMutation<SetBehaviorMutation>(app,"/api/v2/behavior");
+        MapMutation<CreateCardMutation>(app,"/api/v2/cards");MapMutation<EditCardMutation>(app,"/api/v2/cards/edit");
+        MapMutation<DeleteCardMutation>(app,"/api/v2/admin/cards/delete");
+        MapMutation<RestoreCardMutation>(app,"/api/v2/admin/cards/restore");
+        MapMutation<MoveCardMutation>(app,"/api/v2/cards/move");MapMutation<TagCardMutation>(app,"/api/v2/cards/tags");
+        MapMutation<SetHumanStatusMutation>(app,"/api/v2/admin/accounts/status");
+        MapMutation<RemoveMemberMutation>(app,"/api/v2/admin/members/remove");
+        MapMutation<RankCardMutation>(app,"/api/v2/cards/rank");MapMutation<GrantBoardMutation>(app,"/api/v2/grants");
         if(settings.Owner is not null) {
             app.MapOAuthFoundation();app.MapOAuthConsent();
-            app.MapMcp("/mcp/v2").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
+            app.MapMcp("/mcp/v3").RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute {AuthenticationSchemes=BearerAuthentication.SchemeName});
         }
         // The shell is public. Board data always goes through the authenticated API.
         app.MapGet("/boards/{id}",(string id,HttpContext context)=> {

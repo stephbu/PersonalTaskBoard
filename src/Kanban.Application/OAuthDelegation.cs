@@ -53,11 +53,8 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
         var boards=new List<GrantBoardCap>();
         foreach(var item in selection) {
             if(item.Role is not (BoardRole.Reader or BoardRole.Contributor) || !reviewed.TryGetValue(item.BoardId,out var shown) || !candidates.TryGetValue(item.BoardId,out var candidate) || candidate.MaximumRole<item.Role || shown.MaximumRole<item.Role)return new("access_denied");
-            // A GET rendered in another tab cannot replace this reviewed ceiling.
-            // Current reductions apply now; new capabilities never enter this grant.
-            var columns=shown.Columns.Intersect(candidate.Columns,StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            if(columns.Length==0)return new("access_denied");
-            boards.Add(new(item.BoardId,item.Role,columns));
+            if(!shown.AllStates || !candidate.AllStates)return new("access_denied");
+            boards.Add(new(item.BoardId,item.Role,[],true));
         }
         var scopes=boards.Any(b=>b.Role==BoardRole.Contributor)?pending.Scopes:OAuthRules.ReadScope;
         var grant=tx.SaveDelegation(client.Id,client.PrincipalId,human.PrincipalId,scopes,boards.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray(),pending.RefreshAllowed);
@@ -76,7 +73,7 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
         var stored=tx.ReadCode(OAuthRules.Hash(code));
         if(stored is null || stored.Generation!=tx.Generation || stored.ClientId!=client.Id || stored.RedirectUri!=redirect || stored.Resource!=resource || resource!=OAuthRules.Resource || client.Resource!=resource || !OAuthRules.VerifyPkce(stored.Challenge,verifier))return new("invalid_grant");
         var grant=tx.ReadDelegation(stored.GrantId);
-        if(grant is not {Revoked:false} || grant.Generation!=tx.Generation || grant.PrincipalId!=client.PrincipalId || grant.ClientId!=client.Id || grant.HumanId!=client.OwnerId || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
+        if(grant is not {Revoked:false} || grant.Boards.Any(board=>!board.AllStates) || grant.Generation!=tx.Generation || grant.PrincipalId!=client.PrincipalId || grant.ClientId!=client.Id || grant.HumanId!=client.OwnerId || !tx.IsEnabled(grant.HumanId))return new("invalid_grant");
         if(stored.Consumed) {
             // RFC 6749 4.1.2: deny replay and revoke tokens issued from this code.
             tx.RevokeCodeTokens(stored.Hash);tx.AppendEvents(client.PrincipalId,[],["oauth.code.replayed"],null);
@@ -87,7 +84,7 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
         var family=gate?.Enabled==true && grant.AllowRefresh?tx.CreateRefreshFamily(client.Id,grant.Id,policy.RefreshIdle):null;
         var refresh=family is null?null:OAuthRules.RandomSecret();
         if(refresh is not null)tx.SaveRefresh(new(OAuthRules.Hash(refresh),family!.Id,false,grant.Scopes));
-        tx.SaveAccessToken(new(OAuthRules.Hash(access),tx.Generation,"https://localhost:7443",resource,client.PrincipalId,client.Id,credential?.Id,grant.Id,grant.Scopes,tx.Now+policy.AccessLifetime,false,stored.Hash,family?.Id));
+        tx.SaveAccessToken(new(OAuthRules.AccessTokenHash(access),tx.Generation,"https://localhost:7443",resource,client.PrincipalId,client.Id,credential?.Id,grant.Id,grant.Scopes,tx.Now+policy.AccessLifetime,false,stored.Hash,family?.Id));
         tx.AppendEvents(client.PrincipalId,[],["oauth.code.exchanged"],null);
         return new(null,new(access,(int)policy.AccessLifetime.TotalSeconds,grant.Scopes,refresh));
     },ct);

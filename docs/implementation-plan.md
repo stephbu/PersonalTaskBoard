@@ -177,21 +177,21 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
-[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The [Members view](phase-5-board-api.md#viewing-board-members) lists explicit human grants for Admins and supports [confirmed role changes](phase-5-board-api.md#changing-a-members-role) that preserve state restrictions. Under System settings, the Admin-only Users section separates Authorized Users, Invites and Pending Responses. Admins can [edit state access](phase-5-board-api.md#editing-state-access) independently of role. [All Accounts](phase-5-board-api.md#human-account-status) controls installation-wide human account status. The former legacy agent administration UI is retired.
+[Board grant writes](phase-5-board-api.md#board-grants) support optional grant-specific HTTP validators and required update revisions. The Members view lists explicit human grants and supports confirmed board-role changes. State-specific restrictions have been removed for humans and agents, including existing grants; see [agent setup](copilot-agent-setup.md) for the contract and reconnect transition. Under System settings, the Admin-only Users section separates Authorized Users, Invites and Pending Responses. All Accounts controls installation-wide human account status.
 
 **Remaining Phase 5 work**
 
 | Area | Next deliverable |
 | --- | --- |
 | Invitations and membership | Confirm the invitation journey with separate live Google identities. Verify [membership removal](phase-5-board-api.md#removing-a-member) with the same accounts. |
-| Identity and client administration | Add permission scopes and selected claim sources and move destinations. Extended standalone client redirect configurations remain API-only. |
+| Identity and client administration | Complete live board-role acceptance. Extended standalone client redirect configurations remain API-only. |
 | System settings and private agents | Fresh-database implementation includes owner-bound agents and board/role editing. Changed access revokes existing connections and pending authorizations; unchanged access does not. The owner reported successful VS Code sign-in and board listing, and Copilot CLI independently read a board; complete the remaining live permission and accessibility acceptance, including both clients using a shared registration. Schema-4-to-5 migration is canceled; existing schema-4 databases remain unsupported. |
 | Behavior settings | Global defaults and board overrides now support Done inactivity, explicit disable, reset to inherit and effective value/source, with separate human Admin and board Contributor permissions. Full live accessibility acceptance remains pending. Fresh schema 6 is required; no upgrade is implemented. |
 | Contracts and acceptance | Keep the [human API](phase-5-board-api.md#oauth-administration-contract) current as endpoints are added. Verify actual payloads, permission failures and shared HTTP/MCP outcomes. Complete Chrome and Edge touchscreen, focus and on-screen keyboard acceptance at 1920 × 720 and record the results against the exit criteria below. |
 
 **Work**
 
-- Complete `/api/v1` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
+- Complete `/api/v2` queries/commands and OpenAPI alongside stable bot tool schemas. Preserve one application policy implementation; HTTP and MCP encode the same domain outcomes.
 - Build board picker, name/URL/QR navigation, compact landscape columns, details/edit forms, create/move, tags and actual owner display. Render the agreed plain text and safe links.
 - Verify [same-column priority drag and touch controls](phase-5-board-api.md#same-column-priority-r26) with the same anchor-based command, never numeric partial-list positions. Initially load 50 cards per column and Load more; the server still searches the complete eligible queue for claims.
 - Define cursor/order reconciliation when cards are reranked, moved or deleted between pages. Detect stale traversal and reconcile explicitly without silently dropping or duplicating cards; apply the same query contract to API/MCP and browser loading.
@@ -297,9 +297,9 @@ This is a grouped coverage index, not a substitute for the source requirements o
 | R1.1–R1.7, R6.1, R6.5: shared services, boards, addressing, workspace and scope boundaries | 0–5 | Shared API/MCP policy; idempotent empty-board setup; private additional boards; stable URLs/QRs after rename; no squad authority |
 | R2.1–R2.4, R2.6–R2.7: cards, columns, ordering, rework and claimed edits | 1–2, 5 | Real-storage revision/anchor races; ranked arrivals; protected edits; Done claim rejection and authorized reopening |
 | R2.5, R5.4–R5.5: hiding, counts, search and pagination | 1, 5 | Controlled-time inactivity checks; complete filtered queries; concurrent order/cursor reconciliation; include-hidden/direct-read behavior |
-| R2.8–R2.10: deletion, column removal and history | 1, 5 | Atomic migration/grant cleanup; no permission expansion; restore destination handling; immutable ordered history and deleted-history access checks |
+| R2.8–R2.10: deletion, column removal and history | 1, 5 | Atomic card relocation and legacy-grant cleanup; restore destination handling; immutable ordered history and deleted-history access checks |
 | R3.1–R3.9, R6.2, R6.12, G1: worker processing, revisions, retry and storage | 0–2, 4, 6 | Provider race/rollback suite; preference/capacity/lease/session checks; finite-window replay expiry; restart and restore-generation isolation |
-| R4.1–R4.10, G2–G3: human identity, membership and actor boundaries | 3–5 | Real Google sign-in; default-deny boards; invitation redemption; current grants and column restrictions; human-only denial for bots |
+| R4.1–R4.10, G2–G3: human identity, membership and actor boundaries | 3–5 | Real Google sign-in; default-deny boards; invitation redemption; current board roles; human-only denial for bots |
 | R4.11, OAuth contract F1–F5, G4 | 3–4, 7–8 | Clean-install Admin provisioning; protocol/code/token/lineage tests; consent intersection; per-client refresh/recovery evidence |
 | R5.1–R5.3, R5.6: touch, freshness and disconnects | 5, 7 | Chrome/Edge target-display and keyboard checks; polling preserves drafts/scroll; deliberate conflict reconciliation; no queued offline writes |
 | R6.4: configuration | 0, 5, 7 | Validated bounds/precedence; effective value/source; reset-to-inherit and explicit disabled values; human-only global defaults |

@@ -14,9 +14,11 @@ System settings shows a user's active and disabled private registrations. Disabl
 
 Expand an agent under **My agents** and choose **Edit board access** to change its boards or roles. Saving a change revokes its existing connections and pending authorizations; sign in again to connect with the updated access. Saving an unchanged selection does not revoke connections. The owner's own access reductions still apply immediately.
 
-For each Contributor board, independently select claim sources and move destinations. Each defaults to all authorized states; choosing selected states with none checked denies that capability. Creation also requires destination permission. Selected state IDs do not expand when states are added or renamed. Access remains bounded by the owner's current permissions and the connection's authorization ceiling. Existing selections are retained when a legacy access update omits them; an unavailable previously selected state is not silently discarded.
+Each board role covers all its current and future states. Existing state restrictions no longer apply to humans or agents. An agent remains bounded by the owner's current board role, its own grant and the connection's board/role ceiling.
 
-The MCP sign-in challenge requests both read and write scopes. A Reader-only agent receives read scope; write scope is issued only when requested and at least one authorized board has Contributor access. Each board's role and state permissions still apply, and human Admin authority is never delegated. Connections issued before this change retain their previous scopes; sign in again to request the updated scopes. Client handling of narrowed tokens and refresh must be verified separately.
+The MCP sign-in challenge requests both read and write scopes. A Reader-only agent receives read scope; write scope is issued only when requested and at least one authorized board has Contributor access. Each board's role still applies, and human Admin authority is never delegated. Client handling of narrowed tokens and refresh must be verified separately.
+
+The board-role transition changes the MCP endpoint to `https://localhost:7443/mcp/v3` and the human API to `/api/v2`. Update the generated server configuration in each client and sign in again; workload clients must request a new access token. Existing client registrations remain, but older access tokens, delegated authorizations and pending consent reviews do not authorize the new policy. The old endpoints are not served in parallel.
 
 Choose **Delete client** to permanently remove a private registration. Only its owner can delete it. Deletion invalidates its connections and credentials, removes its board grants, and retires its identity. Activity history and live claims remain; claims expire normally or can be recovered by an administrator. A deleted client ID cannot be reused.
 
@@ -24,7 +26,7 @@ Administrators can delete an individual confidential client under **Service acco
 
 The observed Copilot CLI flow requested `kanban.read`, authenticated and read a board, its columns and a card. On 2026-12-27, the owner reported successful VS Code authentication and a board-list result after the local CA setup. Write scopes, processing and refresh behavior require separate evidence for each client. See the [OAuth contract](oauth-contract.md) and [implementation plan](implementation-plan.md). Configuration format references: [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers).
 
-Current builds require schema 6 on a fresh database. Existing schema-4 and schema-5 data is not migrated. The general Phase 6 snapshot and upgrade safeguards remain in scope for future upgrades.
+Current builds initialize schema 6 and can reopen existing schema-6 databases without a schema migration. Legacy state-selection records remain stored but are ignored by this version. Existing schema-4 and schema-5 data is not migrated. The general Phase 6 snapshot and upgrade safeguards remain in scope for future upgrades. Do not roll back to an older binary without addressing its different permission and token semantics.
 
 ## Troubleshooting localhost TLS
 

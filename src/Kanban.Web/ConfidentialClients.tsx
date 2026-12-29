@@ -9,7 +9,7 @@ import {Icon} from "./Icon";
 type Props=Omit<ComponentProps<typeof AgentDirectory>,"refreshClients">;
 type Client={id:string;name:string;principalId:string;enabled:boolean;agentEnabled:boolean;administration:unknown};
 type Credential={id:string;clientId:string;revoked:boolean;administration:unknown};
-const admin="/api/v1/admin/";
+const admin="/api/v2/admin/";
 
 function Credentials({clientId,locked,revoke}:{
  clientId:string;locked:boolean;revoke:(credential:Credential)=>void

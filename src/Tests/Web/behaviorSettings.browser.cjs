@@ -16,19 +16,19 @@ test('Admin and Contributor behavior controls save and retry unchanged',async t=
       return route.fulfill({path:'src/Kanban.Web/dist'+(pathname==='/'?'/index.html':pathname)});
     let json;
     switch(req.method()+' '+pathname){
-      case 'GET /api/v1/session':json={principalId:'human:owner',csrfToken:'csrf'};break;
-      case 'GET /api/v1/boards':json={boards:[board],canCreateBoard:true};break;
-      case 'GET /api/v1/boards/one/states':json={board,columns,canOrganize:true,canChangeList:true};break;
-      case 'GET /api/v1/columns/ready/cards':
-      case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
-      case 'GET /api/v1/agent-boards':json={entries:[board],nextCursor:null};break;
-      case 'GET /api/v1/agents':json={entries:[],nextCursor:null};break;
-      case 'GET /.well-known/oauth-protected-resource/mcp/v2':json={resource:'https://fixture.invalid/mcp/v2'};break;
+      case 'GET /api/v2/session':json={principalId:'human:owner',csrfToken:'csrf'};break;
+      case 'GET /api/v2/boards':json={boards:[board],canCreateBoard:true};break;
+      case 'GET /api/v2/boards/one/states':json={board,columns,canOrganize:true,canChangeList:true};break;
+      case 'GET /api/v2/columns/ready/cards':
+      case 'GET /api/v2/columns/done/cards':json={cards:[]};break;
+      case 'GET /api/v2/agent-boards':json={entries:[board],nextCursor:null};break;
+      case 'GET /api/v2/agents':json={entries:[],nextCursor:null};break;
+      case 'GET /.well-known/oauth-protected-resource/mcp/v3':json={resource:'https://fixture.invalid/mcp/v3'};break;
       case 'GET /.well-known/oauth-authorization-server':json={grant_types_supported:[]};break;
-      case 'GET /api/v1/admin/behavior':json={setting:global,effectiveHours:global.mode==='disabled'?null:24,source:global.mode==='disabled'?'global':'operator default',canEdit:true};break;
-      case 'GET /api/v1/boards/one/behavior':json={setting:local,effectiveHours:local.mode==='value'?local.hours:null,source:local.mode==='value'?'board':'global',canEdit:true};break;
-      case 'POST /api/v1/operation-contexts':json={operationContext:'test'};break;
-      case 'POST /api/v1/behavior':{
+      case 'GET /api/v2/admin/behavior':json={setting:global,effectiveHours:global.mode==='disabled'?null:24,source:global.mode==='disabled'?'global':'operator default',canEdit:true};break;
+      case 'GET /api/v2/boards/one/behavior':json={setting:local,effectiveHours:local.mode==='value'?local.hours:null,source:local.mode==='value'?'board':'global',canEdit:true};break;
+      case 'POST /api/v2/operation-contexts':json={operationContext:'test'};break;
+      case 'POST /api/v2/behavior':{
         const body=req.postDataJSON();saves.push(body);
         if(saves.length===5)return route.fulfill({status:410,json:{outcome:'operation_expired'}});
         const setting={mode:body.mode,hours:body.hours,revision:{counter:2}};

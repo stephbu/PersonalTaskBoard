@@ -8,7 +8,7 @@ export function BehaviorSettings({boardId,disabled,mutate,onChanged}:Props){
  const [settings,setSettings]=useState<Settings|null>(null);
  const [mode,setMode]=useState("inherit"),[hours,setHours]=useState("24"),[busy,setBusy]=useState(false);
  const [uncertain,setUncertain]=useState(false),[message,setMessage]=useState("");
- const path=boardId?`/api/v1/boards/${encodeURIComponent(boardId)}/behavior`:"/api/v1/admin/behavior";
+ const path=boardId?`/api/v2/boards/${encodeURIComponent(boardId)}/behavior`:"/api/v2/admin/behavior";
  async function load(){
    try{
      const value=await request<Settings>(path);
@@ -23,7 +23,7 @@ export function BehaviorSettings({boardId,disabled,mutate,onChanged}:Props){
    if(value!==null&&(!Number.isFinite(value)||value<=0||value>87600)){setMessage("Enter a number greater than 0 and no more than 87600 hours.");return;}
    setBusy(true);
    try{
-     await mutate("/api/v1/behavior",{boardId:boardId??null,mode,hours:value,expectedAdministration:settings.setting.revision});
+     await mutate("/api/v2/behavior",{boardId:boardId??null,mode,hours:value,expectedAdministration:settings.setting.revision});
      setUncertain(false);
      const loaded=await load();
      try{await onChanged?.();}catch{setMessage("Behavior saved, but the board could not be refreshed.");return;}

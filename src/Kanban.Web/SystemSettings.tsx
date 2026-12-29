@@ -6,7 +6,7 @@ import {Icon} from "./Icon";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {request,RequestError} from "./api";
 import {BehaviorSettings} from "./BehaviorSettings";
-import {AgentPermissions,allSelection,type Limits,type Selection} from "./AgentPermissions";
+import {allSelection,type Limits,type Selection} from "./AgentPermissions";
 
 type Board={id:string;name:string;role:1|2};
 type Redirect={uri:string;dynamicLoopbackPort?:boolean};
@@ -19,7 +19,7 @@ export type AccessPending={clientId:string;boards:Choice[];expectedAdministratio
 type BoardSettings={board:{id:string;name:string};columns:{id:string;name:string}[]};
 type Props={admin:boolean;disabled:boolean;pending?:Pending;accessPending?:AccessPending;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onClose:()=>void};
 type Profile="codex"|"copilot"|"copilot-cli"|"copilot-vscode"|"unknown";
-const provision="/api/v1/admin/oauth-clients/provision";
+const provision="/api/v2/admin/oauth-clients/provision";
 const vscodeCallback="http://127.0.0.1:33418/";
 const vscodeHostedCallback="https://vscode.dev/redirect";
 const profileOf=(id:string):Profile=>id.startsWith("codex-")?"codex":id.startsWith("copilot-cli-")?"copilot-cli":id.startsWith("copilot-vscode-")?"copilot-vscode":id.startsWith("copilot-")?"copilot":"unknown";
@@ -69,8 +69,8 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  useEffect(()=>{const node=dialog.current!;node.showModal();heading.current?.focus();return()=>node.close();},[]);
  async function load(){
    try{
-     const [available,owned,metadata,authorization]=await Promise.all([pages<Board>("/api/v1/agent-boards"),pages<Entry>("/api/v1/agents"),
-       request<{resource:string}>("/.well-known/oauth-protected-resource/mcp/v2"),
+     const [available,owned,metadata,authorization]=await Promise.all([pages<Board>("/api/v2/agent-boards"),pages<Entry>("/api/v2/agents"),
+       request<{resource:string}>("/.well-known/oauth-protected-resource/mcp/v3"),
        request<{grant_types_supported:string[]}>("/.well-known/oauth-authorization-server")]);
      if(!metadata.resource)throw new Error("Missing MCP resource");
      setBoards(available);setClients(owned);setResource(metadata.resource);setRefreshSupported(authorization.grant_types_supported.includes("refresh_token"));setAdminBoard(old=>old||available[0]?.id||"");notify("");
@@ -80,7 +80,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  useEffect(()=>{
    if(!admin||!adminBoard||view!=="Users"){setBoardSettings(null);return;}
    let cancelled=false;setBoardSettings(null);
-   request<BoardSettings>(`/api/v1/boards/${encodeURIComponent(adminBoard)}/states`)
+   request<BoardSettings>(`/api/v2/boards/${encodeURIComponent(adminBoard)}/states`)
     .then(value=>{if(!cancelled)setBoardSettings(value);})
     .catch(()=>{if(!cancelled)notify("Unable to load board administration.","error");});
    return()=>{cancelled=true;};
@@ -107,7 +107,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
    if(locked||pending||accessPending||editing||!entry.client.administration||!window.confirm(`${enabled?"Enable":"Disable"} ${entry.client.name}? ${enabled?"Sign in again.":"Its connections will be revoked."}`))return;
    setBusy(true);
    try{
-     const result=await mutate("/api/v1/admin/oauth-clients/status",{clientId:entry.client.id,enabled,expectedAdministration:entry.client.administration}) as
+     const result=await mutate("/api/v2/admin/oauth-clients/status",{clientId:entry.client.id,enabled,expectedAdministration:entry.client.administration}) as
        {data:{security:{client:{id:string;enabled:boolean;administration:unknown}}}};
      if(result.data.security.client.id!==entry.client.id||result.data.security.client.enabled!==enabled||!result.data.security.client.administration)throw new Error("Unconfirmed status");
      await load();notify(enabled?"Agent enabled. Sign in again.":"Agent disabled and connections revoked.");
@@ -119,7 +119,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
      !window.confirm(`Permanently delete ${entry.client.name}? Its connections and board access will be removed. Existing claims remain until they expire or an administrator recovers them; activity history is retained.`))return;
    setBusy(true);
    try{
-     await mutate("/api/v1/admin/oauth-clients/delete",{clientId:entry.client.id,expectedAdministration:entry.client.administration});
+     await mutate("/api/v2/admin/oauth-clients/delete",{clientId:entry.client.id,expectedAdministration:entry.client.administration});
      setSelected(null);await load();notify("Agent client deleted. Existing claims and history are retained.");
    }catch(e){notify(e instanceof RequestError&&e.status===412?"Agent changed. Reload and review its status.":
      "Deletion unconfirmed. Close settings and use Retry original save before trying again.",failureTone(e));}
@@ -143,7 +143,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
    if(!accessPending&&!window.confirm("Save these permissions? Changed access revokes existing connections and requires sign-in again."))return;
    setBusy(true);
    try{
-     await mutate("/api/v1/agents/access",body);
+     await mutate("/api/v2/agents/access",body);
      setEditing(null);setAccessChoices({});setAccessLimits({});await load();notify("Access saved. If changed, sign in again.");
    }catch(e){notify(e instanceof RequestError&&e.status<500?"Access change rejected. Reload and review your permissions.":
      "Access change unconfirmed. Retry unchanged.",failureTone(e));}
@@ -173,10 +173,6 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
              const next={...choices},value=Number(event.target.value);if(value===0)delete next[board.id];else next[board.id]=value as 1|2;setChoices(next);
            }}><option value={0}>No access</option><option value={1}>Reader</option>{board.role===2&&<option value={2}>Contributor</option>}</select></label>)}
          </fieldset>
-         <fieldset disabled={locked||!!pending}><legend>Contributor state permissions</legend>
-           {boards.filter(board=>choices[board.id]===2).map(board=><AgentPermissions key={board.id} boardId={board.id} boardName={board.name}
-             value={limits[board.id]??{}} onChange={value=>setLimits({...limits,[board.id]:value})}/>)}
-         </fieldset>
          {(profile==="copilot"||profile==="copilot-vscode")&&<><p>Copilot CLI and VS Code use the loopback callback below; VS Code also uses the exact Microsoft-hosted callback https://vscode.dev/redirect. Changing the loopback host, path or varying-port setting can prevent either client from connecting.</p>
            <label>OAuth callback URI<input type="url" required disabled={locked||!!pending} maxLength={2048} value={callback} onChange={event=>setCallback(event.target.value)}/></label>
            <label><input type="checkbox" disabled={locked||!!pending} checked={dynamic} onChange={event=>setDynamic(event.target.checked)}/>Allow varying loopback port</label></>}
@@ -196,10 +192,6 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
                {boards.map(board=><label key={board.id}>{board.name}<select aria-label={`Access to ${board.name}`} value={accessChoices[board.id]??0} onChange={event=>{
                  const next={...accessChoices},value=Number(event.target.value);if(value===0)delete next[board.id];else next[board.id]=value as 1|2;setAccessChoices(next);
                }}><option value={0}>No access</option><option value={1}>Reader</option>{board.role===2&&<option value={2}>Contributor</option>}</select></label>)}
-             </fieldset>
-             <fieldset disabled={locked||!!accessPending}><legend>Contributor state permissions</legend>
-               {boards.filter(board=>accessChoices[board.id]===2).map(board=><AgentPermissions key={board.id} boardId={board.id} boardName={board.name}
-                 value={accessLimits[board.id]??{}} onChange={value=>setAccessLimits({...accessLimits,[board.id]:value})}/>)}
              </fieldset>
              <p>Saving changed access revokes existing connections. Sign in again to connect. Boards or roles you no longer have access to will be removed.</p>
              <button type="submit" disabled={locked}>{accessPending?"Retry access change":"Save access"}</button>

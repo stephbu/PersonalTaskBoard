@@ -29,7 +29,7 @@ export function DeletedCards({children,busy,onClose,boardId,principalId,columns,
    if(!cursor){setPage(null);select("");choose("");}
    try{
      const query=cursor?"?cursor="+encodeURIComponent(cursor):"";
-     const next=await request<Page>(`/api/v1/admin/boards/${encodeURIComponent(boardId)}/deleted-cards${query}`,{signal:controller.signal});
+     const next=await request<Page>(`/api/v2/admin/boards/${encodeURIComponent(boardId)}/deleted-cards${query}`,{signal:controller.signal});
      if(!controller.signal.aborted)setPage(old=>cursor&&old?{...next,entries:[...old.entries,...next.entries]}:next);
    }catch(e){
      if(controller.signal.aborted)return;

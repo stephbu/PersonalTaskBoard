@@ -23,7 +23,7 @@ export function InvitationLanding({token}:{token:string}){
  const csrf=useRef("");
  const pending=useRef<string|null>(null);
  function post<T>(path:string,body:string){
-   return request<T>("/api/v1/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body});
+   return request<T>("/api/v2/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-TOKEN":csrf.current},body});
  }
  function failed(e:unknown){
    if(e instanceof RequestError&&e.status===401){
@@ -35,7 +35,7 @@ export function InvitationLanding({token}:{token:string}){
  useEffect(()=>{
    let active=true;
    async function check(){
-     const session=await request<{csrfToken:string}>("/api/v1/session");
+     const session=await request<{csrfToken:string}>("/api/v2/session");
      if(!active)return;
      csrf.current=session.csrfToken;
      const result=await post<Preview>("invitations/preview",JSON.stringify({token}));

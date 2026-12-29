@@ -19,4 +19,4 @@ cp -R src/Kanban.Web/dist/. src/Kanban.Server/wwwroot/
 sh src/Build/dotnet-build.sh /tmp/ptb-publish
 python3 src/Tests/test_proof_runner.py
 python3 src/Tests/test_local_tls.py
-dotnet run --project src/Tests/Kanban.Tests -c Release --no-build -- --human-contract "$PWD/docs/contracts/human-v1.openapi.json"
+dotnet run --project src/Tests/Kanban.Tests -c Release --no-build -- --human-contract "$PWD/docs/contracts/human-v2.openapi.json"

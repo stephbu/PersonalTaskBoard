@@ -6,7 +6,7 @@ import {failureTone} from "./Notice";
 
 type Account={principalId:string;administrator:boolean;enabled:boolean;administration:unknown};
 type Props=Pick<ComponentProps<typeof Members>,"locked"|"saving"|"notify"|"mutate">;
-const path="/api/v1/admin/accounts";
+const path="/api/v2/admin/accounts";
 
 export function Accounts({locked,saving,notify,mutate}:Props){
  const {page,loading,error,load}=useAdminList<Account>(path,"accounts");

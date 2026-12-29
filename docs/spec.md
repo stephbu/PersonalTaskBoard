@@ -42,7 +42,7 @@ Supporting documents: [implementation plan](implementation-plan.md), [OAuth](oau
 
 **R2.8 — Soft delete/restore.** Admin-only, preserving ID, content, tags and immutable history. Contributors/Readers cannot delete/restore. An active claim must first be explicitly recovered by a human Admin. Deleted cards disappear from normal reads/counts/search/claims; Admins have a separate deleted-card view. Restore unclaimed to the former column at lowest priority, or require an explicit same-board destination if it is gone. Never restore a claim or accept stale mutations against deleted state. No permanent purge initially. Whether exceptional administrative agent grants may delete/restore unclaimed cards is part of G2; normal worker credentials cannot.
 
-**R2.9 — Remove columns.** Ready/Done cannot be removed. Reject intermediate-column removal with active claims. Otherwise require a same-board destination for its cards, and atomically migrate order, clean obsolete grants, remove the column, revise and audit. Never broaden a selected allowlist. Validate claims/order inside the transaction. Proposed placement: append migrated live cards as a group preserving their relative priority. Deleted-card history retains its original references; later restore requires a valid destination if needed.
+**R2.9 — Remove columns.** Ready/Done cannot be removed. Reject intermediate-column removal with active claims. Otherwise require a same-board destination for its cards, and atomically migrate order, clean obsolete legacy grant references, remove the column, revise and audit. Validate claims/order inside the transaction. Proposed placement: append migrated live cards as a group preserving their relative priority. Deleted-card history retains its original references; later restore requires a valid destination if needed.
 
 **R2.10 — History.** Preserve attributed, immutable entries for moves, handoffs, release, recovery, deletion and restore; corrections append rather than edit past entries. Readers/Contributors/Admins read history under board access, except deleted-card history remains Admin-only. Expose newest-first cursor pages of **50 entries** through UI/API/MCP, with Load older. Use a stable event order including generation/change/event index, not timestamp alone. Private security audit details are not ordinary card history. Journal/history/audit are retained indefinitely; future archive storage must preserve retrieval and restore.
 
@@ -119,7 +119,7 @@ Scope domain retry IDs by principal + normalized worker name, or direct-human se
 | Whole-installation snapshot/transfer/restore | Human only (system jobs excepted) | No | No | No |
 | Users, board memberships, OAuth registrations | Admin | No | No | No |
 
-**R4.6 / R4.9 — Boundaries.** Agent claim-source and move-destination grants are independent, refer to stable IDs and narrow explicit board grants. No cross-board moves. Proposed allowlist representation: `all` or `selected`; empty selected grants none and new columns do not expand it. Creation checks destination grants, including Ready. In-place release needs no move-to-Ready permission. Renaming/deleting columns never broadens access.
+**R4.6 / R4.9 — Boundaries.** Reader and Contributor grants cover all current and future states on the granted board for humans and agents. There are no state-specific visibility, claim-source or destination grants. A private agent remains bounded by its owner's current board role, its own board role, its authorized board/role ceiling and OAuth scopes. Cross-board moves are forbidden; claim ownership and human-only operations remain unchanged. Previously state-restricted grants become board-wide.
 
 **R4.8 — Labels.** Coordinator/squad labels confer no permissions or ownership. External coordination obeys the same claim and mutation rules as other agents.
 
@@ -173,7 +173,7 @@ Detailed agreed operational requirements are in [operations.md](operations.md):
 | R6.10 | One-command Compose after setup; WSL2 equivalent; minimal validated configuration |
 | R6.13 | Resolve latest supported .NET LTS at build, coherent SDK/target/runtime, record resolved versions/digests |
 | R6.14 | Verified pre-migration snapshot; failed backup/migration blocks upgrade readiness, not an already-running board on ordinary backup failure |
-| R6.15 | OpenAPI `/api/v1` and explicit stable MCP tool contracts; additive changes only within a version; breaking contract gets explicit migration |
+| R6.15 | Versioned OpenAPI and explicit stable MCP tool contracts; additive changes only within a version; breaking contract gets explicit migration |
 | R6.16 | Startup, liveness, readiness, Admin wellness and configurable OTel traces/metrics/logs via OTLP; collector optional; no sensitive payloads |
 | R6.17 | Phase 8 orchestrated deployment on Kubernetes and Azure Container Apps (ACA), with safe instance replacement, ingress, health probes and verified durable storage |
 

@@ -9,14 +9,14 @@ test('People separates authorized users, new invitations and pending responses',
  page.setDefaultTimeout(5000);
  const board={id:'a'.repeat(32),name:'Trail guide launch'};
  const columns=['Ready','Done'].map(kind=>({id:kind.toLowerCase(),kind,name:kind}));
- const base='/api/v1/admin/boards/'+board.id;
+ const base='/api/v2/admin/boards/'+board.id;
  const recipient='walker@example.test';
  const url='https://fixture.invalid/?invitation#invite=fixture-only';
  const expiresAt='2030-04-30T12:00:00Z';
  const administration={counter:1};
  const writes=[],adminReads=[];
  let enabled=true,serviceDeleted=false;
- let removed=false,scope=null;
+ let removed=false,role=1;
  let pending=[],admin=true,signedIn=true;
  await page.route('**/*',async route=>{
    const req=route.request();
@@ -26,53 +26,53 @@ test('People separates authorized users, new invitations and pending responses',
    if(pathname==='/'||pathname==='/boards/'+board.id)return route.fulfill({path:'src/Kanban.Web/dist/index.html'});
    if(/^\/assets\/[\w.-]+$/.test(pathname))return route.fulfill({path:'src/Kanban.Web/dist'+pathname});
    let json;
-   if(req.method()==='GET'&&pathname.startsWith('/api/v1/admin/'))adminReads.push(pathname);
-   if(req.method()==='POST'&&pathname!=='/api/v1/operation-contexts')writes.push(req.postDataJSON());
+   if(req.method()==='GET'&&pathname.startsWith('/api/v2/admin/'))adminReads.push(pathname);
+   if(req.method()==='POST'&&pathname!=='/api/v2/operation-contexts')writes.push(req.postDataJSON());
    switch(req.method()+' '+pathname){
      case 'GET /auth/login':
        assert.equal(new URL(req.url()).searchParams.get('returnUrl'),'/?invitation');
        signedIn=true;
        return route.fulfill({contentType:'text/html',body:'<script>location.replace("/?invitation")</script>'});
-     case 'GET /api/v1/session':
+     case 'GET /api/v2/session':
        if(!signedIn)return route.fulfill({status:401,json:{}});
        json={principalId:'editor',csrfToken:'test'};break;
-     case 'GET /api/v1/boards':json={boards:[board],canCreateBoard:admin};break;
-     case 'GET /api/v1/agent-boards':json={entries:[{...board,role:admin?2:1}],nextCursor:null};break;
-     case 'GET /api/v1/agents':json={entries:[],nextCursor:null};break;
-     case 'GET /.well-known/oauth-protected-resource/mcp/v2':json={resource:'https://fixture.invalid/mcp/v2'};break;
+     case 'GET /api/v2/boards':json={boards:[board],canCreateBoard:admin};break;
+     case 'GET /api/v2/agent-boards':json={entries:[{...board,role:admin?2:1}],nextCursor:null};break;
+     case 'GET /api/v2/agents':json={entries:[],nextCursor:null};break;
+     case 'GET /.well-known/oauth-protected-resource/mcp/v3':json={resource:'https://fixture.invalid/mcp/v3'};break;
      case 'GET /.well-known/oauth-authorization-server':json={grant_types_supported:['authorization_code']};break;
-     case 'GET /api/v1/boards/'+board.id+'/states':
+     case 'GET /api/v2/boards/'+board.id+'/states':
        assert.equal(new URL(req.url()).searchParams.has('includeClients'),false);
        json={board,columns,canViewMembers:admin};break;
-     case 'GET /api/v1/columns/ready/cards':
-     case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
+     case 'GET /api/v2/columns/ready/cards':
+     case 'GET /api/v2/columns/done/cards':json={cards:[]};break;
      case 'GET '+base+'/members':json={entries:removed?[]:[{enabled:true,grant:{principalId:'google:alex',boardId:board.id,
-       role:1,administration,administrationIfMatch:'"v1"',columns:scope}}]};break;
-     case 'GET /api/v1/admin/accounts':
+       role,administration,administrationIfMatch:'"v1"',columns:null}}]};break;
+     case 'GET /api/v2/admin/accounts':
        json={entries:[{principalId:'owner',administrator:true,enabled:true,administration},
          {principalId:'google:alex',administrator:false,enabled,administration}]};break;
-     case 'GET /api/v1/admin/confidential-clients':
+     case 'GET /api/v2/admin/confidential-clients':
        json={entries:serviceDeleted?[]:[{id:'service-one',name:'Service one',principalId:'agent:one',enabled:true,agentEnabled:true,administration}],nextCursor:null};break;
-     case 'GET /api/v1/admin/credentials':json={entries:[],nextCursor:null};break;
-     case 'POST /api/v1/admin/oauth-clients/delete':
+     case 'GET /api/v2/admin/credentials':json={entries:[],nextCursor:null};break;
+     case 'POST /api/v2/admin/oauth-clients/delete':
        serviceDeleted=true;json={outcome:'success',data:{security:{deletedClientId:'service-one'}}};break;
-     case 'POST /api/v1/admin/accounts/status':
+     case 'POST /api/v2/admin/accounts/status':
        enabled=req.postDataJSON().enabled;json={data:{}};break;
-     case 'POST /api/v1/admin/members/remove':
+     case 'POST /api/v2/admin/members/remove':
        assert.equal(req.headers()['if-match'],'"v1"');
        removed=true;json={data:{}};break;
-     case 'POST /api/v1/grants':
+     case 'POST /api/v2/grants':
        assert.equal(req.headers()['if-match'],'"v1"');
-       scope=req.postDataJSON().columns;
+       role=req.postDataJSON().role;
        json={data:{}};break;
      case 'GET '+base+'/invitations':json={entries:pending};break;
-     case 'POST /api/v1/operation-contexts':json={operationContext:'fixture'};break;
-     case 'POST /api/v1/admin/invitations':
+     case 'POST /api/v2/operation-contexts':json={operationContext:'fixture'};break;
+     case 'POST /api/v2/admin/invitations':
        pending=[{email:recipient,role:1,expiresAt,administration}];
        json={data:{invitation:{url,expiresAt}}};break;
-     case 'POST /api/v1/admin/invitations/cancel':pending=[];json={data:{}};break;
-     case 'POST /api/v1/invitations/preview':json={boardName:board.name,role:1,expiresAt};break;
-     case 'POST /api/v1/invitations/accept':json={data:{grant:{boardId:board.id}}};break;
+     case 'POST /api/v2/admin/invitations/cancel':pending=[];json={data:{}};break;
+     case 'POST /api/v2/invitations/preview':json={boardName:board.name,role:1,expiresAt};break;
+     case 'POST /api/v2/invitations/accept':json={data:{grant:{boardId:board.id}}};break;
      default:return route.fulfill({status:404});
    }
    await route.fulfill({json});
@@ -96,17 +96,14 @@ test('People separates authorized users, new invitations and pending responses',
  await page.getByText('google:alex').waitFor();
  assert.equal(await button('Authorized Users').getAttribute('aria-pressed'),'true');
  await fits();
- await page.getByText('Edit state access').tap();
- assert(await button('Save state access').isDisabled());
- await page.getByLabel('All current and future states').tap();
- await page.getByRole('checkbox',{name:'Done'}).tap();
+ assert.equal(await page.getByText('Edit state access').count(),0);
  await fits();
  page.once('dialog',d=>d.accept());
- await button('Save state access').tap();
- await page.locator('.members article p').getByText('Ready',{exact:true}).waitFor();
+ await button('Make Contributor').tap();
+ await button('Make Reader').waitFor();
  const grant=writes.shift();
- assert.deepEqual(grant.columns,['ready']);
- assert.equal(grant.role,1);
+ assert.equal(grant.columns,null);
+ assert.equal(grant.role,2);
  assert.deepEqual(grant.expectedAdministration,administration);
  page.once('dialog',d=>d.dismiss());
  await button('Remove member').tap();

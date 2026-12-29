@@ -6,10 +6,12 @@ namespace Kanban.Application;
 
 public static partial class OAuthRules {
     public const string CodexCallback="http://127.0.0.1:7444/callback";
-    public const string Issuer="https://localhost:7443",Resource=Issuer+"/mcp/v2";
+    public const string Issuer="https://localhost:7443",Resource=Issuer+"/mcp/v3";
     public const string ReadScope="kanban.read",WriteScope="kanban.write";
     public static string RandomSecret()=>Encode(RandomNumberGenerator.GetBytes(32));
     public static string Hash(string secret)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+    public const string AccessTokenHashPrefix="board-role-v1:";
+    public static string AccessTokenHash(string secret)=>AccessTokenHashPrefix+Hash(secret);
     public static string Encode(byte[] value)=>Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
     public static bool ValidPkceChallenge(string? challenge)=>challenge is {Length:43} && challenge.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
         // A SHA-256 digest occupies exactly 256 bits; reject alternate encodings.

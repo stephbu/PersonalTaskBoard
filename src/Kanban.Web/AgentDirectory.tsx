@@ -9,7 +9,7 @@ type Props={
  locked:boolean;saving:(busy:boolean)=>void;notify:ReturnType<typeof useNotice>[1];
  mutate:(path:string,body:object)=>Promise<unknown>;refreshClients:()=>Promise<void>
 };
-const path="/api/v1/admin/agents";
+const path="/api/v2/admin/agents";
 
 export function AgentDirectory({locked,saving,notify,mutate,refreshClients}:Props){
  const {page,loading,error,load}=useAdminList<Agent>(path,"agents");

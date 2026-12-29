@@ -44,6 +44,6 @@ The helper writes ignored `data/local-settings.json` with mode 0600 and refuses 
 
 For the persistent Apple Containers demo, use [Local demo](local-demo.md).
 
-Reload `/setup`; the existing secure cookie should survive restart. Submit the initial-board form. Repeating setup opens the same named board. Sign in with a second Google account and verify its `/api/v1/boards` response is empty and direct private-column reads return 404. The private operator configuration, downloaded registration, database, certificate and key material must remain excluded from Git and the source-only container context.
+Reload `/setup`; the existing secure cookie should survive restart. Submit the initial-board form. Repeating setup opens the same named board. Sign in with a second Google account and verify its `/api/v2/boards` response is empty and direct private-column reads return 404. The private operator configuration, downloaded registration, database, certificate and key material must remain excluded from Git and the source-only container context.
 
 The committed [Phase 3 evidence](phase-3-human-auth.md) distinguishes deterministic TestServer proofs, Linux container proofs and actual Google/browser evidence. Public origins, WSL2 and Compose remain later deployment work.

@@ -231,7 +231,7 @@ def check(name, directory):
     root_status, root_body = probe(directory, '/')
     assert root_status == 200 and b'PersonalTaskBoard' in root_body
     ready = probe(directory, '/health/ready')[0]
-    assert probe(directory, '/api/v1/boards')[0] == (401 if ready == 200 else 503)
+    assert probe(directory, '/api/v2/boards')[0] == (401 if ready == 200 else 503)
     print('PASS trusted HTTPS, real authentication, UID 1654, zero capabilities, read-only root, bounded resources, loopback publication')
     print('Ready: ' + ('yes' if ready == 200 else 'pending Administrator binding/restart'))
     return ready

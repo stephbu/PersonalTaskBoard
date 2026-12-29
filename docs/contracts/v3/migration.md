@@ -1,0 +1,9 @@
+# Board-role contract migration
+
+The board-role policy replaces human HTTP `/api/v1` with `/api/v2` and MCP application contract 2 at `/mcp/v2` with contract 3 at `/mcp/v3`. The server does not serve the old routes in parallel. Update client URLs and use the [HTTP v2 OpenAPI](../human-v2.openapi.json) and [MCP v3 schema](mcp.json). The MCP resource is `https://localhost:7443/mcp/v3`; the issuer is unchanged.
+
+Reader and Contributor grants cover every current and future state on the board, for humans and agents. This deliberately broadens previously state-restricted grants. Cross-board access, current owner and agent roles, OAuth scopes, authorized board/role ceilings, claim ownership and human-only administration remain enforced. The new API rejects selected-state grant inputs rather than silently accepting a restriction it cannot enforce. Historical operation replays can still contain old selections; reread current access before interpreting a receipt as current state.
+
+Update each MCP configuration to the new resource and sign in again. Service accounts obtain a new access token. Prior bearer tokens, delegated grants, codes, refresh credentials and state-scoped consent reviews cannot authorize the new policy. Existing client registrations and board data remain in schema 6. Legacy selection rows and old client resource values are retained on disk but interpreted under the new policy; this is not a schema migration or a portable backup.
+
+Do not roll back to an old binary as an automatic recovery procedure: it interprets retained selections and token records under the old policy and can revive old credentials. Plan and verify credential revocation and data recovery separately. The Phase 6 verified snapshot and schema-upgrade safeguards are still required for database migrations.

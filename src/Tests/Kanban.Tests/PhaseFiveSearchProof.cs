@@ -39,8 +39,8 @@ internal static class PhaseFiveSearchProof {
         do{var page=await search.ReadAsync(f.Owner,board.Id,new(IncludeDone:true),7,cursor);Check(page.Outcome==Outcome.Success,"bounded search page succeeds");all.AddRange(page.Cards);cursor=page.NextCursor;}while(cursor is not null);
         Check(all.Count==54&&all.Select(c=>c.Id).Distinct().Count()==54&&all[^1].ColumnId==done.Id,"complete traversal is unique and ordered by state then priority");
         var reader=new PhaseOneProof.Actor("search-reader",true,"reader-session");f.Identity(reader.PrincipalId);
-        await f.Command((e,n)=>new GrantBoardMutation(e,n,reader.PrincipalId,board.Id,BoardRole.Reader,[ready.Id]));
-        Check((await search.ReadAsync(reader,board.Id,new("state:Doing",IncludeDone:true))).Cards.Length==0,"selected-column grants filter before paging");
+        await f.Command((e,n)=>new GrantBoardMutation(e,n,reader.PrincipalId,board.Id,BoardRole.Reader,null));
+        Check((await search.ReadAsync(reader,board.Id,new("state:Doing",IncludeDone:true))).Cards.Length==1,"board Readers can search every state");
         Check((await search.ReadAsync(reader,"missing-board",new())).Outcome==Outcome.PermissionDenied,"inaccessible and missing boards reveal no search data");
         var pending=await search.ReadAsync(f.Owner,board.Id,new(),1);
         var changedCard=pending.Cards[0];await f.Command((e,n)=>new EditCardMutation(e,n,changedCard.Id,"changed match",null,changedCard.ContentState));

@@ -60,12 +60,17 @@ internal static class BoardStatesProof {
         Check((await f.App.ExecuteAsync(f.Owner,deletion)).Outcome==Outcome.Success && (await f.App.ExecuteAsync(f.Owner,deletion)).Replayed,"delete replay succeeds");
         var limited=new PhaseOneProof.Actor("limited",true,"browser");
         f.Identity(limited.PrincipalId);
-        var grant=await f.Command((e,n)=>new GrantBoardMutation(e,n,limited.PrincipalId,board.Id,BoardRole.Contributor,[source.Id],
-            ClaimSources:new(false,[source.Id]),MoveDestinations:new(false,[source.Id])));
+        var grant=await f.Command((e,n)=>new GrantBoardMutation(e,n,limited.PrincipalId,board.Id,BoardRole.Reader,null));
+        f.Sql($"""
+            UPDATE BoardGrants SET AllColumns=0,ClaimAllColumns=0,DestinationAllColumns=0 WHERE PrincipalId='{limited.PrincipalId}' AND BoardId='{board.Id}';
+            INSERT INTO ColumnGrants VALUES('{limited.PrincipalId}','{board.Id}','{source.Id}');
+            INSERT INTO ClaimSourceGrants VALUES('{limited.PrincipalId}','{board.Id}','{source.Id}');
+            INSERT INTO MoveDestinationGrants VALUES('{limited.PrincipalId}','{board.Id}','{source.Id}');
+            """);
         Check(grant.Outcome==Outcome.Success &&
             (await f.App.ExecuteAsync(limited,new CreateStateMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,"Extra",settings.Board.Administration))).Outcome==Outcome.PermissionDenied &&
             (await f.App.ExecuteAsync(limited,new AddStatesMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),board.Id,["Extra"],settings.Board.Administration))).Outcome==Outcome.PermissionDenied,
-            "restricted Contributor cannot add via either endpoint");
+            "Reader cannot add via either endpoint");
         await f.Store.Transactions.TransactAsync(tx=>{
             tx.AppendEvents(f.Owner.PrincipalId,[new(board.Id,source.Id,first.Id)],Enumerable.Repeat("card.test",51).ToArray(),null);
             return true;
@@ -92,7 +97,7 @@ internal static class BoardStatesProof {
         Check(f.Number($"SELECT COUNT(*) FROM History WHERE ResourceId='{deleted.Id}' AND EventType='card.deleted_state_removed' AND Reason='{source.Id}'")==1 &&
             await f.App.ReadCardAsync(f.Owner,deleted.Id)==null,"deleted card retains removed state reference and stays hidden");
         Check(await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(limited.PrincipalId,board.Id) is
-            { Columns: [], ClaimSources: [], MoveDestinations: [], Administration.Counter: 2 }),"grant cleanup preserves empty selections and revises grant");
+            { Columns: null, ClaimSources: null, MoveDestinations: null, Administration.Counter: 2 }),"legacy state selections are cleaned up without restricting the board grant");
         Check((await f.App.ListDeletedCardsAsync(f.Owner,board.Id)).Entries.Single().FormerStateRemoved,
             "deleted view flags a removed former state");
         var hidden=(await f.App.ReadCardAsync(f.Owner,deleted.Id,true))!;

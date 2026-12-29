@@ -1,5 +1,7 @@
 # Phase 3 — Human sign-in and owner setup
 
+This is historical Phase 3 evidence. The current human API is [HTTP v2](contracts/human-v2.openapi.json); see the [board-role migration](contracts/v3/migration.md).
+
 Implemented 2026-12-16 after Phase 2 commit `12c8f02`. Phase 3 exit evidence is complete, including the live second-account privacy check. The standards/specification review and follow-up fixes are recorded in [the review](phase-3-review.md).
 
 ## Authentication and authorization

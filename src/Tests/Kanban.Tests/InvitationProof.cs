@@ -12,7 +12,7 @@ internal static class InvitationProof {
         Console.WriteLine("PASS Invitation "+name);
     }
     static async Task<string> Context(Browser user) {
-        using var response=await user.Post("/api/v1/operation-contexts",new{});
+        using var response=await user.Post("/api/v2/operation-contexts",new{});
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operationContext").GetString()!;
     }
     static string Nonce()=>Guid.NewGuid().ToString("N");
@@ -27,11 +27,11 @@ internal static class InvitationProof {
         await using var host=await PhaseThreeProof.Harness.Start("owner",checkTls:false);
         var admin=new Browser(host);
         await admin.Login("owner");
-        var board=await admin.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"Trails"));
+        var board=await admin.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"Trails"));
         var boardId=JsonSerializer.Deserialize<MutationData>(board.Payload!)!.Board!.Id;
         const string email="recipient@example.test";
-        const string create="/api/v1/admin/invitations",accept="/api/v1/invitations/accept",preview="/api/v1/invitations/preview";
-        var list=$"/api/v1/admin/boards/{boardId}/invitations";
+        const string create="/api/v2/admin/invitations",accept="/api/v2/invitations/accept",preview="/api/v2/invitations/preview";
+        var list=$"/api/v2/admin/boards/{boardId}/invitations";
         async Task<Browser> Login(string subject,string address,bool verified=true) {
             host.Backchannel.Email=address;host.Backchannel.EmailVerified=verified;
             var user=new Browser(host);await user.Login(subject);return user;
@@ -74,7 +74,7 @@ internal static class InvitationProof {
         await Success(await admin.Post(create+"/cancel",new CancelInvitation(await Context(admin),Nonce(),boardId,revision)));
         Check((await admin.Post(create,new InviteMember(await Context(admin),Nonce(),boardId,email,BoardRole.Contributor,revision))).StatusCode==HttpStatusCode.PreconditionFailed,
             "stale Show link cannot recreate a canceled invitation");
-        const string remove="/api/v1/admin/members/remove";
+        const string remove="/api/v2/admin/members/remove";
         var original=joined.GetProperty("data").GetProperty("grant").Deserialize<GrantInfo>(JsonSerializerOptions.Web)!;
         var command=new RemoveMemberMutation(await Context(admin),Nonce(),original.PrincipalId,boardId,original.Administration);
         var tag=RevisionCodec.StrongTag(original.Administration);
@@ -88,9 +88,9 @@ internal static class InvitationProof {
         await Success(await admin.Post(remove,command,ifMatch:tag));
         var afterRemoval=await Version();
         Check(afterRemoval==beforeRemoval+1,"removal advances membership cursor");
-        var states=$"/api/v1/boards/{boardId}/states";
+        var states=$"/api/v2/boards/{boardId}/states";
         Check(!(await recipient.Get(states)).IsSuccessStatusCode &&
-            (await Success(await admin.Get($"/api/v1/admin/boards/{boardId}/members"))).GetProperty("entries").GetArrayLength()==0,
+            (await Success(await admin.Get($"/api/v2/admin/boards/{boardId}/members"))).GetProperty("entries").GetArrayLength()==0,
             "removal takes effect in existing session");
         var fresh=await Success(await admin.Post(create,request with {operationNonce=Nonce()}));
         var newToken=Token(fresh.GetProperty("data").GetProperty("invitation").GetProperty("url").GetString()!);
@@ -104,7 +104,7 @@ internal static class InvitationProof {
         await Storage(host.App.Services.GetRequiredService<IInvitationProtector>());
     }
     static async Task AccountStatus(Browser admin,Browser recipient,string id,string states) {
-        const string accounts="/api/v1/admin/accounts",status=accounts+"/status";
+        const string accounts="/api/v2/admin/accounts",status=accounts+"/status";
         async Task<HumanAccount[]> List()=>(await Success(await admin.Get(accounts))).GetProperty("entries")
             .Deserialize<HumanAccount[]>(JsonSerializerOptions.Web)!;
         var entries=await List();

@@ -24,7 +24,7 @@ export function People(props:Props){
    if(view!=="Pending Responses")return;
    const controller=new AbortController();
    setPending(null);setError(false);
-   request<{entries:Pending[]}>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/invitations",{signal:controller.signal})
+   request<{entries:Pending[]}>("/api/v2/admin/boards/"+encodeURIComponent(boardId)+"/invitations",{signal:controller.signal})
     .then(page=>{if(!controller.signal.aborted)setPending(page.entries);})
     .catch(()=>{if(!controller.signal.aborted)setError(true);});
    return ()=>controller.abort();
@@ -34,7 +34,7 @@ export function People(props:Props){
    if(locked||!recipient.trim())return;
    saving(true);setLink(null);
    try{
-     const {data}=await mutate("/api/v1/admin/invitations",{boardId,email:recipient.trim(),role:access,expectedAdministration}) as {data:{invitation:Link}};
+     const {data}=await mutate("/api/v2/admin/invitations",{boardId,email:recipient.trim(),role:access,expectedAdministration}) as {data:{invitation:Link}};
      setEmail(recipient.trim());setRole(access);setLink(data.invitation);select("Invites");
    }catch(e){
      notify(e instanceof RequestError&&e.status===409?"A different role is pending. Cancel that invitation first.":
@@ -45,7 +45,7 @@ export function People(props:Props){
    if(locked||!window.confirm(`Cancel the invitation for ${item.email} on “${boardName}”? All copies of the link will stop working.`))return;
    saving(true);
    try{
-     await mutate("/api/v1/admin/invitations/cancel",{boardId,expectedAdministration:item.administration});
+     await mutate("/api/v2/admin/invitations/cancel",{boardId,expectedAdministration:item.administration});
      notify("Invitation canceled.");
    }catch(e){notify("Could not confirm cancellation. Review the updated list.",failureTone(e));}
    finally{saving(false);reload(n=>n+1);}

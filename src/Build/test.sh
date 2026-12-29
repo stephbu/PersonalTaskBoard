@@ -64,7 +64,7 @@ case "$command" in
     if [[ $# -ne 0 ]]; then usage; exit 2; fi
     python3 src/Build/check-contracts.py
     backend_build
-    proof --human-contract "$PWD/docs/contracts/human-v1.openapi.json"
+    proof --human-contract "$PWD/docs/contracts/human-v2.openapi.json"
     ;;
   local-tls)
     if [[ $# -ne 0 ]]; then usage; exit 2; fi

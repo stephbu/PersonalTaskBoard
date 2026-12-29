@@ -125,7 +125,8 @@ internal sealed partial class SqliteBoardTransaction {
     public OAuthClient? ReadOAuthClient(string id) {
         var row=Rows("SELECT Name,PrincipalId,Confidential,Redirects,Enabled,Revision,Resource,Preauthorized,OwnerId FROM OAuthClients WHERE Id=$id",("id",id)).SingleOrDefault();
         return row is null?null:new(id,(string)row[0],(string)row[1],(long)row[2]==1,JsonSerializer.Deserialize<RegisteredRedirect[]>((string)row[3])!,
-            (long)row[4]==1,Version("oauth-client:"+id,RevisionDomain.Administration,(long)row[5]),(string)row[6],(long)row[7]==1,row[8] as string);
+            (long)row[4]==1,Version("oauth-client:"+id,RevisionDomain.Administration,(long)row[5]),
+            (string)row[6]=="https://localhost:7443/mcp/v2"?OAuthRules.Resource:(string)row[6],(long)row[7]==1,row[8] as string);
     }
     public OAuthClient RegisterOAuthClient(string id,string name,string principalId,bool confidential,RegisteredRedirect[] redirects,bool preauthorized=false,string? ownerId=null) {
         Execute("INSERT INTO OAuthClients(Id,Name,Resource,PrincipalId,Confidential,Redirects,Preauthorized,OwnerId) VALUES($id,$name,$resource,$principal,$confidential,$redirects,$preauthorized,$owner)",
@@ -170,10 +171,10 @@ VALUES($hash,$generation,$issuer,$resource,$principal,$client,$credential,$grant
                 ReadHuman(actor.PrincipalId) is { Enabled:true } human && human.Administration.Counter==revision;
         if(!IsEnabled(actor.PrincipalId)) return false;
         if(actor.Authorization is null) return true;
-        if(actor.IsDirectHuman) return false;
+        if(actor.IsDirectHuman || !actor.Authorization.TokenHash.StartsWith(OAuthRules.AccessTokenHashPrefix,StringComparison.Ordinal)) return false;
         var token=ReadAccessToken(actor.Authorization.TokenHash);
         if(token is null || token.PrincipalId!=actor.PrincipalId || token.Revoked || token.Generation!=Generation || token.ExpiresAt<=Now ||
-            token.Issuer!="https://localhost:7443" || token.Resource!="https://localhost:7443/mcp/v2" || OAuthRules.NormalizeScopes(token.Scopes)!=token.Scopes) return false;
+            token.Issuer!="https://localhost:7443" || token.Resource!="https://localhost:7443/mcp/v3" || OAuthRules.NormalizeScopes(token.Scopes)!=token.Scopes) return false;
         if(token.FamilyId is not null) {
             var family=ReadRefreshFamily(token.FamilyId);
             if(family is null || family.Revoked || family.Generation!=Generation || family.ClientId!=token.ClientId || family.GrantId!=token.GrantId || family.IdleExpiresAt<=Now)return false;
@@ -186,7 +187,7 @@ VALUES($hash,$generation,$issuer,$resource,$principal,$client,$credential,$grant
         if(token.GrantId is null)return client.Confidential;
         if(client is not {Confidential:false,Preauthorized:true,OwnerId:not null})return false;
         var grant=ReadDelegation(token.GrantId);
-        return grant is {Revoked:false} && grant.Generation==Generation && grant.ClientId==client.Id && grant.PrincipalId==actor.PrincipalId && grant.HumanId==client.OwnerId && IsEnabled(grant.HumanId) && token.Scopes.Split(' ').All(s=>grant.Scopes.Split(' ').Contains(s,StringComparer.Ordinal));
+        return grant is {Revoked:false} && grant.Boards.All(board=>board.AllStates) && grant.Generation==Generation && grant.ClientId==client.Id && grant.PrincipalId==actor.PrincipalId && grant.HumanId==client.OwnerId && IsEnabled(grant.HumanId) && token.Scopes.Split(' ').All(s=>grant.Scopes.Split(' ').Contains(s,StringComparer.Ordinal));
     }
     bool TokenAllows(IAuthenticatedActor actor,ResourceAccess resource,BoardRole minimum) {
         if(actor.Authorization is null) return true;

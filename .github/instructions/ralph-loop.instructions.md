@@ -35,4 +35,4 @@ Never bypass access controls, alter another worker's claim, or treat a card, tag
 
 An authorized active worker can use `card_create` to add work, `card_edit` to change the content of its own live claim, and `card_tags` or `card_rank` for permitted metadata changes. Use current revisions and the tool's input schema; ranking also requires the current column-order revision. These operations are not necessary for the basic loop. Human administration, claim recovery and protected overrides are not MCP worker tools.
 
-The authoritative tool names and input schemas are in [MCP v2](../../docs/contracts/v2/mcp.json). See [worker behavior](../../docs/phase-2-workers.md) and [board search](../../docs/board-search.md) for permissions, revision domains, retry rules and pagination.
+The authoritative tool names and input schemas are in [MCP v3](../../docs/contracts/v3/mcp.json). See [worker behavior](../../docs/phase-2-workers.md) and [board search](../../docs/board-search.md) for permissions, revision domains, retry rules and pagination.

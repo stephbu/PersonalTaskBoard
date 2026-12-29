@@ -24,7 +24,7 @@ internal sealed class BearerAuthentication(IOptionsMonitor<AuthenticationSchemeO
         if(headers.Count!=1 || !headers.ToString().StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase))return AuthenticateResult.Fail("Invalid bearer credential");
         var token=headers.ToString()[7..];
         if(token.Length!=43 || token.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not '-' and not '_'))return AuthenticateResult.Fail("Invalid bearer credential");
-        var hash=OAuthRules.Hash(token);
+        var hash=OAuthRules.AccessTokenHash(token);
         var actor=await store.TransactAsync<BearerActor?>(tx=> {
             var stored=tx.ReadAccessToken(hash);
             if(stored is null)return null;
@@ -37,7 +37,7 @@ internal sealed class BearerAuthentication(IOptionsMonitor<AuthenticationSchemeO
     }
     protected override Task HandleChallengeAsync(AuthenticationProperties properties) {
         Response.StatusCode=401;
-        Response.Headers.WWWAuthenticate="Bearer resource_metadata=\"https://localhost:7443/.well-known/oauth-protected-resource/mcp/v2\", scope=\"kanban.read kanban.write\"";
+        Response.Headers.WWWAuthenticate="Bearer resource_metadata=\"https://localhost:7443/.well-known/oauth-protected-resource/mcp/v3\", scope=\"kanban.read kanban.write\"";
         return Task.CompletedTask;
     }
 }

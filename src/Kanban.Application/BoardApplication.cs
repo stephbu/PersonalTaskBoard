@@ -63,13 +63,13 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         RankCardMutation m => m,
         SetHumanStatusMutation m when !string.IsNullOrWhiteSpace(m.PrincipalId)=>m,
         RemoveMemberMutation m when !string.IsNullOrWhiteSpace(m.BoardId)&&!string.IsNullOrWhiteSpace(m.PrincipalId)=>m,
-        GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor => m with { Columns = m.Columns?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), ClaimSources=Selection(m.ClaimSources), MoveDestinations=Selection(m.MoveDestinations) },
+        GrantBoardMutation m when m.Role is BoardRole.Reader or BoardRole.Contributor && m.Columns is null => m with { ClaimSources=Selection(m.ClaimSources), MoveDestinations=Selection(m.MoveDestinations) },
         _ => throw new ArgumentException("Invalid mutation")
     };
     static ColumnSelection? Selection(ColumnSelection? selection) {
         if(selection is null) return null;
-        if(selection.Columns is null || selection.Columns.Length>200 || (selection.All && selection.Columns.Length>0)) throw new ArgumentException("Invalid column selection");
-        return selection with { Columns=selection.Columns.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+        if(selection.Columns is not {Length:0} || !selection.All) throw new ArgumentException("State restrictions are not supported");
+        return selection;
     }
     static string Text(string text, int maximum) {
         ArgumentNullException.ThrowIfNull(text);
@@ -260,18 +260,15 @@ public sealed class BoardApplication(IBoardStore store, MutationPipeline pipelin
         }
         if (request is GrantBoardMutation grant) {
             if(tx.IsPrivateAgent(grant.PrincipalId))return new(Outcome.PermissionDenied);
-            if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId) ||
-                (new[]{grant.Columns,grant.ClaimSources?.Columns,grant.MoveDestinations?.Columns}.Any(list=>list is not null && list.Any(id=>tx.ReadColumn(id)?.BoardId!=grant.BoardId)))) return new(Outcome.InvalidInput);
+            if (tx.ReadBoard(grant.BoardId) is null || !tx.IsEnabled(grant.PrincipalId)) return new(Outcome.InvalidInput);
             var old = tx.ReadGrant(grant.PrincipalId, grant.BoardId);
-            var claimSources=grant.ClaimSources is null?old?.ClaimSources:grant.ClaimSources.All?null:grant.ClaimSources.Columns;
-            var destinations=grant.MoveDestinations is null?old?.MoveDestinations:grant.MoveDestinations.All?null:grant.MoveDestinations.Columns;
             if (old is not null) {
                 if (grant.ExpectedAdministration is null) return new(Outcome.MissingPrecondition);
                 if (grant.ExpectedAdministration != old.Administration) return new(Outcome.StalePrecondition);
             } else if (grant.ExpectedAdministration is not null) return new(Outcome.StalePrecondition);
-            if (old is not null && old.Role == grant.Role && JsonSerializer.Serialize(old.Columns) == JsonSerializer.Serialize(grant.Columns) && JsonSerializer.Serialize(old.ClaimSources)==JsonSerializer.Serialize(claimSources) && JsonSerializer.Serialize(old.MoveDestinations)==JsonSerializer.Serialize(destinations))
+            if (old is not null && old.Role == grant.Role)
                 return new(Outcome.Success, new(Grant: old), Access: [new(grant.BoardId)]);
-            var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, grant.Columns, claimSources, destinations, old);
+            var saved = tx.WriteGrant(grant.PrincipalId, grant.BoardId, grant.Role, null, null, null, old);
             return new(Outcome.Success, new(Grant: saved), true, ["grant.changed"], [new(grant.BoardId)]);
         }
         var id = request switch { EditCardMutation m => m.CardId, TagCardMutation m => m.CardId, RankCardMutation m => m.CardId, MoveCardMutation m => m.CardId, _ => "" };

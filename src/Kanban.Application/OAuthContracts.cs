@@ -45,9 +45,9 @@ public interface IOAuthTransaction {
 public sealed record AuthorizationRequest(string ClientId,string RedirectUri,string Resource,string Scope,string ResponseType,string CodeChallenge,string CodeChallengeMethod,string State);
 public sealed record AuthorizationStart(string? Error,string? Continuation=null,string? SafeRedirect=null,string? State=null);
 public sealed record PendingAuthorization(string Hash,string ClientId,string RedirectUri,string Resource,string Scopes,string Challenge,string State,DateTimeOffset ExpiresAt,string? HumanId=null,string? HumanSession=null,bool Completed=false,Guid Generation=default,ConsentBoard[]? ReviewedBoards=null,string? ReviewHash=null,bool RefreshAllowed=false);
-public sealed record ConsentBoard(BoardInfo Board,BoardRole MaximumRole,string[] Columns);
+public sealed record ConsentBoard(BoardInfo Board,BoardRole MaximumRole,string[] Columns,bool AllStates=false);
 public sealed record ConsentSelection(string BoardId,BoardRole Role);
-public sealed record GrantBoardCap(string BoardId,BoardRole Role,string[] Columns);
+public sealed record GrantBoardCap(string BoardId,BoardRole Role,string[] Columns,bool AllStates=false);
 public sealed record DelegatedGrant(string Id,string ClientId,string PrincipalId,string HumanId,string Scopes,GrantBoardCap[] Boards,bool Revoked,Revision Administration,Guid Generation=default,bool AllowRefresh=false);
 public sealed record ConsentView(string? Error,PendingAuthorization? Pending=null,OAuthClient? Client=null,ConsentBoard[]? Boards=null,string? Review=null);
 public sealed record AuthorizationApproval(string? Error,string? RedirectUri=null,string? State=null,string? Code=null);
@@ -91,15 +91,13 @@ public sealed record ProvisionClientMutation(string OperationContext,string Oper
 public static class PrivateAgentPermissions {
     public static ColumnSelection? Normalize(ColumnSelection? selection) {
         if(selection is null)return null;
-        if(selection.Columns is null || selection.Columns.Length>200 || selection.Columns.Any(id=>id is not {Length:>0 and <=128}) ||
-           selection.All && selection.Columns.Length!=0)throw new ArgumentException("Invalid column selection");
-        return selection with {Columns=selection.Columns.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+        if(!selection.All || selection.Columns is not {Length:0})throw new ArgumentException("State restrictions are not supported");
+        return selection;
     }
     public static ProvisionBoard Normalize(ProvisionBoard board)=>board with {
         ClaimSources=Normalize(board.ClaimSources),MoveDestinations=Normalize(board.MoveDestinations)
     };
-    public static string[]? Resolve(ColumnSelection? requested,string[]? previous)=>
-        requested is null?previous:requested.All?null:requested.Columns;
+    public static string[]? Resolve(ColumnSelection? requested,string[]? previous)=>null;
     public static bool Same(string[]? left,string[]? right)=>
         left is null?right is null:right is not null && left.SequenceEqual(right,StringComparer.Ordinal);
     public static bool Matches(GrantInfo grant,ProvisionBoard board)=>

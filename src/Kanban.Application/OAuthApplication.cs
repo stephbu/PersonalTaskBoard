@@ -158,14 +158,14 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
     }
     public Task<IssuedAccessToken?> ClientCredentialsAsync(string clientId,string secret,string resource,string scopes,CancellationToken ct=default) {
         var normalized=OAuthRules.NormalizeScopes(scopes);
-        if(normalized is null || resource!="https://localhost:7443/mcp/v2")return Task.FromResult<IssuedAccessToken?>(null);
+        if(normalized is null || resource!="https://localhost:7443/mcp/v3")return Task.FromResult<IssuedAccessToken?>(null);
         return store.TransactAsync<IssuedAccessToken?>(tx=> {
             var client=tx.ReadOAuthClient(clientId);
             if(client is not {Enabled:true,Confidential:true} || client.Resource!=resource || !tx.IsAgent(client.PrincipalId))return null;
             var credential=tx.AuthenticateClient(clientId,secret);
             if(credential is null)return null;
             var token=OAuthRules.RandomSecret();
-            tx.SaveAccessToken(new(OAuthRules.Hash(token),tx.Generation,"https://localhost:7443",resource,client.PrincipalId,client.Id,credential.Id,null,normalized,tx.Now+policy.AccessLifetime,false));
+            tx.SaveAccessToken(new(OAuthRules.AccessTokenHash(token),tx.Generation,"https://localhost:7443",resource,client.PrincipalId,client.Id,credential.Id,null,normalized,tx.Now+policy.AccessLifetime,false));
             tx.AppendEvents(client.PrincipalId,[],["oauth.access.issued"],null);
             return new(token,(int)policy.AccessLifetime.TotalSeconds,normalized);
         },ct);
@@ -177,7 +177,7 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
         if(refresh is not null && tx.ReadRefreshFamily(refresh.FamilyId) is {} family && family.ClientId==clientId) {
             tx.RevokeRefreshFamily(family.Id);tx.AppendEvents(client.PrincipalId,[],["oauth.family.revoked"],family.Id);return true;
         }
-        if(tx.RevokeAccessToken(hash,clientId))tx.AppendEvents(client.PrincipalId,[],["oauth.access.revoked"],null);
+        if(tx.RevokeAccessToken(OAuthRules.AccessTokenHash(token),clientId))tx.AppendEvents(client.PrincipalId,[],["oauth.access.revoked"],null);
         return true;
     },ct);
 }

@@ -27,16 +27,16 @@ async function openBoard(t){
    if(req.method()==='POST')posts.push(pathname);
    let json;
    switch(req.method()+' '+pathname){
-     case 'GET /api/v1/session':json={principalId:'editor',csrfToken:'fixture'};break;
-     case 'GET /api/v1/boards':json={boards:[board]};break;
-     case 'GET /api/v1/boards/sample/states':reads.board++;json={board,columns,canOrganize:true};break;
-     case 'GET /api/v1/columns/ready/cards':reads.ready++;json={cards,orderRevision:'o1'};break;
-     case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
-     case 'GET /api/v1/cards/task24/activity':
+     case 'GET /api/v2/session':json={principalId:'editor',csrfToken:'fixture'};break;
+     case 'GET /api/v2/boards':json={boards:[board]};break;
+     case 'GET /api/v2/boards/sample/states':reads.board++;json={board,columns,canOrganize:true};break;
+     case 'GET /api/v2/columns/ready/cards':reads.ready++;json={cards,orderRevision:'o1'};break;
+     case 'GET /api/v2/columns/done/cards':json={cards:[]};break;
+     case 'GET /api/v2/cards/task24/activity':
        json={workerName:null,principalName:null,principalId:null,claimExpiresAt:null};break;
-     case 'GET /api/v1/cards/task24':json=cards[24];break;
-     case 'POST /api/v1/operation-contexts':json={operationContext:'fixture'};break;
-     case 'POST /api/v1/cards/edit':
+     case 'GET /api/v2/cards/task24':json=cards[24];break;
+     case 'POST /api/v2/operation-contexts':json={operationContext:'fixture'};break;
+     case 'POST /api/v2/cards/edit':
        edits.push({body:req.postDataJSON(),tag:req.headers()['if-match']});
        return route.fulfill({status:412,json:{outcome:'stale_precondition'}});
      default:return route.fulfill({status:404});
@@ -162,7 +162,7 @@ test('An offline edit keeps drafts and rechecks ownership on reconnect',async t=
  for(const name of [...controls,'Save tags'])assert(await button(name).isDisabled(),name);
  assert.equal(await title.isEditable(),false);
  assert.deepEqual(posts,[]);
- await page.route('https://fixture.invalid/api/v1/cards/task24/activity',route=>route.fulfill({json:{
+ await page.route('https://fixture.invalid/api/v2/cards/task24/activity',route=>route.fulfill({json:{
    principalId:'agent',principalName:'Field notes',workerName:'Surveyor',claimExpiresAt:'2026-01-01T00:12:00Z'
  }}),{times:1});
  await page.context().setOffline(false);

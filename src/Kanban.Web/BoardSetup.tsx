@@ -54,7 +54,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
  },[dirty]);
  useEffect(()=>{
    let disposed=false;
-   request<Settings>(`/api/v1/boards/${encodeURIComponent(boardId)}/states`).then(result=>{
+   request<Settings>(`/api/v2/boards/${encodeURIComponent(boardId)}/states`).then(result=>{
      if(disposed)return;
      setNameConflict(false);setSettings(result);setBoardName(result.board.name);onBoard(result.board);
      setNames(Object.fromEntries(result.columns.map(c=>[c.id,c.name])));
@@ -68,7 +68,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
    if(!settings||locked||nameConflict||!name||name===settings.board.name)return;
    setSaving(true);
    try{
-     const {data}=await mutate("/api/v1/boards/rename",{boardId,name,expectedAdministration:settings.board.administration},settings.board.administrationIfMatch) as {data:{board:Board}};
+     const {data}=await mutate("/api/v2/boards/rename",{boardId,name,expectedAdministration:settings.board.administration},settings.board.administrationIfMatch) as {data:{board:Board}};
      setSettings({...settings,board:data.board});setBoardName(data.board.name);onBoard(data.board);
      setStatus("Board renamed.");
    }catch(error){
@@ -91,7 +91,7 @@ export function BoardSetup({colors,intervalSeconds,onIntervalChange,onBoard,tool
    }
    setSaving(true);
    try{
-     const {data}=await mutate("/api/v1/states/"+action,body,
+     const {data}=await mutate("/api/v2/states/"+action,body,
        action==="rename"?state.administrationIfMatch:settings.board.administrationIfMatch) as {data:Pick<Settings,"board"|"columns">};
      const columns=action==="reorder"?data.columns:settings.columns.filter(c=>action!=="remove"||c.id!==state?.id)
        .map(c=>data.columns.find(updated=>updated.id===c.id)??c);

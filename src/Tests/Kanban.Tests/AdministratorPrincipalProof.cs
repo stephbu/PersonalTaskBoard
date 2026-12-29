@@ -27,9 +27,9 @@ internal static class AdministratorPrincipalProof {
         }
         await using(var host=await PhaseThreeProof.Harness.Start(null,checkTls:false,administratorPrincipal:"test@example.test",pinnedSubject:"selected-subject")) {
             var owner=new PhaseThreeProof.Browser(host);await owner.Login("selected-subject");
-            Check((await owner.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"principal proof"))).Outcome==Outcome.Success,"pinned principal has Administrator access after startup");
+            Check((await owner.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"principal proof"))).Outcome==Outcome.Success,"pinned principal has Administrator access after startup");
             var stranger=new PhaseThreeProof.Browser(host);await stranger.Login("different-subject");
-            Check((await stranger.Mutate("/api/v1/setup",(e,n)=>new SetupBoardMutation(e,n,"not owner"))).Outcome==Outcome.PermissionDenied,"matching email alone cannot acquire pinned Administrator authority");
+            Check((await stranger.Mutate("/api/v2/setup",(e,n)=>new SetupBoardMutation(e,n,"not owner"))).Outcome==Outcome.PermissionDenied,"matching email alone cannot acquire pinned Administrator authority");
             var different=new ConfigurationBuilder().AddConfiguration(host.App.Configuration).AddInMemoryCollection(new Dictionary<string,string?>{{"Security:Administrator:UserPrincipal","different@example.test"}}).Build();
             var rejected=false;try{HostSettings.Read(different);}catch(InvalidOperationException){rejected=true;}Check(rejected,"changing the configured principal requires explicit owner transfer");
             var pin=Path.Combine(host.Directory,"state","keys","administrator-binding.json");var backup=pin+".proof-backup";File.Move(pin,backup);

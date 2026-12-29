@@ -12,7 +12,7 @@ Examples:
 
 Prefix names are case-insensitive. Quote values containing spaces; within quotes, `\"` and `\\` escape quotes and backslashes. Repeated values within a prefix match any; different prefix categories and remaining plain text intersect. Unknown prefixes remain literal text. There is no `column:` alias: the user-selected term is `state:`. No implicit `assignedto:me`, fuzzy assignment or routing-tag ownership inference is provided.
 
-`GET /api/v1/boards/{id}/search` accepts `q`, repeated exact `tag` and stable-ID `column` filters, `includeDone`, `limit` (default 50, max 200) and `cursor`. Human Google authentication and current column permissions apply. The equivalent read-only MCP tool is `cards_search`, with explicit `boardId`, `text`, `tags`, `columnIds`, `includeDone`, `limit` and `cursor`. Both adapters call `BoardSearch`.
+`GET /api/v2/boards/{id}/search` accepts `q`, repeated exact `tag` and stable-ID `column` filters, `includeDone`, `limit` (default 50, max 200) and `cursor`. Human Google authentication and current board permissions apply. The equivalent read-only MCP tool is `cards_search`, with explicit `boardId`, `text`, `tags`, `columnIds`, `includeDone`, `limit` and `cursor`. Both adapters call `BoardSearch`.
 
 Results follow Ready, intermediate and Done display groups, then stable column ID and card priority/ID. The initial structural UI uses this same order; configurable intermediate-column ordering remains separate Phase 5 work. Deleted cards are excluded. Text uses Unicode ordinal case-insensitive literal matching, not SQLite's ASCII-only LIKE or wildcard expansion.
 
@@ -20,7 +20,7 @@ Cursors bind generation, normalized query, principal, permitted selected columns
 
 The UI polls visible-tab results every five seconds, retains the number of loaded matches, rejects stale in-flight results and preserves editor drafts. It labels the number **shown**, not a fictitious complete count. Load more and manual refresh use the same query. Request failures remain visible. Done inactivity defaults to 24 hours in both search and column pages. Column pages expose the authorized inactive count and include-hidden option.
 
-Verification includes real SQLite matches beyond the initial 50 cards, Unicode/literal punctuation, category intersections, quoted values, actual-claim assignment, restricted columns, unique multi-page traversal, mutation/expiry invalidation and unchanged history/inactivity on reads. Shared HTTP/MCP and real-browser search/draft checks also passed; final counts/image are recorded after full verification.
+Verification includes real SQLite matches beyond the initial 50 cards, Unicode/literal punctuation, category intersections, quoted values, actual-claim assignment, board access, unique multi-page traversal, mutation/expiry invalidation and unchanged history/inactivity on reads. Shared HTTP/MCP and real-browser search/draft checks also passed; final counts/image are recorded after full verification.
 
 System settings → Behavior lets human Admins edit the global default; Board setup → Behavior lets human Contributors and Admins edit a board override. Each can set hours, explicitly disable hiding, or reset to inherit. The effective value and its source are shown. Changes are revision-checked, audited and support exact retries. Values must be finite, positive and no more than 87600 hours.
 

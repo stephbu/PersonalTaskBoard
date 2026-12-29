@@ -39,7 +39,7 @@ export function useBoardFilter(boardId:string,includeDone:boolean,boardPages:obj
    if(!boardId||!query||!settled)return;
    const abort=new AbortController();
    const params=new URLSearchParams({q:query,includeDone:String(includeDone),limit:"50"});
-   const url="/api/v1/boards/"+encodeURIComponent(boardId)+"/search?";
+   const url="/api/v2/boards/"+encodeURIComponent(boardId)+"/search?";
    let reading=false;
    failed.current=false;
    async function read(background=false){

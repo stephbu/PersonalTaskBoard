@@ -34,11 +34,11 @@ else: raise AssertionError('checker missed semantic change')
 print('PASS breaking-change checker negative cases')
 
 # The initial v1 draft remains frozen; the implemented worker contract has its own route.
-live_path=root/'docs/contracts/v2/mcp.json'
+live_path=root/'docs/contracts/v3/mcp.json'
 if live_path.exists():
     import hashlib
     live=json.loads(live_path.read_text())
-    assert live['applicationContract']=='2' and live['endpoint']=='/mcp/v2'
+    assert live['applicationContract']=='3' and live['endpoint']=='/mcp/v3'
     tools={t['name']:t for t in live['tools']}
     assert not any(name in tools for name in ('claim_recover','protected_override','settings','snapshots','card_move'))
     for name in ('card_tags','card_rank','claim_finish','claim_renew','claim_release','card_create','card_edit','session_resume','session_end','claim_next'):
@@ -48,10 +48,10 @@ if live_path.exists():
     assert not any(name in finish['properties'] for name in ('expectedLeaseRevision','expectedMetadataRevision','expectedColumnOrderRevision'))
     digest=hashlib.sha256(json.dumps(live,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     assert ('SchemaSha256 = "'+digest+'"') in (root/'src/Kanban.Server/ContractManifest.cs').read_text()
-    print('PASS live v2 tool allowlist, required handles and embedded schema digest')
+    print('PASS live v3 tool allowlist, required handles and embedded schema digest')
 
 # The human browser surface is separate from the frozen worker draft and MCP.
-human=json.loads((root/'docs/contracts/human-v1.openapi.json').read_text())
+human=json.loads((root/'docs/contracts/human-v2.openapi.json').read_text())
 assert human['openapi']=='3.1.0'
 assert human['security']==[{'SessionCookie':[]}]
 schemes=human['components']['securitySchemes']
@@ -73,7 +73,7 @@ def check_refs(value):
 check_refs(human)
 schemas=human['components']['schemas']
 for path,methods in human['paths'].items():
-    assert path.startswith('/api/v1/'),path
+    assert path.startswith('/api/v2/'),path
     for method,op in methods.items():
         assert '200' in op['responses'] and '401' in op['responses'],path
         if method=='get':
@@ -152,7 +152,7 @@ def schema_name(body):
 
 # A GET and POST can share a path. Check operations individually.
 documented={(method,path) for path,methods in human['paths'].items() for method in methods}
-covered={(method,'/api/v1/'+route) for method,table in [('get',reads),('post',writes)] for route in table}
+covered={(method,'/api/v2/'+route) for method,table in [('get',reads),('post',writes)] for route in table}
 assert documented==covered,documented^covered
 for entry in ('ConfidentialClient','Credential'):
     assert schemas[entry+'Page']['properties']['entries']['items']['$ref']=='#/components/schemas/'+entry
@@ -166,10 +166,10 @@ assert board_data['properties']['columns']['items']['$ref']=='#/components/schem
 assert schemas['AddStates']['properties']['names']['items']['type']=='string'
 assert {'boardId','columnId','destinationId'}<=set(schemas['RemoveState']['required'])
 for route,result in reads.items():
-    op=human['paths']['/api/v1/'+route]['get']
+    op=human['paths']['/api/v2/'+route]['get']
     assert schema_name(op['responses']['200'])==result,route
 for route,(command,revisions) in writes.items():
-    op=human['paths']['/api/v1/'+route]['post']
+    op=human['paths']['/api/v2/'+route]['post']
     body=op['requestBody']
     assert body['required'] and schema_name(body)==command,route
     result='OperationContext' if command=='ContextRequest' else 'CardResult'

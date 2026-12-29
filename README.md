@@ -5,8 +5,8 @@ A self-hosted Kanban board for people and software agents. Plan work in the brow
 ## Key features
 
 - **Web UI** — Organize cards in custom states, filter the board in place, and adjust priorities with a mouse, keyboard or touch.
-- **[HTTP API](docs/phase-5-board-api.md)** — Read boards and update cards through `/api/v1`. Revision checks protect concurrent edits.
-- **[MCP server](docs/phase-4-oauth-mcp.md)** — Connect Codex or another MCP client to `/mcp/v2`. Grant board-specific access so agents can find work, claim cards and finish tasks.
+- **[HTTP API](docs/phase-5-board-api.md)** — Read boards and update cards through `/api/v2`. Revision checks protect concurrent edits.
+- **[MCP server](docs/phase-4-oauth-mcp.md)** — Connect Codex or another MCP client to `/mcp/v3`. Grant board-specific access so agents can find work, claim cards and finish tasks.
 
 ## Use the board
 
@@ -129,7 +129,7 @@ const boardId = currentBoard();
 if (!boardId) throw new Error("Open a board first.");
 
 async function api(path, options) {
-  const response = await fetch("/api/v1" + path, options);
+  const response = await fetch("/api/v2" + path, options);
   if (!response.ok) throw new Error(`HTTP ${response.status} on ${path.split("?")[0]}`);
   return response.json();
 }
@@ -187,7 +187,7 @@ const updated = await post("/cards/edit", edit, card.contentIfMatch);
 console.log(updated.outcome);
 ```
 
-If a response is lost, retry the same POST with the original header and prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v1.openapi.json) for more endpoints.
+If a response is lost, retry the same POST with the original header and prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v2.openapi.json) for more endpoints.
 
 ## Run locally on Windows
 
@@ -205,8 +205,8 @@ For subsequent checks with the recorded stack, run `bash src/Build/verify.sh`. A
 
 ## Architecture and status
 
-One ASP.NET Core service stores board data in SQLite. The React and TypeScript frontend uses a Google-authenticated HTTP API. Agents connect to `/mcp/v2` using OAuth and explicit board grants. A worker can claim, renew, release and finish work. Human and agent requests use shared application policies.
+One ASP.NET Core service stores board data in SQLite. The React and TypeScript frontend uses a Google-authenticated HTTP API. Agents connect to `/mcp/v3` using OAuth and explicit board grants. A worker can claim, renew, release and finish work. Human and agent requests use shared application policies.
 
 Phase 5 is in progress. The project is still under development. Review the [implementation plan](docs/implementation-plan.md) and [operations guide](docs/operations.md) before deploying.
 
-[Specification](docs/spec.md) · [Build and verification](docs/build-and-verification.md) · [Search syntax](docs/board-search.md) · [OAuth](docs/oauth-contract.md) · [MCP tool schema](docs/contracts/v2/mcp.json) · [Storage layout](docs/container-disk-layout.md)
+[Specification](docs/spec.md) · [Build and verification](docs/build-and-verification.md) · [Search syntax](docs/board-search.md) · [OAuth](docs/oauth-contract.md) · [MCP tool schema](docs/contracts/v3/mcp.json) · [Storage layout](docs/container-disk-layout.md)

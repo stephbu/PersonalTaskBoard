@@ -1,8 +1,8 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {CardDialog} from "./CardDialog";
 
-export const rotatePath="/api/v1/admin/credentials/rotate";
-export const registerClientPath="/api/v1/admin/oauth-clients";
+export const rotatePath="/api/v2/admin/credentials/rotate";
+export const registerClientPath="/api/v2/admin/oauth-clients";
 type Receipt={clientId:string;id:string;replayed:boolean;rotation:boolean};
 type Result={replayed?:boolean;data?:{security?:{issuedCredential?:{
  credential?:{clientId:string;id:string};secret?:string

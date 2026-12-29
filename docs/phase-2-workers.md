@@ -16,7 +16,7 @@ Successful fresh authenticated worker activity refreshes LastActivity; rejected 
 
 ## Claims, leases and completion
 
-Claim-next checks current Contributor and source-column permission, then selects across the complete eligible column using any matching preferred-tag tier followed by priority, with ordinary-priority fallback. Active claims and deleted/Done cards are excluded. Omitted preferences inherit immutable session defaults; an explicit list replaces them, and an empty list disables preference. Effective preferences are captured in the original result, not recomputed on replay.
+Claim-next checks the current board Contributor role, then selects across the complete eligible column using any matching preferred-tag tier followed by priority, with ordinary-priority fallback. Active claims and deleted/Done cards are excluded. Omitted preferences inherit immutable session defaults; an explicit list replaces them, and an empty list disables preference. Effective preferences are captured in the original result, not recomputed on replay.
 
 SQLite immediate transactions plus conditional assignment and unique live-card/live-worker indexes enforce one owner per card and **one live claim per principal/name across all boards**. Actual session-instance identity is also required. No direct claim-by-card-ID application command was introduced. No-work is distinct from already-processing, permission denial and bounded contention; it includes the default **30-second** retry suggestion. A fresh poll needs a fresh nonce; replaying an old no-work result remains empty even after work appears.
 
@@ -26,16 +26,9 @@ Finish checks content/state revision, original session/current claim, live lease
 
 Release requires the current lease revision and preserves column/rank/content/tags. Human Admin recovery requires a reason and current lease revision, clears ownership in place and never directly reassigns. Bot and non-Admin paths cannot satisfy human-only authority. `ReadClaimAsync` exposes the actual live owner/display name and lease only under current board/card access, without exposing a session handle.
 
-## Independent column capabilities
+## Board capabilities
 
-General column visibility/mutation access remains a prerequisite. For bots, claim-source and move-destination selections additionally narrow an explicit board Contributor grant:
-
-- Claim-next uses **ClaimSource** capability.
-- Bot card creation checks **MoveDestination**, including when creating in Ready.
-- Finish checks **MoveDestination** for its destination. No cross-board move is allowed.
-- In-place release needs no move-to-Ready capability.
-
-The capability selections are independent `all` or `selected` sets of stable IDs; empty selected grants nothing and new columns never expand a selection. `ColumnSelection(All, Columns)` represents explicit changes. Omitting a capability update preserves its previous restriction; creation defaults to all within the existing general-column scope. Changing a grant requires its current administration revision. Current visibility is also checked for every resource returned by a replay, including each returned column snapshot.
+Reader and Contributor roles cover all current and future states of the granted board. The prior independent claim-source and destination selections are retired, including on existing grants. Claim-next and card creation require the board Contributor role; finish additionally requires the original live claim and a different destination on the same board. In-place release preserves the card state. Current access is checked for every resource returned by a replay. See the [contract migration](contracts/v3/migration.md).
 
 ## Transaction, time and replay safety
 

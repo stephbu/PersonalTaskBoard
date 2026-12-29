@@ -45,3 +45,9 @@ On 2026-12-23, with Node 24.3.0, .NET SDK 10.0.405 and the stack in [stack.json]
 - Apple Containers 1.2.0 ran `python3 src/Build/test-apple-containers.py`: the full Linux ARM64 backend registry and publish, context tests, runtime isolation, HTTP and restart checks passed. The test image digest was `sha256:92728d4be4ad46b6803b9dfb7ef51edd72d0941338827b17bb579da1f0b1528d`. The runtime reported UID/GID 1654, zero effective capabilities, NoNewPrivs 0 and Seccomp 0. The suite-runner regression script and human OpenAPI proof ran on the host, not in this Linux test.
 
 These are deterministic test and container-smoke results, not evidence of durable-volume recovery, authenticated live clients, dependency scanning or browser verification.
+
+## Board-role contract transition
+
+On 2026-12-29, from a dirty tree based on `85fd9ab60e0a`, host verification used Node 24.3.0 and .NET SDK 10.0.405. The recorded-stack `verify.sh` steps passed using existing dependencies rather than running `npm ci`: contract checks, 20 web tests, frontend build, the full backend registry and publish, suite-runner and local TLS tests, and the HTTP v2 OpenAPI runtime proof. Six Chromium browser scenarios passed across agent setup, member administration, behavior settings and polling. The first manual build attempt omitted the script's SHA-256 SourceLink environment settings and failed; rerunning with those settings passed.
+
+Apple Containers 1.2.0 ran `python3 src/Build/test-apple-containers.py` again after adding legacy human-grant and retired-route regression tests. The Linux ARM64 backend registry and runtime isolation/restart checks passed on dirty-tree image `sha256:b2a73147b397ca164f52201294a0986dbf6fddeb6c0d421680cdd07aa8fb150b`. PID 1 reported UID/GID 1654, zero capabilities, NoNewPrivs 0 and Seccomp 0. The v3 client reconnect, real authenticated permissions, durable-volume recovery and dependency scanning were not established by these checks.

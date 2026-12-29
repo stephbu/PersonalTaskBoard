@@ -176,7 +176,8 @@ internal static class PhaseTwoProof {
         var sourceId=setup.Columns!.Single(c=>c.Kind=="Intermediate").Id;
         var app=App(f);
         var principal=Principal(f);
-        await Grant(f,principal,board.Id,[sourceId]);
+        await Grant(f,principal,board.Id);
+        f.Sql($"UPDATE BoardGrants SET AllColumns=0 WHERE PrincipalId='{principal.PrincipalId}' AND BoardId='{board.Id}'; INSERT INTO ColumnGrants VALUES('{principal.PrincipalId}','{board.Id}','{sourceId}')");
         var worker=(await Start(f,app,principal,"removal-race")).Worker;
         var first=await f.Card(board.Id,sourceId);
         var second=await f.Card(board.Id,sourceId);
@@ -197,8 +198,8 @@ internal static class PhaseTwoProof {
         var grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal.PrincipalId,board.Id));
         Check((remaining!=null)==claimed && cards.Cards.Select(c=>c.Id).SequenceEqual([first.Id,second.Id]) &&
             f.Number($"SELECT COUNT(*) FROM Claims WHERE CardId='{first.Id}' AND Status='Live'")==(claimed?1:0) &&
-            (claimed ? grant?.Columns is [var id] && id==source.Id : grant?.Columns is []),
-            "claim race leaves cards, order and selected grant consistent");
+            grant?.Columns is null && f.Number($"SELECT COUNT(*) FROM ColumnGrants WHERE PrincipalId='{principal.PrincipalId}' AND BoardId='{board.Id}'")== (claimed?1:0),
+            "claim race leaves cards, order and legacy grant cleanup consistent");
     }
     static async Task MetadataClaimRaces() {
         foreach(var tags in new[]{true,false}) {
@@ -236,8 +237,8 @@ internal static class PhaseTwoProof {
         var counts=f.Counts();var replay=await app.ExecuteAsync(principal,finish);
         Check(replay.Replayed && f.Counts()==counts && f.Number("SELECT COUNT(*) FROM CardCompletions")==1,"finish replay never duplicates completion/history/result");
         var grant=await f.Store.Transactions.TransactAsync(tx=>tx.ReadGrant(principal.PrincipalId,board.Id)!);
-        var narrowed=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,[done],grant.Administration))).Grant!;
-        Check((await app.ExecuteAsync(principal,finish)).Outcome==Outcome.PermissionDenied,"finish replay cannot disclose returned source-column metadata after access narrowing");
+        var narrowed=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Reader,null,grant.Administration))).Grant!;
+        Check((await app.ExecuteAsync(principal,finish)).Outcome==Outcome.PermissionDenied,"finish replay requires current Contributor access");
         _=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,narrowed.Administration)));
 
         Check((await app.ExecuteAsync(principal,new RenewClaimMutation(context,Fixture.Nonce(),worker.Handle,claim.Claim.Id,renewed.Claim.Lease))).Outcome==Outcome.OwnershipLost,"finished claim cannot be resurrected by renewal");
@@ -298,7 +299,7 @@ internal static class PhaseTwoProof {
     }
     static async Task PermissionsAndActivity() {
         using var f=new Fixture();var app=App(f);var (board,column)=await f.Board();var principal=Principal(f);
-        var grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,[column.Id]))).Grant!;
+        var grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null))).Grant!;
         var worker=(await Start(f,app,principal,"permission-proof")).Worker;var card=await f.Card(board.Id,column.Id);
         var acquisition=Data(await Next(app,worker,column.Id));var claim=acquisition.Worker!.Claim!;
         Check(claim.Claim.ExpiresAt==f.Clock.Utc+TimeSpan.FromMinutes(30) && acquisition.Worker.RenewAfterSeconds==300,"acquisition returns 30-minute lease and 5-minute renewal guidance");
@@ -308,9 +309,9 @@ internal static class PhaseTwoProof {
         f.Clock.Utc+=TimeSpan.FromMinutes(5);
         var stale=await app.ExecuteAsync(principal,new RenewClaimMutation(context,Fixture.Nonce(),worker.Handle,claim.Claim.Id,claim.Claim.Lease with { Domain=RevisionDomain.Metadata }));
         Check(stale.Outcome==Outcome.StalePrecondition && f.Number($"SELECT LastActivity FROM Sessions WHERE InstanceId='{worker.Session.InstanceId}'")==before,"rejected renewal does not refresh session activity");
-        var done=f.Text("SELECT Id FROM Columns WHERE Kind='Done'");
-        Check((await app.ExecuteAsync(principal,new FinishClaimMutation(context,Fixture.Nonce(),worker.Handle,claim.Claim.Id,card.Id,done,card.ContentState))).Outcome==Outcome.PermissionDenied,"finish checks destination-column permission atomically");
-        var narrowed=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Reader,[column.Id],grant.Administration))).Grant!;
+        var (_,foreign)=await f.Board();
+        Check((await app.ExecuteAsync(principal,new FinishClaimMutation(context,Fixture.Nonce(),worker.Handle,claim.Claim.Id,card.Id,foreign.Id,card.ContentState))).Outcome==Outcome.InvalidInput,"finish rejects a destination on another board");
+        var narrowed=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Reader,null,grant.Administration))).Grant!;
         Check((await app.ExecuteAsync(principal,new RenewClaimMutation(context,Fixture.Nonce(),worker.Handle,claim.Claim.Id,claim.Claim.Lease))).Outcome==Outcome.PermissionDenied && f.Number($"SELECT LeaseRevision FROM Claims WHERE Id='{claim.Claim.Id}'")==1,"revoked contributor grant immediately denies renewal without lease change");
         var adminContext=await f.Context();
         Check((await app.ExecuteAsync(principal,new RecoverClaimMutation(context,Fixture.Nonce(),claim.Claim.Id,claim.Claim.Lease,"not a human"))).Outcome==Outcome.PermissionDenied,"bot cannot invoke human-only recovery even with a correct current revision");
@@ -331,26 +332,25 @@ internal static class PhaseTwoProof {
     static async Task CapabilityGrants() {
         using var f=new Fixture();var app=App(f);var (board,column)=await f.Board();var principal=Principal(f);
         var doing=f.Text("SELECT Id FROM Columns WHERE Kind='Intermediate'");
-        var grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,ClaimSources:new(false,[column.Id]),MoveDestinations:new(false,[doing])))).Grant!;
+        var grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null))).Grant!;
+        f.Sql($"""
+            UPDATE BoardGrants SET AllColumns=0,ClaimAllColumns=0,DestinationAllColumns=0 WHERE PrincipalId='{principal.PrincipalId}' AND BoardId='{board.Id}';
+            INSERT INTO ColumnGrants VALUES('{principal.PrincipalId}','{board.Id}','{column.Id}');
+            INSERT INTO ClaimSourceGrants VALUES('{principal.PrincipalId}','{board.Id}','{column.Id}');
+            INSERT INTO MoveDestinationGrants VALUES('{principal.PrincipalId}','{board.Id}','{doing}');
+            """);
         var card=await f.Card(board.Id,column.Id);var worker=(await Start(f,app,principal,"capabilities")).Worker;
-        Check((await Next(app,worker,doing)).Outcome==Outcome.PermissionDenied,"destination-only column never grants claim-source permission");
+        Check((await Next(app,worker,doing)).Outcome==Outcome.NoWork,"legacy state selections do not restrict claim sources");
         var context=await app.IssueContextAsync(principal,worker.Handle,TimeSpan.FromDays(1));
-        Check((await app.ExecuteBoardAsync(principal,worker.Handle,new CreateCardMutation(context,Fixture.Nonce(),board.Id,column.Id,"forbidden create"))).Outcome==Outcome.PermissionDenied,"agent creation checks destination grants even for Ready");
-        Check((await app.ExecuteBoardAsync(principal,worker.Handle,new CreateCardMutation(context,Fixture.Nonce(),board.Id,doing,"allowed create"))).Outcome==Outcome.Success,"destination grant permits creation without a claim-source grant");
+        Check((await app.ExecuteBoardAsync(principal,worker.Handle,new CreateCardMutation(context,Fixture.Nonce(),board.Id,doing,"allowed create"))).Outcome==Outcome.Success,"Contributor can create in any board state");
         var rework=Guid.NewGuid().ToString("N");f.Sql($"INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES('{rework}','{board.Id}','Rework','Intermediate')");
-        Check((await Next(app,worker,rework)).Outcome==Outcome.PermissionDenied,"new column does not expand a selected claim-source allowlist");
-        grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,grant.Administration,ClaimSources:new(false,[column.Id,rework])))).Grant!;
-        Check(grant.MoveDestinations!.SequenceEqual(new[]{doing}),"omitted capability update preserves the existing narrow destination grant");
+        Check((await Next(app,worker,rework)).Outcome==Outcome.NoWork,"Contributor can claim in newly created states");
         var claim=Data(await Next(app,worker,column.Id)).Worker!.Claim!;
         var released=Data(await Call(app,worker,(e,n)=>new ReleaseClaimMutation(e,n,worker.Handle,claim.Claim.Id,claim.Claim.Lease)));
-        Check(released.Card!.ColumnId==column.Id,"in-place release needs no move-to-Ready destination grant");
+        Check(released.Card!.ColumnId==column.Id,"in-place release preserves the card state");
         claim=Data(await Next(app,worker,column.Id)).Worker!.Claim!;
-        Check((await Call(app,worker,(e,n)=>new FinishClaimMutation(e,n,worker.Handle,claim.Claim.Id,card.Id,rework,card.ContentState))).Outcome==Outcome.PermissionDenied,"source-only column never grants move-destination permission");
-        Check((await Call(app,worker,(e,n)=>new FinishClaimMutation(e,n,worker.Handle,claim.Claim.Id,card.Id,doing,card.ContentState))).Outcome==Outcome.Success,"independently permitted destination accepts atomic finish");
-        grant=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,grant.Administration,ClaimSources:new(false,[])))).Grant!;
-        Check((await Next(app,worker,column.Id)).Outcome==Outcome.PermissionDenied,"empty selected claim-source grant permits no claims");
-        _=Data(await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,grant.Administration,MoveDestinations:new(true,[]))));
-        Check((await app.ExecuteBoardAsync(principal,worker.Handle,new CreateCardMutation(context,Fixture.Nonce(),board.Id,column.Id,"explicit all destination"))).Outcome==Outcome.Success,"explicit all destination mode remains independent of empty claim sources");
+        Check((await Call(app,worker,(e,n)=>new FinishClaimMutation(e,n,worker.Handle,claim.Claim.Id,card.Id,rework,card.ContentState))).Outcome==Outcome.Success,"Contributor can finish in any board state");
+        Check((await f.Command((e,n)=>new GrantBoardMutation(e,n,principal.PrincipalId,board.Id,BoardRole.Contributor,null,grant.Administration,ClaimSources:new(false,[])))).Outcome==Outcome.InvalidInput,"legacy selected-state updates are rejected");
     }
     static async Task ClockAndIdlePolicy() {
         using var f=new Fixture();var app=App(f,new WorkerPolicy { IdleTimeout=TimeSpan.FromMinutes(1) });var principal=Principal(f);

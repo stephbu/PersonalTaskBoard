@@ -14,7 +14,7 @@ internal static class HumanContractProof {
         var actual=new HashSet<string>(StringComparer.Ordinal);
         foreach(var endpoint in routes.DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>()) {
             var pattern=endpoint.RoutePattern.RawText;
-            if(pattern is null || !pattern.StartsWith("/api/v1/",StringComparison.Ordinal))continue;
+            if(pattern is null || !pattern.StartsWith("/api/v2/",StringComparison.Ordinal))continue;
             var methods=endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()
                 ?? throw new InvalidOperationException("Missing HTTP method for "+pattern);
             foreach(var method in methods.HttpMethods) {
@@ -32,7 +32,7 @@ internal static class HumanContractProof {
     static async Task CheckAdminDefaults(PhaseThreeProof.Browser owner) {
         await owner.Login("owner");
         async Task<JsonElement> Post(string route,object body) {
-            using var response=await owner.Post("/api/v1/"+route,body);
+            using var response=await owner.Post("/api/v2/"+route,body);
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<JsonElement>();
         }
@@ -46,25 +46,25 @@ internal static class HumanContractProof {
         }
         var board=(await Command("setup",new{name="Contract board"})).GetProperty("board");
         var boardId=board.GetProperty("id").GetString()!;
-        var behavior=await (await owner.Get("/api/v1/boards/"+boardId+"/behavior")).Content.ReadFromJsonAsync<JsonElement>();
+        var behavior=await (await owner.Get("/api/v2/boards/"+boardId+"/behavior")).Content.ReadFromJsonAsync<JsonElement>();
         var revision=behavior.GetProperty("setting").GetProperty("revision");
         var operation=await Post("operation-contexts",new{});
         var change=new{operationContext=operation.GetProperty("operationContext"),operationNonce=Guid.NewGuid().ToString("N"),
             boardId,mode="disabled",hours=(double?)null,expectedAdministration=revision};
-        using(var noCsrf=await owner.Post("/api/v1/behavior",change,csrf:false))
+        using(var noCsrf=await owner.Post("/api/v2/behavior",change,csrf:false))
             if(noCsrf.StatusCode!=System.Net.HttpStatusCode.BadRequest)throw new InvalidOperationException("Behavior mutation must require CSRF");
-        using(var accepted=await owner.Post("/api/v1/behavior",change)) {
+        using(var accepted=await owner.Post("/api/v2/behavior",change)) {
             accepted.EnsureSuccessStatusCode();
             var result=await accepted.Content.ReadFromJsonAsync<JsonElement>();
             if(result.GetProperty("data").GetProperty("behavior").GetProperty("mode").GetString()!="disabled")
                 throw new InvalidOperationException("Behavior result missing");
         }
-        using(var replay=await owner.Post("/api/v1/behavior",change)) {
+        using(var replay=await owner.Post("/api/v2/behavior",change)) {
             replay.EnsureSuccessStatusCode();
             if(!(await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("replayed").GetBoolean())
                 throw new InvalidOperationException("Behavior retry did not replay");
         }
-        var read=await (await owner.Get("/api/v1/boards/"+boardId+"/behavior")).Content.ReadFromJsonAsync<JsonElement>();
+        var read=await (await owner.Get("/api/v2/boards/"+boardId+"/behavior")).Content.ReadFromJsonAsync<JsonElement>();
         if(read.GetProperty("effectiveHours").ValueKind!=JsonValueKind.Null || read.GetProperty("source").GetString()!="board")
             throw new InvalidOperationException("Behavior read did not return effective board override");
         Console.WriteLine("PASS behavior HTTP CSRF, read, write and exact replay");
@@ -74,7 +74,7 @@ internal static class HumanContractProof {
             var request=JsonSerializer.SerializeToElement(fields).EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
             request["operationContext"]=context.GetProperty("operationContext");
             request["operationNonce"]=JsonSerializer.SerializeToElement(Guid.NewGuid().ToString("N"));
-            using var response=await owner.Post("/api/v1/"+route,request);
+            using var response=await owner.Post("/api/v2/"+route,request);
             if(response.StatusCode!=System.Net.HttpStatusCode.BadRequest)throw new InvalidOperationException("Legacy public registration was not rejected");
         }
         await Denied("admin/oauth-clients/provision",new{name="Legacy",clientId="legacy-one",boardId=board.GetProperty("id"),role=1,redirects});

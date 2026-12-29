@@ -140,10 +140,7 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
         if (resource.ColumnId is not null && ReadColumn(resource.ColumnId)?.BoardId != resource.BoardId) return false;
         if (admin) return true;
         var grant = ReadGrant(actor.PrincipalId,resource.BoardId);
-        if(grant is null || grant.Role<minimum || (resource.ColumnId is not null && grant.Columns is not null && !grant.Columns.Contains(resource.ColumnId,StringComparer.Ordinal))) return false;
-        if(actor.IsDirectHuman || resource.ColumnId is null || capability==ColumnCapability.General) return true;
-        var allowed=capability==ColumnCapability.ClaimSource?grant.ClaimSources:grant.MoveDestinations;
-        return allowed is null || allowed.Contains(resource.ColumnId,StringComparer.Ordinal);
+        return grant is not null && grant.Role>=minimum;
     }
     public bool CanReadHistoricalResult(IAuthenticatedActor actor, ResourceAccess resource) {
         if (resource.CardId is null) return CanAccess(actor, resource, BoardRole.Reader);
@@ -213,11 +210,9 @@ internal sealed partial class SqliteBoardTransaction : IBoardTransaction {
             .Select(row=>new BoardMember(ReadGrant((string)row[0],boardId)!,(long)row[1]==1)).ToArray();
 
     public GrantInfo? ReadGrant(string principal, string board) {
-        var r=Rows("SELECT Role,AllColumns,Revision,ClaimAllColumns,DestinationAllColumns FROM BoardGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board)).SingleOrDefault();
+        var r=Rows("SELECT Role,Revision FROM BoardGrants WHERE PrincipalId=$p AND BoardId=$b",("p",principal),("b",board)).SingleOrDefault();
         if(r is null) return null;
-        string[] ReadColumns(string table)=>Rows("SELECT ColumnId FROM "+table+" WHERE PrincipalId=$p AND BoardId=$b ORDER BY ColumnId",("p",principal),("b",board)).Select(row=>(string)row[0]).ToArray();
-        return new(principal,board,(BoardRole)(long)r[0],(long)r[1]==1?null:ReadColumns("ColumnGrants"),Version("grant:"+principal+":"+board,RevisionDomain.Administration,(long)r[2]),
-            (long)r[3]==1?null:ReadColumns("ClaimSourceGrants"),(long)r[4]==1?null:ReadColumns("MoveDestinationGrants"));
+        return new(principal,board,(BoardRole)(long)r[0],null,Version("grant:"+principal+":"+board,RevisionDomain.Administration,(long)r[1]));
     }
     public IReadOnlyList<BoardInfo> ListBoards(IAuthenticatedActor actor,string afterId,int take) {
         if(!IsActorActive(actor))return [];
@@ -417,8 +412,7 @@ LEFT JOIN CardCompletions result ON h.EventType='card.finished' AND result.CardI
  )
 WHERE h.BoardId=$b AND h.Ordinal<$before AND ($card IS NULL OR h.ResourceId=$card)
 AND (c.Id IS NULL OR ((c.Deleted=0 OR $admin=1) AND
- ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.PrincipalId=$p AND g.BoardId=$b AND
-  (g.AllColumns=1 OR EXISTS(SELECT 1 FROM ColumnGrants cg WHERE cg.PrincipalId=$p AND cg.BoardId=$b AND cg.ColumnId=c.ColumnId))))))
+ ($admin=1 OR EXISTS(SELECT 1 FROM BoardGrants g WHERE g.PrincipalId=$p AND g.BoardId=$b))))
 ORDER BY h.Ordinal DESC LIMIT $take
 """,("b",board),("card",cardId),("before",before),("take",take),("p",actor.PrincipalId),("admin",IsHumanAdministrator(actor)?1:0))
         .Select(r=>new HistoryEntry((long)r[0],Guid.Parse((string)r[1]),(long)r[2],(int)(long)r[3],(string)r[4],(string)r[5],(string)r[6],r[7] is DBNull?null:(string)r[7],r[8] is DBNull?null:(string)r[8],r[9] is DBNull?null:Guid.Parse((string)r[9]),DateTimeOffset.FromUnixTimeMilliseconds((long)r[10]),
