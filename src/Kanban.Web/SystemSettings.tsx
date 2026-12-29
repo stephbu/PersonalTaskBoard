@@ -2,7 +2,8 @@ import {useEffect,useRef,useState} from "react";
 import {copyField} from "./copyField";
 import {People} from "./People";
 import {ConfidentialClients} from "./ConfidentialClients";
-import {Icon} from "./Icon";
+import {Icon,type IconName} from "./Icon";
+import {ActionButton} from "./ActionButton";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {request,RequestError} from "./api";
 import {BehaviorSettings} from "./BehaviorSettings";
@@ -17,7 +18,7 @@ type Page<T>={entries:T[];nextCursor:string|null};
 type Pending={clientId:string;name:string;boardId:string;role:1|2;confidential:false;redirects:Redirect[];additionalBoards:Choice[];preauthorized:true}&Limits;
 export type AccessPending={clientId:string;boards:Choice[];expectedAdministration:unknown};
 type BoardSettings={board:{id:string;name:string};columns:{id:string;name:string}[]};
-type Props={admin:boolean;disabled:boolean;pending?:Pending;accessPending?:AccessPending;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onClose:()=>void};
+type Props={admin:boolean;disabled:boolean;currentBoardId?:string;showLabels:boolean;onShowLabels:(show:boolean)=>void;pending?:Pending;accessPending?:AccessPending;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onClose:()=>void};
 type Profile="codex"|"copilot"|"copilot-cli"|"copilot-vscode"|"unknown";
 const provision="/api/v2/admin/oauth-clients/provision";
 const vscodeCallback="http://127.0.0.1:33418/";
@@ -45,7 +46,7 @@ async function pages<T>(path:string):Promise<T[]>{
  return entries;
 }
 
-export function SystemSettings({admin,disabled,pending,accessPending,mutate,onClose}:Props){
+export function SystemSettings({admin,disabled,currentBoardId,showLabels,onShowLabels,pending,accessPending,mutate,onClose}:Props){
  const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
  const [view,setView]=useState<"My agents"|"Users"|"Service accounts"|"Behavior">("My agents");
  const [busy,setBusy]=useState(false),[notice,notify]=useNotice("Loading system settings…");
@@ -64,7 +65,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  const [choices,setChoices]=useState<Record<string,1|2>>(()=>pending?Object.fromEntries(
    [{boardId:pending.boardId,role:pending.role},...pending.additionalBoards].map(b=>[b.boardId,b.role])):{});
  const [limits,setLimits]=useState<Record<string,Limits>>(()=>pending?limitsOf([{boardId:pending.boardId,role:pending.role,claimSources:pending.claimSources,moveDestinations:pending.moveDestinations},...pending.additionalBoards]):{});
- const [adminBoard,setAdminBoard]=useState(""),[boardSettings,setBoardSettings]=useState<BoardSettings|null>(null);
+ const [adminBoard,setAdminBoard]=useState(currentBoardId??""),[boardSettings,setBoardSettings]=useState<BoardSettings|null>(null);
  const locked=disabled||busy;
  useEffect(()=>{const node=dialog.current!;node.showModal();heading.current?.focus();return()=>node.close();},[]);
  async function load(){
@@ -73,7 +74,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
        request<{resource:string}>("/.well-known/oauth-protected-resource/mcp/v3"),
        request<{grant_types_supported:string[]}>("/.well-known/oauth-authorization-server")]);
      if(!metadata.resource)throw new Error("Missing MCP resource");
-     setBoards(available);setClients(owned);setResource(metadata.resource);setRefreshSupported(authorization.grant_types_supported.includes("refresh_token"));setAdminBoard(old=>old||available[0]?.id||"");notify("");
+     setBoards(available);setClients(owned);setResource(metadata.resource);setRefreshSupported(authorization.grant_types_supported.includes("refresh_token"));setAdminBoard(old=>available.some(board=>board.id===old)?old:available[0]?.id||"");notify("");
    }catch{setBoards(null);setClients(null);notify("Unable to load system settings. Retry.","error");}
  }
  useEffect(()=>{void load();},[]);
@@ -149,16 +150,20 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
      "Access change unconfirmed. Retry unchanged.",failureTone(e));}
    finally{setBusy(false);}
  }
- return <dialog ref={dialog} id="system-settings" aria-labelledby="system-settings-heading" onCancel={event=>{event.preventDefault();close();}}>
+ const sectionIcons:Record<string,IconName>={"My agents":"agent",Users:"users","Service accounts":"key",Behavior:"settings"};
+ return <dialog ref={dialog} id="system-settings" data-action-labels={showLabels} aria-labelledby="system-settings-heading" onCancel={event=>{event.preventDefault();close();}}>
    <header><h2 id="system-settings-heading" ref={heading} tabIndex={-1}>System settings</h2>
-     <button type="button" aria-label="Close system settings" disabled={locked} onClick={close}><Icon name="close"/>Close</button></header>
+     <div className="settings-header-actions">
+       <ActionButton label={showLabels?"Hide action labels":"Show action labels"} icon="labels" aria-pressed={showLabels} onClick={()=>onShowLabels(!showLabels)}/>
+       <ActionButton label="Close system settings" icon="close" disabled={locked} onClick={close}/>
+     </div></header>
    <div className="setup-layout"><div className="setup-menu" role="group" aria-label="System settings sections">
-     {(["My agents",...(admin?["Users","Service accounts","Behavior"] as const:[])] as const).map(item=><button type="button" key={item} disabled={locked||!!pending||!!accessPending||!!editing} aria-pressed={view===item} onClick={()=>setView(item)}>{item}</button>)}
+     {(["My agents",...(admin?["Users","Service accounts","Behavior"] as const:[])] as const).map(item=><ActionButton key={item} label={item} icon={sectionIcons[item]} disabled={locked||!!pending||!!accessPending||!!editing} aria-pressed={view===item} onClick={()=>setView(item)}/>)}
    </div><section className="editor setup" aria-label={view}>
    {view==="My agents"?<>
      <p>Your private agents act on your behalf. They cannot exceed your current access; changes to your access apply immediately.</p>
-     {!boards||!clients?<button disabled={locked} onClick={()=>void load()}>Retry loading settings</button>:<>
-       <button type="button" disabled={locked||!!pending||!!accessPending||!!editing||!boards.length} onClick={()=>setCreating(!creating)}>{creating?"Cancel agent setup":"Connect AI Agent"}</button>
+     {!boards||!clients?<ActionButton label="Retry loading settings" icon="refresh" disabled={locked} onClick={()=>void load()}/>:<>
+       <div className="member-heading"><h3>My agents</h3><ActionButton label={creating?"Cancel agent setup":"Connect AI Agent"} icon={creating?"close":"plus"} disabled={locked||!!pending||!!accessPending||!!editing||!boards.length} onClick={()=>setCreating(!creating)}/></div>
        {creating&&<form className="system-agent-form" onSubmit={event=>{event.preventDefault();void create();}}>
          <label>Agent type<select disabled={locked||!!pending} value={profile} onChange={event=>{
            const next=event.target.value as Profile;setProfile(next);setName(defaultName(next));setClientId(idFor(next));
@@ -177,12 +182,14 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
            <label>OAuth callback URI<input type="url" required disabled={locked||!!pending} maxLength={2048} value={callback} onChange={event=>setCallback(event.target.value)}/></label>
            <label><input type="checkbox" disabled={locked||!!pending} checked={dynamic} onChange={event=>setDynamic(event.target.checked)}/>Allow varying loopback port</label></>}
          <p>Creating this agent authorizes the selected boards and roles for your account. After sign-in it connects without another approval screen. {refreshSupported?"Access may renew until revoked or expired.":"This connection receives short-lived access only."}</p>
-         <button className="primary" disabled={locked||!name.trim()||!Object.keys(choices).length}>{pending?"Retry authorization":"Authorize and create agent"}</button>
+         <ActionButton type="submit" label={pending?"Retry authorization":"Authorize and create agent"} icon={pending?"refresh":"check"} className="primary" disabled={locked||!name.trim()||!Object.keys(choices).length}/>
        </form>}
        {!clients.length&&<p>No private agents configured.</p>}
        {clients.map(entry=><article key={entry.client.id} className="agent-config">
          <button type="button" className="agent-row" disabled={locked||!!pending||!!accessPending||!!editing||creating} aria-expanded={selected===entry.client.id} onClick={()=>setSelected(selected===entry.client.id?null:entry.client.id)}>
+           <Icon name="agent"/>
            <span>{entry.client.name}<small>{profileName(profileOf(entry.client.id))} · {entry.client.enabled?"Enabled":"Disabled"}</small></span>
+           <Icon name={selected===entry.client.id?"down":"right"}/>
          </button>
          {selected===entry.client.id&&<>
            <p>{entry.boards.map(b=>`${boards.find(board=>board.id===b.boardId)?.name??"Unavailable board"}: ${roleName(b.role)}`).join(", ")||"No currently accessible boards."}</p>
@@ -194,21 +201,21 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
                }}><option value={0}>No access</option><option value={1}>Reader</option>{board.role===2&&<option value={2}>Contributor</option>}</select></label>)}
              </fieldset>
              <p>Saving changed access revokes existing connections. Sign in again to connect. Boards or roles you no longer have access to will be removed.</p>
-             <button type="submit" disabled={locked}>{accessPending?"Retry access change":"Save access"}</button>
-             {!accessPending&&<button type="button" disabled={locked} onClick={()=>setEditing(null)}>Cancel access changes</button>}
+             <div className="record-actions"><ActionButton type="submit" label={accessPending?"Retry access change":"Save access"} icon={accessPending?"refresh":"check"} disabled={locked}/>
+             {!accessPending&&<ActionButton label="Cancel access changes" icon="close" disabled={locked} onClick={()=>setEditing(null)}/>}</div>
            </form>:null}
            <div className="agent-actions" role="group" aria-label="Client actions">
-             {!editing&&<button type="button" disabled={locked||!!pending||!!accessPending||creating} onClick={()=>edit(entry)}><Icon name="edit"/>Edit board access</button>}
-             <button type="button" disabled={locked||!!pending||!!accessPending||!!editing||creating} onClick={()=>void status(entry,!entry.client.enabled)}>{entry.client.enabled?"Revoke client access":"Enable client"}</button>
-             <button type="button" className="remove-member" disabled={locked||!!pending||!!accessPending||!!editing||creating} onClick={()=>void remove(entry)}><Icon name="trash"/>Delete client</button>
+             {!editing&&<ActionButton label="Edit board access" icon="edit" disabled={locked||!!pending||!!accessPending||creating} onClick={()=>edit(entry)}/>}
+             <ActionButton label={entry.client.enabled?"Revoke client access":"Enable client"} icon={entry.client.enabled?"lock":"unlock"} disabled={locked||!!pending||!!accessPending||!!editing||creating} onClick={()=>void status(entry,!entry.client.enabled)}/>
+             <ActionButton label="Delete client" icon="trash" className="remove-member" disabled={locked||!!pending||!!accessPending||!!editing||creating} onClick={()=>void remove(entry)}/>
            </div>
          </>}
        </article>)}
      </>}
    </>:admin&&view==="Users"?<>
-     <label>Board<select disabled={locked} value={adminBoard} onChange={event=>setAdminBoard(event.target.value)}>
+     <label className="system-board-scope"><span><Icon name="board"/>Board</span><select disabled={locked} value={adminBoard} onChange={event=>setAdminBoard(event.target.value)}>
        {boards?.map(board=><option key={board.id} value={board.id}>{board.name}</option>)}</select></label>
-     {boardSettings&&<People boardId={boardSettings.board.id} boardName={boardSettings.board.name} columns={boardSettings.columns}
+     {boardSettings&&boardSettings.board.id===adminBoard&&<People key={adminBoard} boardId={boardSettings.board.id} boardName={boardSettings.board.name} columns={boardSettings.columns}
        locked={locked} saving={setBusy} notify={notify} mutate={mutate}/>}
    </>:admin&&view==="Service accounts"?<ConfidentialClients locked={locked} saving={setBusy} notify={notify} mutate={mutate}/>:
      admin&&view==="Behavior"?<BehaviorSettings disabled={locked} mutate={mutate}/>:null}
@@ -229,7 +236,7 @@ callback_url = "http://127.0.0.1:7444/callback"
 callback_port = 7444`:JSON.stringify({mcpServers:{[key]:{type:"http",url,tools:["*"],oauthClientId:client.id}}},null,2);
  return <><p>Merge this configuration with existing entries. If the server name already exists, choose another name.</p>
    <label>Agent configuration<textarea ref={field} readOnly rows={value.split("\n").length+1} value={value} onFocus={event=>event.target.select()}/></label>
-   <button type="button" onClick={()=>void copyField(field.current,"Agent configuration",notify)}>Copy agent configuration</button>
+   <ActionButton label="Copy agent configuration" icon="copy" onClick={()=>void copyField(field.current,"Agent configuration",notify)}/>
    {profile==="codex"&&<p>Sign in with <code>codex mcp login {key} --scopes kanban.read</code>. Contributor access also requires the client to request <code>kanban.write</code>.</p>}
  </>;
 }

@@ -84,10 +84,10 @@ test('A member configures a private multi-board agent in system settings',async 
   assert.deepEqual(provisions[0].redirects,[{uri:'http://127.0.0.1:33418/',dynamicLoopbackPort:true},{uri:'https://vscode.dev/redirect'}]);
   assert.deepEqual(provisions[0].additionalBoards,[{boardId:'two',role:2}]);
   assert.equal(provisions[0].preauthorized,true);
-  const config=JSON.parse(await page.getByLabel('Agent configuration').inputValue());
+  const config=JSON.parse(await page.getByRole('textbox',{name:'Agent configuration',exact:true}).inputValue());
   assert.deepEqual(config.mcpServers['research-agent'],{type:'http',url:'https://fixture.invalid/mcp/v3',tools:['*'],oauthClientId:provisions[0].clientId});
   await button('Copy agent configuration').click();
-  assert(await page.getByLabel('Agent configuration').evaluate(e=>document.activeElement===e&&e.selectionEnd===e.value.length));
+  assert(await page.getByRole('textbox',{name:'Agent configuration',exact:true}).evaluate(e=>document.activeElement===e&&e.selectionEnd===e.value.length));
   assert.equal(await button('Users').count(),0);
   await button('Edit board access').click();
   await page.getByLabel('Access to First board').selectOption('0');
@@ -126,7 +126,7 @@ test('A member configures a private multi-board agent in system settings',async 
   await page.getByRole('button',{name:/Dismiss notification: Error: Registration unconfirmed/}).waitFor();
   await button('Retry authorization').click();
   await button('Copy agent configuration').waitFor();
-  const vscodeConfig=JSON.parse(await page.getByLabel('Agent configuration').inputValue());
+  const vscodeConfig=JSON.parse(await page.getByRole('textbox',{name:'Agent configuration',exact:true}).inputValue());
   assert.equal(vscodeConfig.mcpServers['personal-task-board-copilot-cli-and-vs-code'].oauthClientId,provisions[3].clientId);
   assert.deepEqual(provisions[3],provisions[4]);
   assert.deepEqual(provisions[4],provisions[5]);
@@ -158,6 +158,6 @@ test('A member configures a private multi-board agent in system settings',async 
   entry={client:{id:'custom-client',name:'Custom client',principalId:'agent:custom',enabled:true,administration:'revision',redirects:[{uri:'https://example.test/callback'}]},boards:[]};
   await button('System settings').click();
   await page.getByRole('button',{name:/Custom client/}).click();
-  assert.equal(await page.getByLabel('Agent configuration').count(),0);
+  assert.equal(await page.getByRole('textbox',{name:'Agent configuration',exact:true}).count(),0);
   assert(await page.getByText('Configuration is unavailable for this client.',{exact:false}).count());
 });

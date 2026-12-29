@@ -711,7 +711,7 @@ function App(){
    <Notice {...restoreNotice} onDismiss={()=>notifyRestore("")}/>
  </DeletedCards>}
  {setupOpen&&boardId&&<BoardSetup colors={colors} intervalSeconds={intervalSeconds} onIntervalChange={setIntervalSeconds} onBoard={board=>{++readSequence.current;rememberBoard(board);}} toolbarLabels={toolbarLabels} onToolbarLabels={changeToolbarLabels} key={`setup:${boardId}`} boardId={boardId} disabled={busy} mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onChanged={()=>refresh(boardId,generation.current)} onClose={()=>{setSetupOpen(false);if(!creating)cog.current?.focus();}}/>}
- {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} pending={pending.current?.path==="/api/v2/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
+ {systemOpen&&<SystemSettings admin={canCreateBoard} disabled={busy} currentBoardId={boardId} showLabels={toolbarLabels} onShowLabels={changeToolbarLabels} pending={pending.current?.path==="/api/v2/admin/oauth-clients/provision"&&JSON.parse(pending.current.input).preauthorized?JSON.parse(pending.current.input):undefined}
    accessPending={pending.current?.path==="/api/v2/agents/access"?JSON.parse(pending.current.input):undefined}
    mutate={async(path,body,ifMatch)=>{setBusy(true);try{return await mutate(path,body,disconnects.current,undefined,ifMatch);}catch(e){error(e);throw e;}finally{setBusy(false);}}} onClose={()=>setSystemOpen(false)}/>}
  {!boards.length&&<p>No boards are shared with you yet.</p>}

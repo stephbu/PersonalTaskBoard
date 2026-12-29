@@ -8,6 +8,7 @@ test('People separates authorized users, new invitations and pending responses',
  const page=await browser.newPage({hasTouch:true,viewport:{width:320,height:680},serviceWorkers:'block'});
  page.setDefaultTimeout(5000);
  const board={id:'a'.repeat(32),name:'Trail guide launch'};
+ const otherBoard={id:'b'.repeat(32),name:'First listed board'};
  const columns=['Ready','Done'].map(kind=>({id:kind.toLowerCase(),kind,name:kind}));
  const base='/api/v2/admin/boards/'+board.id;
  const recipient='walker@example.test';
@@ -36,14 +37,16 @@ test('People separates authorized users, new invitations and pending responses',
      case 'GET /api/v2/session':
        if(!signedIn)return route.fulfill({status:401,json:{}});
        json={principalId:'editor',csrfToken:'test'};break;
-     case 'GET /api/v2/boards':json={boards:[board],canCreateBoard:admin};break;
-     case 'GET /api/v2/agent-boards':json={entries:[{...board,role:admin?2:1}],nextCursor:null};break;
+     case 'GET /api/v2/boards':json={boards:admin?[otherBoard,board]:[board],canCreateBoard:admin};break;
+     case 'GET /api/v2/agent-boards':json={entries:(admin?[otherBoard,board]:[board]).map(b=>({...b,role:admin?2:1})),nextCursor:null};break;
      case 'GET /api/v2/agents':json={entries:[],nextCursor:null};break;
      case 'GET /.well-known/oauth-protected-resource/mcp/v3':json={resource:'https://fixture.invalid/mcp/v3'};break;
      case 'GET /.well-known/oauth-authorization-server':json={grant_types_supported:['authorization_code']};break;
      case 'GET /api/v2/boards/'+board.id+'/states':
        assert.equal(new URL(req.url()).searchParams.has('includeClients'),false);
        json={board,columns,canViewMembers:admin};break;
+     case 'GET /api/v2/boards/'+otherBoard.id+'/states':json={board:otherBoard,columns,canViewMembers:true};break;
+     case 'GET /api/v2/admin/boards/'+otherBoard.id+'/members':json={entries:[]};break;
      case 'GET /api/v2/columns/ready/cards':
      case 'GET /api/v2/columns/done/cards':json={cards:[]};break;
      case 'GET '+base+'/members':json={entries:removed?[]:[{enabled:true,grant:{principalId:'google:alex',boardId:board.id,
@@ -79,8 +82,18 @@ test('People separates authorized users, new invitations and pending responses',
  });
  const button=name=>page.getByRole('button',{name,exact:true});
  const fits=async()=>assert(await page.locator('#system-settings').evaluate(e=>e.scrollWidth<=e.clientWidth));
- await page.goto('https://fixture.invalid/');
+ await page.goto('https://fixture.invalid/boards/'+board.id);
  await button('System settings').tap();
+ const settings=page.getByRole('dialog',{name:'System settings',exact:true});
+ assert.equal(await settings.getAttribute('data-action-labels'),'false');
+ assert.equal(await button('Users').locator('.action-label').isVisible(),false);
+ await button('Show action labels').focus();await page.keyboard.press('Enter');
+ assert.equal(await button('Users').locator('.action-label').isVisible(),true);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('ptb.toolbarLabels')),'true');
+ await fits();
+ await button('Close system settings').tap();await button('System settings').tap();
+ assert.equal(await settings.getAttribute('data-action-labels'),'true','The device preference must survive reopening');
+ await button('Hide action labels').tap();
  assert.equal(await button('Legacy agents').count(),0);
  await button('Service accounts').tap();
  await page.getByRole('button',{name:/Service one/}).tap();
@@ -93,7 +106,17 @@ test('People separates authorized users, new invitations and pending responses',
  assert.equal(deleted.clientId,'service-one');
  assert.deepEqual(deleted.expectedAdministration,administration);
  await button('Users').tap();
+ const scope=page.getByRole('dialog',{name:'System settings',exact:true}).getByRole('combobox',{name:'Board',exact:true});
+ assert.equal(await scope.inputValue(),board.id,'Users must default to the open board, not the first listed board');
+ await scope.selectOption(otherBoard.id);
+ await button('Invites').tap();
+ assert.equal(await scope.inputValue(),otherBoard.id,'Changing Users tabs must preserve a deliberate board selection');
+ await scope.selectOption(board.id);
+ await button('Authorized Users').tap();
  await page.getByText('google:alex').waitFor();
+ const smallTargets=await settings.locator('.action-button').evaluateAll(elements=>elements.filter(e=>e.getBoundingClientRect().width>0)
+   .filter(e=>e.getBoundingClientRect().width<44||e.getBoundingClientRect().height<44).map(e=>e.getAttribute('aria-label')));
+ assert.deepEqual(smallTargets,[],'Icon actions must retain 44 × 44 touch targets');
  assert.equal(await button('Authorized Users').getAttribute('aria-pressed'),'true');
  await fits();
  assert.equal(await page.getByText('Edit state access').count(),0);
@@ -132,8 +155,13 @@ test('People separates authorized users, new invitations and pending responses',
  const link=page.getByRole('textbox',{name:'Invitation link'});
  assert.equal(await link.inputValue(),url);
  assert.equal(writes[0].role,1);
+ assert.equal(writes[0].boardId,board.id,'The invitation must target the selected board');
  assert.equal(writes[0].email,recipient);
  await fits();
+ await scope.selectOption(otherBoard.id);await button('Invites').tap();
+ assert.equal(await page.getByLabel('Google account email').inputValue(),'','Switching boards clears the prior recipient draft');
+ assert.equal(await link.count(),0,'An invitation link must not remain visible under a different board');
+ await scope.selectOption(board.id);
  await button('Pending Responses').tap();
  await page.getByText(recipient).waitFor();
  await fits();

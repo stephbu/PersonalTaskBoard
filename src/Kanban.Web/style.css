@@ -298,3 +298,29 @@ body:has(.card-dialog[open]){overflow:hidden}
 .credential-receipt{overflow-wrap:anywhere}
 .credential-receipt textarea{font-family:monospace;user-select:all}
 .credential-actions{display:flex;flex-wrap:wrap;gap:8px}
+.settings-header-actions,.record-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.settings-header-actions{margin-left:auto;justify-content:flex-end}
+.action-button{flex:none;max-width:100%;gap:8px}
+.action-label{min-width:0;overflow-wrap:anywhere}
+#system-settings[data-action-labels=false] .action-label{display:none}
+#system-settings[data-action-labels=false] .setup-layout{grid-template-columns:64px minmax(0,1fr)}
+#system-settings[data-action-labels=false] .setup-menu .action-button{justify-content:center}
+#system-settings .member-heading h3{margin:0}
+#system-settings .setup>p{color:#52695e}
+#system-settings .system-board-scope{padding:10px 12px;background:#edf4ef;border:1px solid #cad6ce;border-radius:8px}
+.system-board-scope>span{display:flex;align-items:center;gap:6px}
+.system-board-scope select{font-weight:600}
+.record-actions{justify-content:flex-end}
+.access-record{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.access-record>p{margin:0}
+.members .record-actions button{margin:0}
+.agent-row>span{min-width:0;flex:1;overflow-wrap:anywhere}
+.agent-row>svg:last-child{margin-left:auto}
+#system-settings .agent-actions{border-top:1px solid #d6e1da;padding-top:10px;justify-content:flex-end}
+#system-settings .people-nav{padding:8px 0;justify-content:flex-start}
+#system-settings .people-nav .action-button{flex:0 1 auto}
+@media(max-width:620px){
+ #system-settings[data-action-labels=false] .setup-layout{grid-template-columns:minmax(0,1fr)}
+ #system-settings .setup-menu .action-button{flex:0 1 auto}
+ #system-settings header{flex-wrap:wrap}
+}

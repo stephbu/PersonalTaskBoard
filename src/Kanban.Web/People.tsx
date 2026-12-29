@@ -4,6 +4,7 @@ import {useEffect,useRef,useState,type ComponentProps} from "react";
 import {Members} from "./Members";
 import {copyField} from "./copyField";
 import {Icon} from "./Icon";
+import {ActionButton} from "./ActionButton";
 import {request,RequestError} from "./api";
 import {failureTone} from "./Notice";
 
@@ -52,35 +53,36 @@ export function People(props:Props){
  }
  return <section className="people" aria-label="People">
    <div className="people-nav" role="group" aria-label="People views">
-     {views.map(label=><button key={label} disabled={locked} aria-pressed={view===label}
-       onClick={()=>{setLink(null);select(label);}}>{label}</button>)}
+     {views.map((label,index)=><ActionButton key={label} label={label} icon={(["users","userPlus","pending","user"] as const)[index]} disabled={locked} aria-pressed={view===label}
+       onClick={()=>{setLink(null);select(label);}}/>)}
    </div>
    {view==="All Accounts"&&<Accounts {...props}/>}
    {view==="Authorized Users"&&<Members {...props}/>}
    {view==="Invites"&&<form className="editor setup" onSubmit={e=>{e.preventDefault();void issue(email,role);}}>
+     <h3>Invite a person</h3>
      <label>Google account email<input type="email" required maxLength={320} value={email} disabled={locked}
        onChange={e=>{setEmail(e.target.value);setLink(null);}}/></label>
      <label>Board access<select value={role} disabled={locked} onChange={e=>{setRole(e.target.value==="2"?2:1);setLink(null);}}>
        <option value={1}>Reader</option><option value={2}>Contributor</option>
      </select></label>
      <p>{roleName(role)} access to all states on <strong>{boardName}</strong>. Share the link privately. No email is sent.</p>
-     {!link?<button className="primary" disabled={locked||!email.trim()}>Create invitation link</button>:<>
+     {!link?<ActionButton type="submit" label="Create invitation link" icon="mail" className="primary" disabled={locked||!email.trim()}/>:<>
        <div className="name-field"><label>Invitation link<input ref={field} readOnly value={link.url} onFocus={e=>e.target.select()}/></label>
        <button type="button" aria-label="Copy invitation link" onClick={()=>void copyField(field.current,"Invitation link",notify)}><Icon name="copy"/></button></div>
        <p>Single use · Expires {new Date(link.expiresAt).toLocaleString()}</p>
-       <button type="button" onClick={()=>{setLink(null);setEmail("");setRole(1);}}>Invite another person</button>
+       <ActionButton label="Invite another person" icon="userPlus" onClick={()=>{setLink(null);setEmail("");setRole(1);}}/>
      </>}
    </form>}
    {view==="Pending Responses"&&<div className="editor setup members">
      <div className="member-heading"><strong>Awaiting acceptance</strong>
-       <button disabled={locked} onClick={()=>reload(n=>n+1)}>Refresh invitations</button></div>
+       <ActionButton label="Refresh invitations" icon="refresh" disabled={locked} onClick={()=>reload(n=>n+1)}/></div>
      <div role="status">{error?"Could not load invitations.":!pending?"Loading invitations…":pending.length?"":"No pending invitations."}</div>
      {pending?.map(item=><article key={item.email}>
        <strong>{item.email}</strong>
        <p>{roleName(item.role)} · Expires {new Date(item.expiresAt).toLocaleString()}</p>
-       <div className="member-heading">
-         <button disabled={locked||!(item.role===1||item.role===2)} onClick={()=>void issue(item.email,item.role,item.administration)}>Show link</button>
-         <button disabled={locked} onClick={()=>void cancel(item)}>Cancel invitation</button>
+       <div className="record-actions" role="group" aria-label={`Invitation actions for ${item.email}`}>
+         <ActionButton label="Show link" icon="copy" disabled={locked||!(item.role===1||item.role===2)} onClick={()=>void issue(item.email,item.role,item.administration)}/>
+         <ActionButton label="Cancel invitation" icon="close" className="remove-member" disabled={locked} onClick={()=>void cancel(item)}/>
        </div>
      </article>)}
    </div>}

@@ -21,9 +21,21 @@ const paths = {
   right:"M9 5l7 7-7 7",
   check:"M4 12l5 5L20 6",
   trash:"M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
-  move:"M3 12h17m-7-7 7 7-7 7"
+  move:"M3 12h17m-7-7 7 7-7 7",
+  user:"M18 21v-3a6 6 0 0 0-12 0v3 M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  users:"M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M13 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-3 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  userPlus:"M15 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M19 7v8 M15 11h8",
+  userMinus:"M15 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 11h7",
+  agent:"M5 7h14v13H5z M12 3v4 M9 12h.1 M15 12h.1 M9 16h6 M2 11v5 M22 11v5",
+  key:"M14 10a6 6 0 1 1-2-4 M12 12l9-9 M17 7l3 3 M19 5l3 3",
+  mail:"M3 5h18v14H3z M3 5l9 8 9-8",
+  pending:"M12 3a9 9 0 1 1-9 9 9 9 0 0 1 9-9 M12 7v5l3 2",
+  lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
+  unlock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8-1",
+  labels:"M3 5h18 M7 5v14 M3 19h8 M14 11h7 M14 15h7 M14 19h7"
 };
-export function Icon({name}:{name:keyof typeof paths}){
+export type IconName=keyof typeof paths;
+export function Icon({name}:{name:IconName}){
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]}/>

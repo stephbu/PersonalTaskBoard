@@ -5,6 +5,7 @@ import {RequestError} from "./api";
 import {failureTone} from "./Notice";
 import {useAdminList} from "./useAdminList";
 import {Icon} from "./Icon";
+import {ActionButton} from "./ActionButton";
 
 type Props=Omit<ComponentProps<typeof AgentDirectory>,"refreshClients">;
 type Client={id:string;name:string;principalId:string;enabled:boolean;agentEnabled:boolean;administration:unknown};
@@ -17,16 +18,15 @@ function Credentials({clientId,locked,revoke}:{
  const {page,error,loading,load}=useAdminList<Credential>(admin+"credentials?clientId="+encodeURIComponent(clientId),"credentials");
  return <section aria-label="Credentials">
    <div className="member-heading"><strong>Credentials</strong>
-     <button type="button" disabled={locked||loading} onClick={()=>void load()}>Reload credentials</button>
+     <ActionButton label="Reload credentials" icon="refresh" disabled={locked||loading} onClick={()=>void load()}/>
    </div>
    <div role="status">{loading?"Loading credentials…":error||(page?.entries.length===0?"No credentials.":"")}</div>
    {page?.entries.map(item=><div key={item.id}>
      <p><code>{item.id}</code> · {item.revoked?"Revoked":"Not revoked"}</p>
-     {!item.revoked&&<button type="button" className="remove-member"
-       aria-label={`Revoke credential ${item.id}`} disabled={locked||loading||item.clientId!==clientId||!item.administration}
-       onClick={()=>revoke(item)}>Revoke credential</button>}
+     {!item.revoked&&<ActionButton label={`Revoke credential ${item.id}`} icon="lock" className="remove-member"
+       disabled={locked||loading||item.clientId!==clientId||!item.administration} onClick={()=>revoke(item)}/>}
    </div>)}
-   {page?.nextCursor&&<button type="button" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}>Load more credentials</button>}
+   {page?.nextCursor&&<ActionButton label="Load more credentials" icon="down" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}/>}
  </section>;
 }
 
@@ -77,28 +77,27 @@ export function ConfidentialClients({locked,saving,notify,mutate}:Props){
  }
  return <section className="members" aria-label="Confidential clients">
    <div className="member-heading"><strong>Confidential clients</strong>
-     <button type="button" disabled={locked||loading} onClick={()=>void load()}>Reload clients</button>
+     <ActionButton label="Reload clients" icon="refresh" disabled={locked||loading} onClick={()=>void load()}/>
    </div>
    <p>Changes apply across all boards. Secrets are available only when issued.</p>
    <div role="status">{loading?"Loading clients…":error||(page?.entries.length===0?"No confidential clients.":"")}</div>
    {page?.entries.map(client=><article key={client.id}>
      <button type="button" className="agent-row" aria-expanded={selected===client.id} disabled={locked||loading}
        onClick={()=>select(selected===client.id?null:client.id)}>
+       <Icon name="key"/>
        <span>{client.name}<small>{client.id} · {client.enabled?"Enabled":"Disabled"}{!client.agentEnabled&&" · Agent disabled"}</small></span>
+       <Icon name={selected===client.id?"down":"right"}/>
      </button>
      {selected===client.id&&<>
        <p>Agent ID <code>{client.principalId}</code></p>
        <div className="agent-actions" role="group" aria-label="Client actions">
-         <button type="button" disabled={locked||loading||!client.administration}
-           onClick={()=>void changeStatus(client)}>{client.enabled?"Disable client":"Enable client"}</button>
-         <button type="button" disabled={locked||loading||!client.enabled||!client.agentEnabled||!client.administration}
-           onClick={()=>void rotate(client)}>Rotate credential</button>
-         <button type="button" className="remove-member" disabled={locked||loading||!client.administration}
-           onClick={()=>void remove(client)}><Icon name="trash"/>Delete client</button>
+         <ActionButton label={client.enabled?"Disable client":"Enable client"} icon={client.enabled?"lock":"unlock"} disabled={locked||loading||!client.administration} onClick={()=>void changeStatus(client)}/>
+         <ActionButton label="Rotate credential" icon="refresh" disabled={locked||loading||!client.enabled||!client.agentEnabled||!client.administration} onClick={()=>void rotate(client)}/>
+         <ActionButton label="Delete client" icon="trash" className="remove-member" disabled={locked||loading||!client.administration} onClick={()=>void remove(client)}/>
        </div>
        <Credentials clientId={client.id} locked={locked||loading} revoke={item=>void revoke(client,item)}/>
      </>}
    </article>)}
-   {page?.nextCursor&&<button type="button" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}>Load more clients</button>}
+   {page?.nextCursor&&<ActionButton label="Load more clients" icon="down" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}/>}
  </section>;
 }

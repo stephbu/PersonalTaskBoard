@@ -3,6 +3,7 @@ import type {ComponentProps} from "react";
 import type {Members} from "./Members";
 import {RequestError} from "./api";
 import {failureTone} from "./Notice";
+import {ActionButton} from "./ActionButton";
 
 type Account={principalId:string;administrator:boolean;enabled:boolean;administration:unknown};
 type Props=Pick<ComponentProps<typeof Members>,"locked"|"saving"|"notify"|"mutate">;
@@ -27,18 +28,16 @@ export function Accounts({locked,saving,notify,mutate}:Props){
  }
  return <section className="editor setup members" aria-label="All accounts">
    <div className="member-heading"><strong>All accounts</strong>
-     <button disabled={locked||loading} onClick={()=>void load()}>Reload accounts</button>
+     <ActionButton label="Reload accounts" icon="refresh" disabled={locked||loading} onClick={()=>void load()}/>
    </div>
    <p>Account changes apply to every board. To remove access to this board only, use Authorized Users.</p>
    <div role="status">{loading?"Loading accounts…":error}</div>
-   {page?.entries.map(account=><article key={account.principalId}>
+   {page?.entries.map(account=><article className="access-record" key={account.principalId}>
      <strong>{account.administrator?"Installation Admin":account.enabled?"Enabled":"Disabled"}</strong>
      <p><code>{account.principalId}</code></p>
-     {!account.administrator&&<button type="button" className={account.enabled?"remove-member":""}
-       disabled={locked||loading||!account.administration} onClick={()=>void change(account)}>
-       {account.enabled?"Disable account":"Enable account"}
-     </button>}
+     {!account.administrator&&<div className="record-actions"><ActionButton label={account.enabled?"Disable account":"Enable account"} icon={account.enabled?"lock":"unlock"} className={account.enabled?"remove-member":""}
+       disabled={locked||loading||!account.administration} onClick={()=>void change(account)}/></div>}
    </article>)}
-   {page?.nextCursor&&<button disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}>Load more accounts</button>}
+   {page?.nextCursor&&<ActionButton label="Load more accounts" icon="down" disabled={locked||loading} onClick={()=>void load(page.nextCursor!)}/>}
  </section>;
 }

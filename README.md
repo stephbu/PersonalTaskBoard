@@ -47,6 +47,8 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Manage human access** under **System settings → Users → Authorized Users** as an installation administrator. Reader or Contributor applies to every current and future state on that board. **Remove member** ends board access; cancel outstanding invitations separately.
 - **Invite a person** under **System settings → Users → Invites**. Enter their verified Google email, choose Reader or Contributor and share the single-use link privately. No email is sent. **Pending Responses** lets you copy or cancel a link.
 
+System settings uses compact icon controls. Choose **Show action labels** in its header to display text labels; this shares the board toolbar's device preference. Users defaults to the board currently open, and its Board selector lets you manage another board explicitly.
+
 ![Board setup showing editable intermediate states and reorder handles](docs/images/states.png)
 
 ![System settings showing board-wide Reader and Contributor members](docs/images/members.png)

@@ -3,6 +3,7 @@ import {RequestError} from "./api";
 import {useAdminList} from "./useAdminList";
 import {roleChange,type Member} from "./memberRole";
 import {ActionWarning,failureTone,type useNotice} from "./Notice";
+import {ActionButton} from "./ActionButton";
 
 type Props={
  boardId:string;boardName:string;columns:{id:string;name:string}[];
@@ -51,21 +52,20 @@ export function Members({boardId,boardName,locked,saving,notify,mutate}:Props){
  return <section className="editor setup members" aria-label="Members">
    <div className="member-heading">
      <strong>Board members</strong>
-     <button type="button" disabled={loading||locked} onClick={()=>void load()}>Reload members</button>
+     <ActionButton label="Reload members" icon="refresh" disabled={loading||locked} onClick={()=>void load()}/>
    </div>
    <p>Explicit human grants only. Installation Admins have access automatically.</p>
    <div role="status">{loading?"Loading members…":error||(page?.entries.length===0?"No explicit human grants.":"")}</div>
    {page?.entries.map(member=>{
      const {grant,enabled}=member;
-     return <article key={grant.principalId} aria-label={grant.principalId}>
+     return <article className="access-record" key={grant.principalId} aria-label={grant.principalId}>
      <strong>{grant.role===2?"Contributor":"Reader"}{!enabled&&" · Account disabled"}</strong>
      <code>{grant.principalId}</code>
-     <button type="button" disabled={locked||loading||!roleChange(boardId,member)} onClick={()=>void update(member)}>
-       {grant.role===1?"Make Contributor":"Make Reader"}
-     </button>
-     <button type="button" className="remove-member" disabled={locked||loading||!canRemove(member)}
-       onClick={()=>void remove(member)}>Remove member</button>
+     <div className="record-actions" role="group" aria-label={`Member actions for ${grant.principalId}`}>
+       <ActionButton label={grant.role===1?"Make Contributor":"Make Reader"} icon={grant.role===1?"edit":"eye"} disabled={locked||loading||!roleChange(boardId,member)} onClick={()=>void update(member)}/>
+       <ActionButton label="Remove member" icon="userMinus" className="remove-member" disabled={locked||loading||!canRemove(member)} onClick={()=>void remove(member)}/>
+     </div>
    </article>})}
-   {page?.nextCursor&&<button type="button" disabled={loading||locked} onClick={()=>void load(page.nextCursor!)}>Load more members</button>}
+   {page?.nextCursor&&<ActionButton label="Load more members" icon="down" disabled={loading||locked} onClick={()=>void load(page.nextCursor!)}/>}
  </section>;
 }
