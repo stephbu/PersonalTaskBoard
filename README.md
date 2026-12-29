@@ -5,12 +5,12 @@ A self-hosted Kanban board for people and software agents. Plan work in the brow
 ## Key features
 
 - **Web UI** — Organize cards in custom states, filter the board in place, and adjust priorities with a mouse, keyboard or touch.
-- **[HTTP API](docs/phase-5-board-api.md)** — Read boards and update cards through `/api/v2`. Revision checks protect concurrent edits.
-- **[MCP server](docs/phase-4-oauth-mcp.md)** — Connect Codex or another MCP client to `/mcp/v3`. Grant board-specific access so agents can find work, claim cards and finish tasks.
+- **[HTTP API](docs/contracts/human-v2.openapi.json)** — Read boards and update cards through `/api/v2`. Revision checks protect concurrent edits.
+- **[MCP server](docs/contracts/v3/mcp.json)** — Connect Copilot CLI, VS Code or Codex to `/mcp/v3`. Grant board-specific roles so agents can find work, claim cards and finish tasks.
 
 ## Use the board
 
-Each task is a card. Columns show its state, and cards higher in a column have higher priority. This example uses a fictional trail guide project. New boards start empty.
+Each task is a card. Columns show its state, and cards higher in a column have higher priority. The screenshots use fictional data rendered in the current app; new boards start empty.
 
 ![Trail guide launch board with cards in Ready, Writing, Field check, Review and Done](docs/images/board.png)
 
@@ -26,11 +26,11 @@ Edit the title, description and routing tags together, then select **Save change
 
 On touch or keyboard, use **Move** to change state and the priority arrows to reorder a card.
 
-![Card details with the revised title Map the lake loop water stops and Save changes enabled](docs/images/edit-card.png)
+![Card details with an edited title, priority controls and Save changes](docs/images/edit-card.png)
 
 Readers can open **Card details → History** to see worker summaries and reference links under **Work finished**. Contributors can still change tags and priority while a worker has a claim. Content and state stay locked during the claim or while ownership is unknown.
 
-A human installation Admin can choose **Recover claim…** to release work in place, or **Override claim…** to end the claim and save edits together. Both require a reason recorded in history. Recovery preserves priority and leaves the card available for another worker. See the [claim recovery API](docs/phase-5-board-api.md#release-a-claim-without-editing-the-card).
+A human installation Admin can choose **Recover claim…** to release work in place, or **Override claim…** to end the claim and save edits together. Both require a reason recorded in history. Recovery preserves priority and leaves the card available for another worker. The [HTTP v2 contract](docs/contracts/human-v2.openapi.json) describes the recovery API.
 
 ### Organize and share
 
@@ -43,73 +43,72 @@ A human installation Admin can choose **Recover claim…** to release work in pl
 - **Manage boards** as an installation administrator. Choose **＋ New board…** in the picker or rename the current board in **Board setup → General**.
 - **Restore deleted cards** from the trash icon on the board toolbar if you have permission.
 - **Copy a board link** or display its QR code under **Board setup → General → Board link and QR code**. The URL survives renames. Recipients need board access. A localhost link opens only on the machine hosting the demo.
-- **Manage accounts** under **Board setup → People → All Accounts**. Disabling a human account ends access across all boards and revokes delegated connections. Re-enabling requires fresh sign-in and new agent consent.
-- **Manage human access** under **Board setup → People → Authorized Users** as an installation administrator. Use **Edit state access** to choose visible states. Switch between Reader and Contributor independently. **Remove member** ends board access. Cancel any outstanding invitations separately under **Pending Responses**.
-- **Invite a person** under **People → Invites**. Enter their verified Google email, choose Reader or Contributor and share the single-use link privately. **Pending Responses** lets you copy an existing link or cancel it. Localhost links only work on the machine running the demo.
-- **Connect Codex** under **Board setup → AI Agents → Connect AI Agent** as an installation administrator. Follow the [Codex setup guide](docs/codex-cli-setup.md) for registration, consent and revocation.
+- **Manage accounts** under **System settings → Users → All Accounts** as an installation administrator. Disabling an account ends its access across boards and revokes delegated connections.
+- **Manage human access** under **System settings → Users → Authorized Users** as an installation administrator. Reader or Contributor applies to every current and future state on that board. **Remove member** ends board access; cancel outstanding invitations separately.
+- **Invite a person** under **System settings → Users → Invites**. Enter their verified Google email, choose Reader or Contributor and share the single-use link privately. No email is sent. **Pending Responses** lets you copy or cancel a link.
 
-### Manage multiple AI agents
+![Board setup showing editable intermediate states and reorder handles](docs/images/states.png)
 
-Open **Board setup → AI Agents → Board clients** to see each registration’s board role and the last eight characters of its public client ID. Use the ID to distinguish agents with the same name. Expand a row to copy its configuration and login command. **Revoke client access** disables that client across all boards. To reuse the registration, open **Disabled clients**, choose **Enable client**, then sign in and approve access again.
+![System settings showing board-wide Reader and Contributor members](docs/images/members.png)
 
-Use **Confidential clients** to review workload client and agent status across all boards. Expand a client to inspect credential IDs or revoke a specific credential. Revocation is permanent. Check that workers have switched to a replacement first.
+### Connect and manage AI agents
 
-Use **All agents** to manage an identity across every board and client. Match its full agent ID against the registration before disabling it. Re-enabling lets valid workload credentials work again. Delegated connections require fresh consent.
+Open **System settings → My agents → Connect AI Agent**. Choose Codex CLI or Copilot CLI and VS Code, name the agent, and select a Reader or Contributor role for each board. Your agent cannot exceed your own current access. Copy the generated configuration into the client and sign in as the configuring user. See the [Copilot setup guide](docs/copilot-agent-setup.md) or [Codex setup guide](docs/codex-cli-setup.md).
 
-![AI Agents showing two Readers and a Contributor with distinct client ID suffixes](docs/images/agents.png)
+![Connect AI Agent form with Copilot CLI and VS Code and board-wide Reader access selected](docs/images/connect.png)
+
+Expand an agent under **My agents** to copy its configuration, edit board access, revoke the client or delete it. Changing board access revokes its existing connections; sign in again. Installation administrators manage confidential workload clients separately under **System settings → Service accounts**.
+
+MCP uses OAuth with explicitly registered clients. Client ID Metadata Documents (CIMD) and dynamic client registration are not supported; CIMD is planned for assessment in Phase 8. See the [OAuth contract](docs/oauth-contract.md).
+
+![System settings listing private Codex and Copilot agents](docs/images/agents.png)
 
 ### Feature gallery
 
-Expand a workflow to see it in the app. The QR code and client IDs below are examples.
+The board link, QR code, client ID and names shown below are examples.
 
 <details>
-<summary>Filter cards and drag between states</summary>
+<summary>Filter cards and move between states</summary>
 
-![Filtering by tag:maps leaves three matches in their original columns](docs/images/filter.png)
+![Filtering by tag:maps shows matches in their original states](docs/images/filter.png)
 
-![Dragging Plan the sunrise hike from Ready to the bottom of Writing](docs/images/drag.png)
+![Dragging a card from Ready to the bottom of Writing](docs/images/drag.png)
 
 </details>
 
 <details>
-<summary>Check ownership, review completed work and restore a deleted task</summary>
+<summary>Review ownership and history, or restore a deleted card</summary>
 
-![Trail scout holds a claim, locking content and movement while priority remains editable](docs/images/ownership.png)
+![A worker claim locks card content and movement](docs/images/ownership.png)
 
-![Card history includes a worker summary, reference link and earlier claim and creation events](docs/images/history.png)
+![Card history showing a worker summary and reference link](docs/images/history.png)
 
-![Deleted cards with a task selected for restoration to Ready](docs/images/restore.png)
+![Deleted card selected for restoration to Ready](docs/images/restore.png)
 
 </details>
 
 <details>
-<summary>Reorder states and choose column colors</summary>
+<summary>Share a board and choose state colors</summary>
 
-![States with handles on intermediate rows and color controls beside each name](docs/images/states.png)
+![Board setup showing refresh, board URL and example QR code](docs/images/sharing.png)
 
 ![Field check color picker with 25 accents and a No color option](docs/images/colors.png)
 
 </details>
 
 <details>
-<summary>Rename and share a board, adjust refresh and manage access</summary>
+<summary>Invite a user and review pending invitations</summary>
 
-![General settings showing the board name, refresh interval, board URL and QR code](docs/images/sharing.png)
+![Invitation form with a sample email and Reader role](docs/images/invites.png)
 
-![Authorized Users showing a board-wide Reader and a Contributor limited to Writing and Field check](docs/images/members.png)
-
-![Invites form with Reader selected for a sample Google account](docs/images/invites.png)
-
-![Pending Responses with recipient, role, expiry, Show link and Cancel invitation](docs/images/pending.png)
+![Pending invitation with options to show or cancel the link](docs/images/pending.png)
 
 </details>
 
 <details>
-<summary>Register another Codex agent and copy its configuration</summary>
+<summary>Copy an agent configuration</summary>
 
-![Connect AI Agent with Reader selected and the loopback callback visible](docs/images/connect.png)
-
-![Map editor expanded with copyable Codex configuration and Contributor login command](docs/images/configuration.png)
+![Private Codex agent with board access and example configuration](docs/images/configuration.png)
 
 </details>
 
@@ -117,7 +116,7 @@ Expand a workflow to see it in the app. The QR code and client IDs below are exa
 
 Run these JavaScript snippets in order in the browser console on a signed-in `/boards/{boardId}` page. The browser sends the Google-authenticated app session. Keep cookies and CSRF tokens private. For agent integrations use the [OAuth-protected MCP server](docs/codex-cli-setup.md).
 
-For [conditional card changes](docs/phase-5-board-api.md#conditional-card-changes) and [board setup changes](docs/phase-5-board-api.md#board-setup-conditional-writes), copy the quoted validator into the `If-Match` header. Use the card’s `contentIfMatch` for edits and moves, `metadataIfMatch` for tags and priority, and the board or state’s `administrationIfMatch` for setup. Keep the required JSON revisions. After a 412 response, reload and review the change before trying again.
+For conditional card and board setup changes, copy the quoted validator into the `If-Match` header. Use the card’s `contentIfMatch` for edits and moves, `metadataIfMatch` for tags and priority, and the board or state’s `administrationIfMatch` for setup. Keep the required JSON revisions. After a 412 response, reload and review the change before trying again.
 
 ### Find tasks on the current board
 
@@ -187,7 +186,7 @@ const updated = await post("/cards/edit", edit, card.contentIfMatch);
 console.log(updated.outcome);
 ```
 
-If a response is lost, retry the same POST with the original header and prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [board API guide](docs/phase-5-board-api.md) and [OpenAPI draft](docs/contracts/human-v2.openapi.json) for more endpoints.
+If a response is lost, retry the same POST with the original header and prepared body within its retry window. Running `prepare` again creates a new operation. On HTTP 412, fetch the card with `await api("/cards/" + card.id)` and review the latest content before preparing another edit. See the [HTTP v2 OpenAPI contract](docs/contracts/human-v2.openapi.json) for more endpoints.
 
 ## Run locally on Windows
 
