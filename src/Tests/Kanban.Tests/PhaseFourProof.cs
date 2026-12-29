@@ -648,7 +648,11 @@ internal static class PhaseFourProof {
         var searched=await Call("cards_search",new(){{"boardId",board.Board!.Id},{"text","MCP transport"}});
         Check(searched.GetProperty("cards").GetArrayLength()==1,"MCP search uses shared whole-board filtering");
         var httpSearch=await owner.Get("/api/v2/boards/"+board.Board.Id+"/search?q=MCP%20transport");
-        Check(httpSearch.StatusCode==HttpStatusCode.OK && (await httpSearch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cards").GetArrayLength()==1,"human HTTP search uses the same query service");
+        var httpSearchBody=await httpSearch.Content.ReadFromJsonAsync<JsonElement>();
+        Check(httpSearch.StatusCode==HttpStatusCode.OK && httpSearchBody.GetProperty("cards").GetArrayLength()==1 &&
+            httpSearchBody.GetProperty("cards")[0].GetProperty("id").GetString()==searched.GetProperty("cards")[0].GetProperty("id").GetString() &&
+            httpSearchBody.GetProperty("cards")[0].GetProperty("title").GetString()==searched.GetProperty("cards")[0].GetProperty("title").GetString(),
+            "human HTTP and MCP search return the same card identity and content");
         Check((await stranger.Get("/api/v2/boards/"+board.Board.Id+"/search?q=transport")).StatusCode==HttpStatusCode.NotFound,"HTTP search conceals private boards");
         Check(card.GetProperty("contentState").ValueKind==JsonValueKind.String && RevisionCodec.Decode(card.GetProperty("contentState").GetString()!) is not null,"MCP exposes usable opaque revision tokens");
         var claimed=await Call("claim_next",new(){{"operationContext",workerContext},{"operationNonce",Guid.NewGuid().ToString("N")},{"sessionHandle",handle},{"columnId",ready.Id}});
@@ -666,7 +670,7 @@ internal static class PhaseFourProof {
         var historyPath="/api/v2/cards/"+historyId+"/history";
         var history=await Call("card_history",new(){{"cardId",historyId}});
         var browserHistory=await (await owner.Get(historyPath)).Content.ReadFromJsonAsync<JsonElement>();
-        Check(history.GetProperty("entries").GetArrayLength()==browserHistory.GetProperty("entries").GetArrayLength() &&
+        Check(JsonElement.DeepEquals(history.GetProperty("entries"),browserHistory.GetProperty("entries")) &&
             history.GetProperty("entries").EnumerateArray().Any(h=>h.GetProperty("eventType").GetString()=="card.finished" &&
                 h.GetProperty("workerName").GetString()=="Quality-1"),"MCP and HTTP return attributed card history");
         foreach(var historyResponse in new[]{history,browserHistory}) {

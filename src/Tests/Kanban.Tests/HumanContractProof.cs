@@ -4,8 +4,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 internal static class HumanContractProof {
+    public static async Task RunEmbeddedAsync() {
+        using var stream=typeof(HumanContractProof).Assembly.GetManifestResourceStream("human-v2.openapi.json")!;
+        using var contract=JsonDocument.Parse(stream);
+        await RunAsync(contract);
+    }
     public static async Task RunAsync(string path) {
         using var contract=JsonDocument.Parse(File.ReadAllBytes(path));
+        await RunAsync(contract);
+    }
+    static async Task RunAsync(JsonDocument contract) {
         var expected=contract.RootElement.GetProperty("paths").EnumerateObject()
             .SelectMany(route=>route.Value.EnumerateObject().Select(op=>op.Name.ToUpperInvariant()+" "+route.Name))
             .ToHashSet(StringComparer.Ordinal);
@@ -27,6 +35,7 @@ internal static class HumanContractProof {
                 " Missing: "+string.Join(", ",expected.Except(actual)));
         Console.WriteLine($"PASS {actual.Count} registered human API operations match OpenAPI");
         await CheckAdminDefaults(new PhaseThreeProof.Browser(host));
+        await HumanPayloadProof.RunAsync(host,new OpenApiResponseAssertions(contract.RootElement));
     }
 
     static async Task CheckAdminDefaults(PhaseThreeProof.Browser owner) {
@@ -98,7 +107,7 @@ internal static class HumanContractProof {
             principalId,expectedAdministration=agent.GetProperty("administration")});
         if(clientStatus.GetProperty("security").GetProperty("client").GetProperty("enabled").GetBoolean() ||
            agentStatus.GetProperty("security").GetProperty("agent").GetProperty("enabled").GetBoolean())
-            throw new InvalidOperationException("Unexpected v1 status default");
-        Console.WriteLine("PASS v1 rejects legacy registration and preserves service-account and disabled status behavior over HTTP");
+            throw new InvalidOperationException("Unexpected status default");
+        Console.WriteLine("PASS HTTP v2 rejects legacy registration and preserves service-account and disabled status behavior");
     }
 }

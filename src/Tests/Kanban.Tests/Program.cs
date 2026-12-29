@@ -22,7 +22,9 @@ if (args is ["--states-proof"]) { await BoardStatesProof.RunAsync(); return; }
         ("behavior-settings", BehaviorSettingsProof.RunAsync),
         ("administrator", AdministratorPrincipalProof.RunAsync),
         ("states", BoardStatesProof.RunAsync),
-        ("invitations", InvitationProof.RunAsync)
+        ("invitations", InvitationProof.RunAsync),
+        ("phase-five-acceptance", PhaseFiveAcceptanceProof.RunAsync),
+        ("human-contract", HumanContractProof.RunEmbeddedAsync)
     ]).ToArray();
 var byName = suites.ToDictionary(suite => suite.Name, suite => suite.Run, StringComparer.Ordinal);
 if (args is ["--list-suites"]) {

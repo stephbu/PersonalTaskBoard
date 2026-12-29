@@ -1,10 +1,10 @@
 // Optional browser proof. Run from the repository root after building the web app.
-const {chromium}=require('playwright');
+const {launch}=require('./browser.cjs');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 
 test('A member configures a private multi-board agent in system settings',async t=>{
-  const browser=await chromium.launch({chromiumSandbox:true});
+  const browser=await launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:720},serviceWorkers:'block'});
   page.setDefaultTimeout(5000);
@@ -142,6 +142,7 @@ test('A member configures a private multi-board agent in system settings',async 
   assert.deepEqual(provisions[6].redirects,[{uri:'http://127.0.0.1:33418/',dynamicLoopbackPort:false},{uri:'https://vscode.dev/redirect'}]);
   await callback.waitFor({state:'detached'});
   const actions=page.getByRole('group',{name:'Client actions'});
+  await actions.waitFor();
   assert.equal(await actions.getByRole('button').count(),3);
   assert(await page.locator('#system-settings').evaluate(e=>e.scrollWidth<=e.clientWidth));
   page.once('dialog',dialog=>dialog.dismiss());

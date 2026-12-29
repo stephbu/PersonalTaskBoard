@@ -14,7 +14,7 @@ class ContextTests(unittest.TestCase):
         self.output = pathlib.Path(self.temp.name) / 'output'
         for name in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props',
                      '.dockerignore', 'src/Deploy/Dockerfile', 'src/Build/dotnet-build.sh',
-                     'src/Kanban.Web/dist/index.html'):
+                     'src/Kanban.Web/dist/index.html', 'docs/contracts/human-v2.openapi.json'):
             self.write(name, 'fixture')
         for project in PROJECTS:
             self.write('src/' + project + '/Program.cs', 'source')
@@ -29,6 +29,7 @@ class ContextTests(unittest.TestCase):
         for name in ('src/Kanban.Server/.env', 'src/Kanban.Server/state.db-wal',
                      'src/Kanban.Server/credentials.json', 'src/Kanban.Server/local.p12',
                      'src/Kanban.Server/bin/private.cs', '.aws/credentials',
+                     'docs/private-notes.txt', 'docs/contracts/historical-private.json',
                      'src/Kanban.Server/wwwroot/assets/obsolete.js',
                      'src/Kanban.Web/dist/local.env',
                      'src/Kanban.Web/dist/local.p12',
@@ -39,6 +40,7 @@ class ContextTests(unittest.TestCase):
         prepare_context(self.root, self.output)
         names = {str(p.relative_to(self.output)) for p in self.output.rglob('*') if p.is_file()}
         self.assertIn('src/Kanban.Server/Program.cs', names)
+        self.assertIn('docs/contracts/human-v2.openapi.json', names)
         self.assertIn('src/Kanban.Server/wwwroot/assets/main.js', names)
         self.assertFalse(any('NONSECRET EXCLUSION CANARY' in p.read_text() for p in self.output.rglob('*') if p.is_file()))
     def test_sdk_staging_excludes_host_dependency_caches_and_dockerfile(self):

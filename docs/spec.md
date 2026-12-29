@@ -173,7 +173,7 @@ Detailed agreed operational requirements are in [operations.md](operations.md):
 | R6.10 | One-command Compose after setup; WSL2 equivalent; minimal validated configuration |
 | R6.13 | Resolve latest supported .NET LTS at build, coherent SDK/target/runtime, record resolved versions/digests |
 | R6.14 | Verified pre-migration snapshot; failed backup/migration blocks upgrade readiness, not an already-running board on ordinary backup failure |
-| R6.15 | Versioned OpenAPI and explicit stable MCP tool contracts; additive changes only within a version; breaking contract gets explicit migration |
+| R6.15 | Versioned OpenAPI and explicit MCP tool contracts; validate the current pre-release contract. Compatibility baselines and migration guarantees start when the owner announces v1-complete; thereafter additive changes only within a version |
 | R6.16 | Startup, liveness, readiness, Admin wellness and configurable OTel traces/metrics/logs via OTLP; collector optional; no sensitive payloads |
 | R6.17 | Phase 8 orchestrated deployment on Kubernetes and Azure Container Apps (ACA), with safe instance replacement, ingress, health probes and verified durable storage |
 

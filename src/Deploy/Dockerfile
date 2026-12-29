@@ -5,11 +5,13 @@ ARG RUNTIME_IMAGE
 FROM scratch AS context-audit
 COPY global.json PersonalTaskBoard.sln /
 COPY src/ /src/
+COPY docs/contracts/human-v2.openapi.json /docs/contracts/human-v2.openapi.json
 
 FROM ${SDK_IMAGE} AS build
 WORKDIR /source
 COPY global.json PersonalTaskBoard.sln ./
 COPY src/ src/
+COPY docs/contracts/human-v2.openapi.json docs/contracts/human-v2.openapi.json
 RUN sh src/Build/dotnet-build.sh /publish
 
 # Separate SQLite proof on the same distroless ASP.NET base, without the SDK.

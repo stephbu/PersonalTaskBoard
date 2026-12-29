@@ -455,7 +455,7 @@ function App(){
    }finally{setBusy(false);}
  }
  const lifecyclePending=pending.current?.path===deletePath||pending.current?.path===restorePath;
- const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v1\/cards(?:\/|$)/));
+ const cardRetryBlocked=(lifecyclePending&&(!canEditCards||!canManageDeleted))||!canEditCards&&Boolean(pending.current?.recovery||pending.current?.path.match(/^\/api\/v2\/cards(?:\/|$)/));
  async function retryPending(){const original=pending.current;if(!original||busy||cardRetryBlocked||!navigator.onLine)return;setBusy(true);try{const confirmed=await sendPending<{card:Card;board?:Board}>(original);if(original.path===rotatePath||(original.path===registerClientPath&&JSON.parse(original.input).confidential))return;const sameCreate=original.path==="/api/v2/cards"&&creating&&original.input===JSON.stringify(createInput());
  if(original.path===deletePath||original.path===restorePath){
    await lifecycleSaved(original.path,confirmed.data.card);

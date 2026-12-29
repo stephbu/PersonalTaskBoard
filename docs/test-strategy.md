@@ -12,11 +12,12 @@ bash src/Build/test.sh backend sqlite-revisions worker-sessions
 bash src/Build/test.sh backend oauth-http-mcp-refresh
 bash src/Build/test.sh web accents refresh
 bash src/Build/test.sh web
+bash src/Build/test.sh browser
 bash src/Build/test.sh contracts
 bash src/Build/test.sh local-tls
 ```
 
-`list` prints current backend suite names and web test names. Backend names must match exactly; multiple suites run in the given order, and unknown or duplicate names fail before any proof runs. `backend --all` runs every default backend suite. Each suite prints its elapsed time. Web names correspond to `src/Tests/Web/NAME.test.mjs`; omitting names runs all those files. Contract checks include the baseline/route checks and the human OpenAPI runtime proof. `local-tls` tests certificate setup in temporary directories, using OpenSSL; trust-store and VS Code operations are mocked.
+`list` prints current backend suite names and web test names. Backend names must match exactly; multiple suites run in the given order, and unknown or duplicate names fail before any proof runs. `backend --all` runs every default backend suite. Each suite prints its elapsed time. Web names correspond to `src/Tests/Web/NAME.test.mjs`; omitting names runs all those files. Browser names correspond to `src/Tests/Web/NAME.browser.cjs`; `browser` runs them serially against built frontend assets. See [browser prerequisites and branded channels](phase-5-acceptance.md#reproduce). Contract checks validate current pre-release schemas/routes and the human OpenAPI runtime proof; historical drafts are not compatibility gates before v1-complete. `local-tls` tests certificate setup in temporary directories, using OpenSSL; trust-store and VS Code operations are mocked.
 
 Backend suites divide the original executable proofs at independent fixture/scenario boundaries:
 
@@ -25,12 +26,14 @@ Backend suites divide the original executable proofs at independent fixture/scen
 - `oauth-*`: protocol rules, credential and authorization workflows, and HTTP/MCP integration with and without refresh enabled.
 - `search`: query parsing and storage-backed search behavior.
 - `behavior-settings`: durable defaults and overrides, authorization, retries and cursor invalidation.
+- `phase-five-acceptance`: Done reopening/claiming and reconciliation after rerank/move/delete using real SQLite.
+- `human-contract`: registered HTTP routes plus sampled actual response schemas, conditional workflows and permission failures against the embedded current OpenAPI file.
 
-The full backend runner uses the same suite registry and preserves the existing scenario order. Existing special-purpose proof arguments remain available for the container demo and child-process restart proofs; the human OpenAPI proof is separate because its contract file is not staged in the Linux SDK context. Add new independent scenarios to the appropriate registry so focused and full runs both include them. Keep fixtures isolated and clean up their own resources. Do not run simultaneous builds against the same checkout/output directories; these commands do not implement build-output locking.
+The full backend runner uses the same suite registry and preserves the existing scenario order. Existing special-purpose proof arguments remain available for the container demo and child-process restart proofs. The current human OpenAPI file is explicitly allowlisted and embedded in the test assembly, so the shared registry includes its route/payload proof on both host and Linux. No other documents are added to the container context. Add new independent scenarios to the appropriate registry so focused and full runs both include them. Keep fixtures isolated and clean up their own resources. Do not run simultaneous builds against the same checkout/output directories; these commands do not implement build-output locking.
 
 ## Full and targeted runtime verification
 
-`bash src/Build/verify.sh` uses the recorded stack, installs locked frontend dependencies, checks contracts, runs all web tests, builds frontend assets, builds the solution, runs all backend suites, publishes, tests suite selection and checks the human OpenAPI contract. `bash src/Build/build.sh` first resolves the current supported LTS stack and installs its SDK if needed. Neither command runs the optional browser proofs.
+`bash src/Build/verify.sh` uses the recorded stack, installs locked frontend dependencies, checks contracts, runs all web tests, builds frontend assets, builds the solution, runs all backend suites (including human OpenAPI), publishes and tests suite selection and local TLS helpers. `bash src/Build/build.sh` first resolves the current supported LTS stack and installs its SDK if needed. Neither command runs the optional browser proofs.
 
 For browser UI changes, run the relevant `src/Tests/Web/*.browser.cjs` proof with Playwright and Chromium as described in [Phase 5 evidence](phase-5-board-api.md). The browser proofs use a production frontend build; run them sequentially when running more than one. They do not replace real Google or client integration evidence.
 

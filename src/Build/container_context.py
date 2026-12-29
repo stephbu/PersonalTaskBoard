@@ -21,7 +21,8 @@ def prepare_context(root, destination, *, sdk_runner=False):
     root, destination = pathlib.Path(root), pathlib.Path(destination)
     def copy(source, relative):
         copy_input(root, destination, source, relative)
-    for relative in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props', 'src/Build/dotnet-build.sh', '.dockerignore'):
+    for relative in ('global.json', 'PersonalTaskBoard.sln', 'src/Directory.Build.props', 'src/Build/dotnet-build.sh', '.dockerignore',
+                     'docs/contracts/human-v2.openapi.json'):
         copy(root / relative, relative)
     if sdk_runner:
         copy(root / 'src/Build/linux-sdk.sh', 'linux-sdk.sh')

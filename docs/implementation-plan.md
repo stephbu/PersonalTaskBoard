@@ -69,7 +69,7 @@ Implementation status (2026-12-15): Phase 0 artifacts and local verification com
 - Select the smallest required package set: first-party ASP.NET/SQLite facilities, official C# MCP SDK, React/Vite, and necessary OTel/test tooling. Record purpose and resolved version. No identity server, proxy, generic framework stack or unapproved OAuth library.
 - Write the first domain schema and state diagrams for sessions, claims and token grants. Specify content/state, metadata, lease, column-order and administrative-resource revisions separately.
 - Finalize HTTP subresource/ETag conventions and named MCP revision arguments; distinguish missing/stale preconditions, permission denial, no-work, already-processing and retryable contention. Define typed results before adapter code.
-- Define the MCP application contract-version advertisement and parallel-version/migration mechanism, separately from MCP protocol, OAuth, snapshot and database versions. Establish versioned OpenAPI/MCP contract baselines and a compatibility check for required fields, result/error semantics, ownership and operation behavior; additive changes may stay within a version, incompatible changes require an explicit new version and client migration path.
+- Define the MCP application contract-version advertisement separately from MCP protocol, OAuth, snapshot and database versions. Validate the active OpenAPI/MCP request/result/error, ownership and operation semantics. Earlier pre-release drafts need no parallel routes or frozen compatibility checks. Establish a release baseline and enforce compatibility/version migration after the owner's v1-complete announcement.
 - Resolve finite operation-window encoding. Recommended implementation direction: authenticated server-issued expiry context/envelopes, scoped to principal/worker or human session, with independent random operation nonces. The accepted lifetime must be verifiable after result deletion and never outlast guaranteed result retention. Keep envelope signing material out of snapshots; bind restore generation. Document bootstrap issuance for session start and avoid requiring custom fields on OAuth endpoints.
 - Treat supplied operation IDs/handles as opaque transport fields. Choose routine bounds, Unicode handling and canonical input representation centrally. Specify any HTTP-only transfer operations separately from MCP commands.
 
@@ -171,9 +171,9 @@ Board setup groups preferences, workflow states and agent controls. Deleted card
 
 Human Admins can [soft-delete and restore cards](phase-5-board-api.md#soft-delete-and-restore-api-r28) through the UI and HTTP API. The human Admin [override](phase-5-board-api.md#human-admin-override-of-a-claimed-card) and [claim recovery](phase-5-board-api.md#release-a-claim-without-editing-the-card) actions are implemented. [Worker results](phase-5-board-api.md#worker-results-in-card-history-r33) are available in card history through the UI, HTTP and MCP.
 
-[Cross-column drag](phase-5-board-api.md#moving-between-states-by-drag) uses the same movement command as Card details. Same-column drops use stable priority anchors. [Conditional writes](phase-5-board-api.md#board-setup-conditional-writes) cover board and state administration and [edits, moves, tags and ranking](phase-5-board-api.md#conditional-card-changes). Existing v1 clients retain the JSON revision contract.
+[Cross-column drag](phase-5-board-api.md#moving-between-states-by-drag) uses the same movement command as Card details. Same-column drops use stable priority anchors. [Conditional writes](phase-5-board-api.md#board-setup-conditional-writes) cover board and state administration and [edits, moves, tags and ranking](phase-5-board-api.md#conditional-card-changes). The active human interface is `/api/v2`; earlier routes are not supported. Compatibility guarantees begin only after the owner's v1-complete announcement; see [the contract policy](operations.md#r615-published-interface-contracts).
 
-The [authenticated queries](phase-5-board-api.md), create and edit dialogs, ownership details, touch controls, prefix search and Done inactivity filter are implemented. Full UI acceptance and remaining command and query contracts are pending.
+The [authenticated queries](phase-5-board-api.md), create and edit dialogs, ownership details, touch controls, prefix search and Done inactivity filter are implemented. The [Phase 5 acceptance checklist](phase-5-acceptance.md) tracks current automated evidence and the live-account, client and physical-display gates still required before phase completion.
 
 [Stable links and QR codes](phase-5-board-api.md#board-links-and-qr-codes-r17) are implemented for R1.7. [Connect AI Agent](phase-5-board-api.md#connect-ai-agent) is implemented for Codex CLI. Live Contributor and Reader checks passed, including write denial and ungranted-board search denial.
 
@@ -183,11 +183,11 @@ The [authenticated queries](phase-5-board-api.md), create and edit dialogs, owne
 
 | Area | Next deliverable |
 | --- | --- |
-| Invitations and membership | Confirm the invitation journey with separate live Google identities. Verify [membership removal](phase-5-board-api.md#removing-a-member) with the same accounts. |
-| Identity and client administration | Complete live board-role acceptance. Extended standalone client redirect configurations remain API-only. |
-| System settings and private agents | Fresh-database implementation includes owner-bound agents and board/role editing. Changed access revokes existing connections and pending authorizations; unchanged access does not. The owner reported successful VS Code sign-in and board listing, and Copilot CLI independently read a board; complete the remaining live permission and accessibility acceptance, including both clients using a shared registration. Schema-4-to-5 migration is canceled; existing schema-4 databases remain unsupported. |
-| Behavior settings | Global defaults and board overrides now support Done inactivity, explicit disable, reset to inherit and effective value/source, with separate human Admin and board Contributor permissions. Full live accessibility acceptance remains pending. Fresh schema 6 is required; no upgrade is implemented. |
-| Contracts and acceptance | Keep the [human API](phase-5-board-api.md#oauth-administration-contract) current as endpoints are added. Verify actual payloads, permission failures and shared HTTP/MCP outcomes. Complete Chrome and Edge touchscreen, focus and on-screen keyboard acceptance at 1920 × 720 and record the results against the exit criteria below. |
+| Invitations and membership | Real Google invitation/role/removal/account-status journeys: acceptance rows L1–L3. Deterministic handler/SQLite and UI proofs are in the shared suites. |
+| Identity and client administration | Complete the real client board-role/revocation matrix in L4–L5. Extended standalone client redirect configurations remain API-only. |
+| System settings and private agents | Complete both clients using one shared Copilot CLI/VS Code registration, including owner isolation and permitted processing: L4–L5. Schema 6 can reopen schema-6 data; schema-4/5 upgrades are not implemented. |
+| Behavior settings | Global defaults/board overrides, disable/reset/inherit and effective source are implemented and covered deterministically. Complete physical touch, keyboard and branded-browser acceptance: L6. |
+| Contracts and acceptance | Sampled actual HTTP response schemas, permission failures, HTTP/MCP history/search parity and real-storage cursor/reopening proofs are automated. Complete Chrome/Edge and OS-keyboard target-display evidence in L6. See the [acceptance checklist](phase-5-acceptance.md) for exact scope and limits. |
 
 **Work**
 
@@ -240,7 +240,7 @@ Verify every cleared claim has an attributed restore/recovery event and prior hi
 - Verify configured latest-LTS build resolution, asset generation, migrations and pre-upgrade backup on container recreation. Preserve the actual resolved artifact/digests for rollback, without silently changing a running deployment.
 - Add real Codex desktop and GitHub Copilot VS Code/CLI setup and end-to-end tests. Do not assume desktop environment variables, callback formats or credential sharing match CLI. Distinguish per-connection OAuth state from named worker sessions.
 - Apply the per-client refresh gate independently to Codex desktop, GitHub Copilot in VS Code and GitHub Copilot CLI; Codex CLI evidence alone does not certify their credential stores or recovery behavior.
-- Run the versioned OpenAPI/MCP compatibility checks before local release, including semantic contract cases beyond schema comparison. Establish the first release baseline and require an explicit version/migration change for incompatible contracts.
+- Run the current OpenAPI/MCP checks before local release, including semantic contract cases beyond schema comparison. Once the owner announces v1-complete, establish that release baseline and require explicit version/migration changes for incompatible contracts.
 - Document minimal required values, advanced overrides, backup/restore, secret rotation, known client limits and failure recovery.
 
 **Exit evidence**
@@ -314,7 +314,7 @@ This is a grouped coverage index, not a substitute for the source requirements o
 | R6.7, R6.14: snapshots and upgrades; operations snapshot/upgrade sections | 6–7 | Sanitized consistent round trip; attributed claim clearing; retention/failure tests; exclusive upgrades and process-crash recovery |
 | R6.3, R6.6, R6.8–R6.10: deployment; container disk layout | 0, 7–8 | Host/WSL2 recreation and mount persistence; certificate trust; SQLite filesystem checks; public TLS renewal/activation and Azure durability |
 | R6.11, R6.13: capacity and builds | 0, 7 | Measured representative worker/card fixtures; coherent resolved LTS build/test artifacts and recorded versions/digests |
-| R6.15: published contracts | 0, 4–5, 7–8 | Version advertisement; OpenAPI/MCP baselines and compatibility checks; semantic cases; explicit migration for breaking changes |
+| R6.15: published contracts | 0, 4–5, 7–8 | Current version advertisement, OpenAPI/MCP schemas and semantic cases; compatibility baselines and migration guarantees after the owner's v1-complete announcement |
 | R6.16: health and telemetry | 0, 7 | Probe status transitions during startup, storage failure, recovery and draining; separate wellness alerts; redaction/correlation; bounded exporter failure isolation; backup warnings without ordinary downtime |
 | R6.17: orchestrated deployment | 8 | Per-target probe and ingress checks, overlapping rollout with a single writer, termination during a write, rescheduling with data and keys intact, failed mount refusal and safe rollback under R6.14 |
 | R1.8: named client rollout | 4, 7–8 | Exact-version sign-in/session/claim/finish proofs for each client; separate refresh evidence; recorded connectivity/unsupported limits |

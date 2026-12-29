@@ -1,10 +1,10 @@
 // Phase 5 browser proof against built assets and isolated HTTP responses.
-const {chromium}=require('playwright');
+const {launch}=require('./browser.cjs');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 
 async function openBoard(t){
- const browser=await chromium.launch({chromiumSandbox:true});
+ const browser=await launch();
  t.after(()=>browser.close());
  const page=await browser.newPage({hasTouch:true,viewport:{width:1920,height:720},serviceWorkers:'block'});
  page.setDefaultTimeout(5000);
@@ -179,4 +179,25 @@ test('An offline edit keeps drafts and rechecks ownership on reconnect',async t=
  assert(await title.isEditable());
  assert(await button('Save changes').isEnabled());
  assert.deepEqual(posts,[]);
+});
+
+test('A Reader downgrade blocks an uncertain v2 card retry and preserves the draft',async t=>{
+ const {page,lane,button,posts}=await openBoard(t);
+ await lane.locator('.card').nth(24).tap();
+ await page.getByText('Not currently claimed').waitFor();
+ const title=page.getByRole('textbox',{name:'Title',exact:true});
+ await title.fill('Keep this uncertain edit');
+ await page.route('https://fixture.invalid/api/v2/cards/edit',route=>{posts.push('/api/v2/cards/edit');return route.fulfill({status:503,json:{outcome:'contention'}});});
+ await button('Save changes').tap();
+ await button('Retry original save').waitFor();
+ assert.equal(posts.filter(path=>path==='/api/v2/cards/edit').length,1);
+ await page.route('https://fixture.invalid/api/v2/boards/sample/states',route=>route.fulfill({json:{
+   board:{id:'sample',name:'Trail guide launch'},columns:['Ready','Done'].map(kind=>({id:kind.toLowerCase(),name:kind,kind})),canOrganize:false
+ }}));
+ await page.clock.fastForward(5000);
+ await page.getByText('Read-only access. Copy your edits before closing.').waitFor();
+ assert.equal(await button('Retry original save').count(),0,'A Reader must reconcile without resending a v2 card mutation');
+ assert.equal(await button('Refresh saved cards').count(),1);
+ assert.equal(await title.inputValue(),'Keep this uncertain edit');
+ assert.equal(posts.filter(path=>path==='/api/v2/cards/edit').length,1);
 });

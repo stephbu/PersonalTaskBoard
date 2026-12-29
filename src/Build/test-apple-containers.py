@@ -75,7 +75,7 @@ try:
         names = {item.removeprefix('linux_arm64/') for item in names}
         assert not any('security-canaries-' in item for item in names), 'build-context canary leaked'
         for required in ('global.json', 'src/Kanban.Server/Program.cs',
-                         'src/Kanban.Server/wwwroot/index.html'):
+                         'src/Kanban.Server/wwwroot/index.html', 'docs/contracts/human-v2.openapi.json'):
             assert required in names, 'required context file missing: ' + required + '; entries: ' + str(sorted(names)[:15])
     print('PASS allowlisted and engine-filtered context excludes secret/data/unneeded-file canaries', flush=True)
 finally:

@@ -1,10 +1,10 @@
 // Optional browser proof. Run from the repository root after building the web app.
-const {chromium}=require('playwright');
+const {launch}=require('./browser.cjs');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 
 test('Admin and Contributor behavior controls save and retry unchanged',async t=>{
-  const browser=await chromium.launch({chromiumSandbox:true});t.after(()=>browser.close());
+  const browser=await launch();t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:720},serviceWorkers:'block'});
   page.setDefaultTimeout(5000);
   const board={id:'one',name:'Board',role:2},columns=['Ready','Done'].map(kind=>({id:kind.toLowerCase(),name:kind,kind}));

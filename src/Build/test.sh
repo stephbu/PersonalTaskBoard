@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 usage() {
-  echo "Usage: bash src/Build/test.sh list | backend SUITE [SUITE ...] | backend --all | web [TEST ...] | contracts | local-tls" >&2
+  echo "Usage: bash src/Build/test.sh list | backend SUITE [SUITE ...] | backend --all | web [TEST ...] | browser [TEST ...] | contracts | local-tls" >&2
 }
 
 if [[ $# -lt 1 ]]; then usage; exit 2; fi
@@ -59,6 +59,21 @@ case "$command" in
       done
       node --test "${paths[@]}"
     fi
+    ;;
+  browser)
+    paths=()
+    if [[ $# -eq 0 ]]; then
+      paths=(src/Tests/Web/*.browser.cjs)
+    else
+      for name in "$@"; do
+        if [[ ! $name =~ ^[A-Za-z0-9_-]+$ || ! -f "src/Tests/Web/$name.browser.cjs" ]]; then
+          echo "Unknown browser test: $name" >&2
+          exit 2
+        fi
+        paths+=("src/Tests/Web/$name.browser.cjs")
+      done
+    fi
+    node --test --test-concurrency=1 "${paths[@]}"
     ;;
   contracts)
     if [[ $# -ne 0 ]]; then usage; exit 2; fi

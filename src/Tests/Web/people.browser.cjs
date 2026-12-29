@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+const {launch}=require('./browser.cjs');
 const test=require('node:test');
 
 test('People separates authorized users, new invitations and pending responses',async t=>{
- const browser=await chromium.launch({chromiumSandbox:true});
+ const browser=await launch();
  t.after(()=>browser.close());
  const page=await browser.newPage({hasTouch:true,viewport:{width:320,height:680},serviceWorkers:'block'});
  page.setDefaultTimeout(5000);
