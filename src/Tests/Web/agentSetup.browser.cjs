@@ -21,6 +21,7 @@ test('A member configures a private multi-board agent in system settings',async 
       case 'GET /api/v1/session':json={principalId:'human:member'};break;
       case 'GET /api/v1/boards':json={boards,canCreateBoard:false};break;
       case 'GET /api/v1/boards/one/states':json={board:boards[0],columns};break;
+      case 'GET /api/v1/boards/two/states':json={board:boards[1],columns};break;
       case 'GET /api/v1/columns/ready/cards':
       case 'GET /api/v1/columns/done/cards':json={cards:[]};break;
       case 'GET /api/v1/agent-boards':json={entries:boards,nextCursor:null};break;
@@ -30,10 +31,11 @@ test('A member configures a private multi-board agent in system settings',async 
       case 'POST /api/v1/operation-contexts':json={operationContext:'test'};break;
       case 'POST /api/v1/admin/oauth-clients/provision':{
         const body=req.postDataJSON();provisions.push(body);
-        const principalId='agent:private',grants=[{boardId:body.boardId,role:body.role},...body.additionalBoards].map(b=>({...b,principalId}));
+        const principalId='agent:private',saved=[{boardId:body.boardId,role:body.role,claimSources:body.claimSources,moveDestinations:body.moveDestinations},...body.additionalBoards];
+        const grants=saved.map(b=>({boardId:b.boardId,role:b.role,principalId,claimSources:b.claimSources?.all===false?b.claimSources.columns:null,moveDestinations:b.moveDestinations?.all===false?b.moveDestinations.columns:null}));
         const client={id:body.clientId,name:body.name,principalId,confidential:false,enabled:true,administration:'revision',
           preauthorized:true,ownerId:'human:member',redirects:body.redirects};
-        entry={client,boards:grants};
+        entry={client,boards:saved};
         if(provisions.length===1||provisions.length===4)return route.abort();
         const reportedClient=provisions.length===5?{...client,redirects:client.redirects.slice(0,1)}:client;
         json={outcome:'success',data:{grant:grants[0],grants:provisions.length===2?grants.slice(0,1):grants,
@@ -41,10 +43,11 @@ test('A member configures a private multi-board agent in system settings',async 
       }
       case 'POST /api/v1/agents/access':{
         const body=req.postDataJSON();accessChanges.push(body);
-        const grants=body.boards.map(b=>({...b,principalId:entry.client.principalId}));
-        entry={client:{...entry.client,administration:'access-revision'},boards:grants};
+        const saved=body.boards.map(b=>({...entry.boards.find(previous=>previous.boardId===b.boardId),...b}));
+        const grants=saved.map(b=>({boardId:b.boardId,role:b.role,principalId:entry.client.principalId,claimSources:b.claimSources?.all===false?b.claimSources.columns:null,moveDestinations:b.moveDestinations?.all===false?b.moveDestinations.columns:null}));
+        entry={client:{...entry.client,administration:'access-revision'},boards:saved};
         if(accessChanges.length===1)return route.abort();
-        json={outcome:'success',data:{security:{client:entry.client},grants:accessChanges.length===2?[]:grants}};break;
+        json={outcome:'success',data:{security:{client:entry.client},grants:accessChanges.length===2?grants.map(g=>({...g,moveDestinations:null})):grants}};break;
       }
       case 'POST /api/v1/admin/oauth-clients/delete':{
         const body=req.postDataJSON();deletions.push(body);entry=undefined;
@@ -68,6 +71,10 @@ test('A member configures a private multi-board agent in system settings',async 
   assert.equal(await page.getByLabel('Access to First board').locator('option[value="2"]').count(),0);
   await page.getByLabel('Access to First board').selectOption('1');
   await page.getByLabel('Access to Second board').selectOption('2');
+  await page.getByLabel('Claim sources for Second board').selectOption('selected');
+  await page.getByLabel('Claim sources: Ready for Second board').check();
+  await page.getByLabel('Move destinations for Second board').selectOption('selected');
+  await page.getByLabel('Move destinations: Done for Second board').check();
   assert(await page.locator('#system-settings').evaluate(e=>e.scrollWidth<=e.clientWidth));
   await button('Authorize and create agent').click();
   await page.getByRole('button',{name:/Dismiss notification: Error: Registration unconfirmed/}).waitFor();
@@ -78,7 +85,7 @@ test('A member configures a private multi-board agent in system settings',async 
   await button('Copy agent configuration').waitFor();
   assert.deepEqual(provisions[0],provisions[1]);assert.deepEqual(provisions[1],provisions[2]);
   assert.deepEqual(provisions[0].redirects,[{uri:'http://127.0.0.1:33418/',dynamicLoopbackPort:true},{uri:'https://vscode.dev/redirect'}]);
-  assert.deepEqual(provisions[0].additionalBoards,[{boardId:'two',role:2}]);
+  assert.deepEqual(provisions[0].additionalBoards,[{boardId:'two',role:2,claimSources:{all:false,columns:['ready']},moveDestinations:{all:false,columns:['done']}}]);
   assert.equal(provisions[0].preauthorized,true);
   const config=JSON.parse(await page.getByLabel('Agent configuration').inputValue());
   assert.deepEqual(config.mcpServers['research-agent'],{type:'http',url:'https://fixture.invalid/mcp/v2',tools:['*'],oauthClientId:provisions[0].clientId});
@@ -87,6 +94,9 @@ test('A member configures a private multi-board agent in system settings',async 
   assert.equal(await button('Users').count(),0);
   await button('Edit board access').click();
   await page.getByLabel('Access to First board').selectOption('0');
+  assert(await page.getByLabel('Claim sources: Ready for Second board').isChecked());
+  assert(await page.getByLabel('Move destinations: Done for Second board').isChecked());
+  await page.getByLabel('Move destinations: Ready for Second board').check();
   await page.getByLabel('Access to Second board').selectOption('1');
   page.once('dialog',dialog=>{assert.match(dialog.message(),/revokes existing connections/);return dialog.accept();});
   await button('Save access').click();
@@ -97,7 +107,7 @@ test('A member configures a private multi-board agent in system settings',async 
   await button('Retry access change').click();
   await button('Edit board access').waitFor();
   assert.deepEqual(accessChanges[0],accessChanges[1]);assert.deepEqual(accessChanges[1],accessChanges[2]);
-  assert.deepEqual(accessChanges[0].boards,[{boardId:'two',role:1}]);
+  assert.deepEqual(accessChanges[0].boards,[{boardId:'two',role:1,moveDestinations:{all:false,columns:['done','ready']}}]);
   assert.equal(accessChanges[0].expectedAdministration,'revision');
   assert(await page.getByText('Second board: Reader').count());
 

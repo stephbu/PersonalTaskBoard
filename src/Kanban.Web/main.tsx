@@ -19,10 +19,20 @@ import {deletePath,restorePath,lifecycleInput} from "./cardLifecycle";
 import {CardDialog} from "./CardDialog";
 import {SearchPanel,useBoardFilter} from "./SearchPanel";
 import {ownership,reviewableClaim,sameRecovery,sameRevision,type Recovery,type Activity} from "./ownership";
+import type {Limits,Selection} from "./AgentPermissions";
 type Board={id:string;name:string};
 type Column={id:string;name:string;kind:string;order:unknown};
 export type Card={id:string;boardId:string;columnId:string;title:string;description:string|null;tags:string[];contentState:unknown;contentIfMatch?:string;metadata:unknown;metadataIfMatch?:string};
 type Page={cards:Card[];nextCursor:string|null;orderRevision:unknown;hiddenCount:number};
+type AgentGrant={principalId:string;boardId:string;role:number;claimSources:string[]|null;moveDestinations:string[]|null};
+function confirmsSelection(saved:string[]|null|undefined,selection:Selection|undefined,defaultAll:boolean){
+ if(!selection&&!defaultAll)return true;
+ if(!selection||selection.all)return saved===null;
+ return Array.isArray(saved)&&saved.length===new Set(selection.columns).size&&selection.columns.every(id=>saved.includes(id));
+}
+function confirmsLimits(saved:AgentGrant,expected:Limits,defaultAll:boolean){
+ return confirmsSelection(saved.claimSources,expected.claimSources,defaultAll)&&confirmsSelection(saved.moveDestinations,expected.moveDestinations,defaultAll);
+}
 function linkedBoard(){
  return /^\/boards\/([a-f0-9]{32})\/?$/i.exec(location.pathname)?.[1];
 }
@@ -255,7 +265,7 @@ function App(){
    }
    if(operation.path==="/api/v1/admin/oauth-clients/provision"){
      const sent=JSON.parse(operation.input);
-     const data=result.data as {grant?:{principalId:string;boardId:string;role:number};grants?:{principalId:string;boardId:string;role:number}[];security?:{
+     const data=result.data as {grant?:AgentGrant;grants?:AgentGrant[];security?:{
        principalId?:string;agent?:{id:string};issuedCredential?:unknown;
        client?:{id:string;principalId:string;confidential:boolean;preauthorized?:boolean;ownerId?:string;redirects?:{uri:string;dynamicLoopbackPort?:boolean}[];administration:unknown}
      }};
@@ -269,9 +279,9 @@ function App(){
          (client.redirects![index].dynamicLoopbackPort??false)!==(redirect.dynamicLoopbackPort??false)))
        throw new Error("Unable to confirm agent registration.");
      if(sent.preauthorized){
-       const expectedBoards=[{boardId:sent.boardId,role:sent.role},...(sent.additionalBoards??[])];
+       const expectedBoards=[{boardId:sent.boardId,role:sent.role,claimSources:sent.claimSources,moveDestinations:sent.moveDestinations},...(sent.additionalBoards??[])];
        if(!client.preauthorized||client.ownerId!==principalId.current||data.grants?.length!==expectedBoards.length||
-         expectedBoards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role)))
+         expectedBoards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role&&confirmsLimits(saved,board,true))))
          throw new Error("Unable to confirm agent authorization.");
      }
    }
@@ -288,13 +298,13 @@ function App(){
        throw new Error("Unable to confirm behavior change.");
    }
      if(operation.path==="/api/v1/agents/access"){
-       const sent=JSON.parse(operation.input) as {clientId:string;boards:{boardId:string;role:number}[]};
+       const sent=JSON.parse(operation.input) as {clientId:string;boards:({boardId:string;role:number}&Limits)[]};
        const data=result.data as {security?:{client?:{id:string;principalId:string;ownerId:string;preauthorized:boolean;administration:unknown}};
-         grants?:{principalId:string;boardId:string;role:number}[]};
+         grants?:AgentGrant[]};
        const client=data.security?.client;
        if(result.outcome!=="success"||!client||client.id!==sent.clientId||client.ownerId!==principalId.current||!client.preauthorized||
          !client.principalId||!client.administration||data.grants?.length!==sent.boards.length||
-         sent.boards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role)))
+         sent.boards.some(board=>!data.grants?.some(saved=>saved.principalId===client.principalId&&saved.boardId===board.boardId&&saved.role===board.role&&confirmsLimits(saved,board,false))))
          throw new Error("Unable to confirm agent access.");
      }
    pending.current=null;

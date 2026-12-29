@@ -97,8 +97,7 @@ internal sealed partial class SqliteBoardTransaction {
         SELECT Id FROM OAuthClients WHERE OwnerId=$owner AND Preauthorized=1 AND Id>$after ORDER BY Id LIMIT $take
         """,("owner",ownerId),("after",after),("take",take))
         .Select(row=>ReadOAuthClient((string)row[0])!)
-        .Select(client=>new OwnedClient(client,Rows("SELECT BoardId,Role FROM BoardGrants WHERE PrincipalId=$principal ORDER BY BoardId",
-            ("principal",client.PrincipalId)).Select(row=>new ProvisionBoard((string)row[0],(BoardRole)(long)row[1])).ToArray())).ToArray();
+        .Select(client=>new OwnedClient(client,ReadPrivateAgentGrants(client.PrincipalId).Select(PrivateAgentPermissions.Describe).ToArray())).ToArray();
 
     public GrantInfo[] ReadPrivateAgentGrants(string principalId)=>Rows(
         "SELECT BoardId FROM BoardGrants WHERE PrincipalId=$principal ORDER BY BoardId",("principal",principalId))
@@ -110,8 +109,10 @@ internal sealed partial class SqliteBoardTransaction {
             Execute("DELETE FROM BoardGrants WHERE PrincipalId=$principal AND BoardId=$board",("principal",client.PrincipalId),("board",grant.BoardId));
         foreach(var board in boards) {
             var previous=old.SingleOrDefault(g=>g.BoardId==board.BoardId);
-            if(previous is null || previous.Role!=board.Role)
-                WriteGrant(client.PrincipalId,board.BoardId,board.Role,null,null,null,previous);
+            if(previous is null || !PrivateAgentPermissions.Matches(previous,board))
+                WriteGrant(client.PrincipalId,board.BoardId,board.Role,previous?.Columns,
+                    PrivateAgentPermissions.Resolve(board.ClaimSources,previous?.ClaimSources),
+                    PrivateAgentPermissions.Resolve(board.MoveDestinations,previous?.MoveDestinations),previous);
         }
         Execute("UPDATE OAuthClients SET Revision=Revision+1 WHERE Id=$id",("id",client.Id));
         Execute("UPDATE OAuthPending SET Completed=1 WHERE ClientId=$id AND Completed=0",("id",client.Id));

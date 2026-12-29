@@ -76,9 +76,38 @@ public sealed record SetAgentStatusMutation(string OperationContext,string Opera
 public sealed record SetClientStatusMutation(string OperationContext,string OperationNonce,string ClientId,bool Enabled,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record DeleteClientMutation(string OperationContext,string OperationNonce,string ClientId,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
 public sealed record SetPrivateAgentAccessMutation(string OperationContext,string OperationNonce,string ClientId,ProvisionBoard[] Boards,Revision? ExpectedAdministration):BoardMutation(OperationContext,OperationNonce);
-public sealed record ProvisionBoard(string BoardId,BoardRole Role);
+public sealed record ProvisionBoard(string BoardId,BoardRole Role,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ColumnSelection? ClaimSources=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ColumnSelection? MoveDestinations=null);
 public sealed record ProvisionClientMutation(string OperationContext,string OperationNonce,string ClientId,string Name,string BoardId,BoardRole Role,bool Confidential,RegisteredRedirect[] Redirects,
-    ProvisionBoard[]? AdditionalBoards=null,bool Preauthorized=false):BoardMutation(OperationContext,OperationNonce);
+    ProvisionBoard[]? AdditionalBoards=null,bool Preauthorized=false,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ColumnSelection? ClaimSources=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ColumnSelection? MoveDestinations=null):BoardMutation(OperationContext,OperationNonce);
+
+public static class PrivateAgentPermissions {
+    public static ColumnSelection? Normalize(ColumnSelection? selection) {
+        if(selection is null)return null;
+        if(selection.Columns is null || selection.Columns.Length>200 || selection.Columns.Any(id=>id is not {Length:>0 and <=128}) ||
+           selection.All && selection.Columns.Length!=0)throw new ArgumentException("Invalid column selection");
+        return selection with {Columns=selection.Columns.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+    }
+    public static ProvisionBoard Normalize(ProvisionBoard board)=>board with {
+        ClaimSources=Normalize(board.ClaimSources),MoveDestinations=Normalize(board.MoveDestinations)
+    };
+    public static string[]? Resolve(ColumnSelection? requested,string[]? previous)=>
+        requested is null?previous:requested.All?null:requested.Columns;
+    public static bool Same(string[]? left,string[]? right)=>
+        left is null?right is null:right is not null && left.SequenceEqual(right,StringComparer.Ordinal);
+    public static bool Matches(GrantInfo grant,ProvisionBoard board)=>
+        grant.Role==board.Role && Same(grant.ClaimSources,Resolve(board.ClaimSources,grant.ClaimSources)) &&
+        Same(grant.MoveDestinations,Resolve(board.MoveDestinations,grant.MoveDestinations));
+    public static ProvisionBoard Describe(GrantInfo grant)=>new(grant.BoardId,grant.Role,
+        new(grant.ClaimSources is null,grant.ClaimSources??[]),new(grant.MoveDestinations is null,grant.MoveDestinations??[]));
+}
 
 public sealed record OAuthTimingPolicy {
     public TimeSpan AccessLifetime {get;init;}=TimeSpan.FromHours(1);

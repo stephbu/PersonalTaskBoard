@@ -26,6 +26,7 @@ internal static class PhaseFourProof {
         ("oauth-refresh", RefreshCandidate),
         ("oauth-legacy-retirement", LegacyRetirement),
         ("oauth-client-deletion", ClientDeletion),
+        ("oauth-private-agent-permissions", PrivateAgentPermissionsProof),
         ("oauth-http-mcp", () => HttpAndMcp(false)),
         ("oauth-http-mcp-refresh", () => HttpAndMcp(true))
     ];
@@ -203,6 +204,104 @@ internal static class PhaseFourProof {
         Check(await f.Store.Transactions.TransactAsync(tx=>tx.IsPrivateAgent(client.PrincipalId) && tx.WasClientDeleted(client.Id)) &&
             !(await f.App.ListAgentsAsync(f.Owner,50,null,default)).Entries.Any(a=>a.Id==client.PrincipalId),
             "deleted private identity remains retired across a generation change");
+    }
+    static async Task PrivateAgentPermissionsProof() {
+        using var f=new PhaseOneProof.Fixture();
+        var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);
+        var delegation=new OAuthDelegation(f.Store.Transactions);
+        async Task<CommandResult> Admin(Func<string,string,BoardMutation> make)=>await security.AdministerAsync(f.Owner,make(await f.Context(),PhaseOneProof.Fixture.Nonce()));
+        var (board,ready)=await f.Board();
+        var columns=await f.App.ListColumnsAsync(f.Owner,board.Id);
+        var doing=columns.Single(c=>c.Kind=="Intermediate");var done=columns.Single(c=>c.Kind=="Done");
+        var request=new ProvisionClientMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),"granular-private","private",board.Id,BoardRole.Contributor,false,
+            [new("http://127.0.0.1:7777/",true)],null,true,new(false,[ready.Id]),new(false,[done.Id]));
+        var provision=await security.AdministerAsync(f.Owner,request);
+        var client=Data(provision).Security!.Client!;
+        var grants=Data(provision).Grants!;
+        Check(provision.Outcome==Outcome.Success && grants.Single().ClaimSources!.SequenceEqual([ready.Id]) &&
+            grants.Single().MoveDestinations!.SequenceEqual([done.Id]) && (await security.AdministerAsync(f.Owner,request)).Replayed,
+            "private provisioning persists independent selected lists and replays");
+        var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
+        var auth=new AuthorizationRequest(client.Id,"http://127.0.0.1:12345/",OAuthRules.Resource,"kanban.read kanban.write","code",
+            OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),"S256","state");
+        async Task<BearerActor> Connect() {
+            var start=await delegation.BeginAsync(auth);
+            var view=await delegation.InspectAsync(f.Owner,start.Continuation!);
+            var approved=await delegation.ApproveAsync(f.Owner,start.Continuation!,[new(board.Id,BoardRole.Contributor)],true,view.Review!);
+            var issued=(await delegation.ExchangeAsync(client.Id,null,approved.Code!,auth.RedirectUri,auth.Resource,verifier)).Issued!;
+            return new(client.PrincipalId,new(OAuthRules.Hash(issued.AccessToken)));
+        }
+        var agent=await Connect();
+        Check(await f.Store.Transactions.TransactAsync(tx=>
+            tx.CanAccess(agent,new(board.Id,ready.Id),BoardRole.Contributor,ColumnCapability.ClaimSource) &&
+            !tx.CanAccess(agent,new(board.Id,doing.Id),BoardRole.Contributor,ColumnCapability.ClaimSource) &&
+            !tx.CanAccess(agent,new(board.Id,ready.Id),BoardRole.Contributor,ColumnCapability.MoveDestination) &&
+            tx.CanAccess(agent,new(board.Id,done.Id),BoardRole.Contributor,ColumnCapability.MoveDestination)),
+            "live delegated authorization enforces distinct claim and destination lists");
+        var workers=new WorkerApplication(f.Store.Transactions,f.Pipeline);
+        var startContext=await workers.IssueStartContextAsync(agent,"permission-proof",TimeSpan.FromDays(1));
+        var started=Data(await workers.ExecuteAsync(agent,new StartSessionMutation(startContext,PhaseOneProof.Fixture.Nonce(),"permission-proof"))).Worker!;
+        var handle=started.SessionHandle!;
+        var workerContext=await workers.IssueContextAsync(agent,handle,TimeSpan.FromDays(1));
+        var card=await f.Card(board.Id,ready.Id);
+        Check((await workers.ExecuteAsync(agent,new ClaimNextMutation(workerContext,PhaseOneProof.Fixture.Nonce(),handle,doing.Id))).Outcome==Outcome.PermissionDenied &&
+            (await workers.ExecuteBoardAsync(agent,handle,new CreateCardMutation(workerContext,PhaseOneProof.Fixture.Nonce(),board.Id,ready.Id,"denied"))).Outcome==Outcome.PermissionDenied &&
+            (await workers.ExecuteBoardAsync(agent,handle,new CreateCardMutation(workerContext,PhaseOneProof.Fixture.Nonce(),board.Id,done.Id,"allowed"))).Outcome==Outcome.Success,
+            "delegated worker claim and creation enforce independent selections");
+        var acquired=Data(await workers.ExecuteAsync(agent,new ClaimNextMutation(workerContext,PhaseOneProof.Fixture.Nonce(),handle,ready.Id))).Worker!.Claim!;
+        Check((await workers.ExecuteAsync(agent,new FinishClaimMutation(workerContext,PhaseOneProof.Fixture.Nonce(),handle,acquired.Claim.Id,card.Id,doing.Id,card.ContentState))).Outcome==Outcome.PermissionDenied &&
+            (await workers.ExecuteAsync(agent,new FinishClaimMutation(workerContext,PhaseOneProof.Fixture.Nonce(),handle,acquired.Claim.Id,card.Id,done.Id,card.ContentState))).Outcome==Outcome.Success,
+            "delegated worker finish enforces move destinations");
+        var owned=(await f.App.ListOwnedClientsAsync(f.Owner,50,null,default)).Entries.Single();
+        Check(owned.Boards.Single().ClaimSources is {All:false} claim && claim.Columns.SequenceEqual([ready.Id]) &&
+            owned.Boards.Single().MoveDestinations is {All:false} moves && moves.Columns.SequenceEqual([done.Id]),
+            "owner reads the saved selections");
+        var oldClient=client;
+        var unchanged=await Admin((e,n)=>new SetPrivateAgentAccessMutation(e,n,client.Id,[new(board.Id,BoardRole.Contributor)],client.Administration));
+        Check(Data(unchanged).Security!.Client!.Administration==client.Administration &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(agent)),
+            "legacy requests omitting selections preserve restrictions and existing connection");
+        var same=await Admin((e,n)=>new SetPrivateAgentAccessMutation(e,n,client.Id,
+            [new(board.Id,BoardRole.Contributor,new(false,[ready.Id]),new(false,[done.Id]))],client.Administration));
+        Check(Data(same).Security!.Client!.Administration==client.Administration &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(agent)),
+            "explicit unchanged restrictions preserve revision and connection");
+        var limited=new PhaseOneProof.Actor("limited-owner",true,"limited-session");f.Identity(limited.PrincipalId);
+        _=await f.Command((e,n)=>new GrantBoardMutation(e,n,limited.PrincipalId,board.Id,BoardRole.Contributor,[ready.Id]));
+        var limitedRequest=new ProvisionClientMutation(await f.Context(limited),PhaseOneProof.Fixture.Nonce(),"limited-private","limited",
+            board.Id,BoardRole.Contributor,false,[new("http://127.0.0.1:7777/",true)],null,true,new(false,[doing.Id]));
+        Check((await security.AdministerAsync(limited,limitedRequest)).Outcome==Outcome.PermissionDenied,
+            "selected states outside the owner's column access are rejected");
+        var foreign=await f.Board();
+        Check((await Admin((e,n)=>new SetPrivateAgentAccessMutation(e,n,client.Id,
+            [new(board.Id,BoardRole.Contributor,new(false,[foreign.Item2.Id]))],client.Administration))).Outcome==Outcome.PermissionDenied,
+            "selections cannot include a different board");
+        Check((await Admin((e,n)=>new SetPrivateAgentAccessMutation(e,n,client.Id,
+            [new(board.Id,BoardRole.Contributor,new(true,[ready.Id]))],client.Administration))).Outcome==Outcome.InvalidInput,
+            "all mode cannot include selected IDs");
+        var command=new SetPrivateAgentAccessMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),client.Id,
+            [new(board.Id,BoardRole.Contributor,new(false,[]),new(true,[]))],client.Administration);
+        var updated=await security.AdministerAsync(f.Owner,command);var replay=await security.AdministerAsync(f.Owner,command);
+        client=Data(updated).Security!.Client!;
+        Check(updated.Outcome==Outcome.Success && replay.Replayed &&
+            !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(agent)),
+            "changed restrictions revoke the prior connection and replay exactly");
+        var after=(await f.App.ListOwnedClientsAsync(f.Owner,50,null,default)).Entries.Single().Boards.Single();
+        Check(after.ClaimSources is {All:false,Columns.Length:0} && after.MoveDestinations is {All:true,Columns.Length:0},
+            "empty selected denies all while all remains distinct");
+        agent=await Connect();
+        Check(await f.Store.Transactions.TransactAsync(tx=>
+            !tx.CanAccess(agent,new(board.Id,ready.Id),BoardRole.Contributor,ColumnCapability.ClaimSource) &&
+            tx.CanAccess(agent,new(board.Id,doing.Id),BoardRole.Contributor,ColumnCapability.MoveDestination)),
+            "updated restrictions apply on fresh authorization");
+        Check((await Admin((e,n)=>new SetPrivateAgentAccessMutation(e,n,client.Id,[],oldClient.Administration))).Outcome==Outcome.StalePrecondition,
+            "stale access revisions cannot replace newer restrictions");
+        var legacy=new SetPrivateAgentAccessMutation(await f.Context(),PhaseOneProof.Fixture.Nonce(),client.Id,[new(board.Id,BoardRole.Reader)],client.Administration);
+        var serialized=JsonSerializer.Serialize(legacy);
+        var downgraded=Data(await security.AdministerAsync(f.Owner,legacy));
+        Check(!serialized.Contains("ClaimSources",StringComparison.Ordinal) && !serialized.Contains("MoveDestinations",StringComparison.Ordinal) &&
+            downgraded.Grants!.Single() is {Role:BoardRole.Reader,ClaimSources.Length:0,MoveDestinations:null},
+            "legacy canonical payload omits new fields and role changes preserve restrictions");
     }
     static async Task DelegationAndCode() {
         using var f=new PhaseOneProof.Fixture();var security=new OAuthApplication(f.Store.Transactions,f.Pipeline);var delegation=new OAuthDelegation(f.Store.Transactions);
@@ -553,16 +652,26 @@ internal static class PhaseFourProof {
             "duplicate board selections are rejected");
         Check((await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"private-null") with {
             Redirects=[null!]})).Outcome==Outcome.InvalidInput,"null redirects are rejected");
-        var privateResult=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"copilot-cli-private")));
+        var privateResult=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>PrivateRequest(e,n,"copilot-cli-private") with {
+            ClaimSources=new(false,[ready.Id]),MoveDestinations=new(false,[done.Id])}));
         var privateClient=privateResult.Security!.Client!;
         var singleBoardClient=Data(await stranger.Mutate("/api/v1/admin/oauth-clients/provision",(e,n)=>new ProvisionClientMutation(e,n,"private-one-board","private one board",
             otherBoard.Id,BoardRole.Reader,false,[new("http://127.0.0.1:7777/",true)],null,true))).Security!.Client!;
         Check(privateClient.Preauthorized && privateClient.OwnerId==memberId && privateResult.Grants is {Length:2} &&
-            privateResult.Grants.All(g=>g.Role==BoardRole.Reader),"a member atomically configures a private agent for permitted boards");
+            privateResult.Grants.All(g=>g.Role==BoardRole.Reader) &&
+            privateResult.Grants.Single(g=>g.BoardId==board.Board.Id).ClaimSources!.SequenceEqual([ready.Id]) &&
+            privateResult.Grants.Single(g=>g.BoardId==board.Board.Id).MoveDestinations!.SequenceEqual([done.Id]),
+            "a member atomically configures a private agent with granular permissions over HTTP");
         var privateDirectory=await (await stranger.Get("/api/v1/agents")).Content.ReadFromJsonAsync<JsonElement>();
         var adminDirectory=await (await owner.Get("/api/v1/agents")).Content.ReadFromJsonAsync<JsonElement>();
         Check(privateDirectory.GetProperty("entries").GetArrayLength()==2 && adminDirectory.GetProperty("entries").GetArrayLength()==1,
             "private agent directory is scoped to its owner");
+        var savedBoard=privateDirectory.GetProperty("entries").EnumerateArray().Single(entry=>entry.GetProperty("client").GetProperty("id").GetString()==privateClient.Id)
+            .GetProperty("boards").EnumerateArray().Single(item=>item.GetProperty("boardId").GetString()==board.Board.Id);
+        Check(!savedBoard.GetProperty("claimSources").GetProperty("all").GetBoolean() &&
+            savedBoard.GetProperty("claimSources").GetProperty("columns")[0].GetString()==ready.Id &&
+            savedBoard.GetProperty("moveDestinations").GetProperty("columns")[0].GetString()==done.Id,
+            "private directory returns granular selections over HTTP");
         Check((await owner.Mutate("/api/v1/admin/oauth-clients/status",(e,n)=>new SetClientStatusMutation(e,n,privateClient.Id,false,privateClient.Administration))).Outcome==Outcome.PermissionDenied,
             "another human cannot disable a private client");
         Check((await owner.Get("/api/v1/admin/oauth-clients/"+privateClient.Id)).StatusCode==HttpStatusCode.NotFound,
@@ -642,7 +751,8 @@ internal static class PhaseFourProof {
             savedAccess.GetProperty("data").GetRawText()==retriedAccess.GetProperty("data").GetRawText(),"private access updates replay the original result");
         var updatedAccess=savedAccess.GetProperty("data").Deserialize<MutationData>(JsonSerializerOptions.Web)!;
         var updatedClient=updatedAccess.Security!.Client!;
-        Check(updatedAccess.Grants is {Length:1} && updatedClient.Administration!=privateClient.Administration &&
+        Check(updatedAccess.Grants is {Length:1} && updatedAccess.Grants[0].ClaimSources!.SequenceEqual([ready.Id]) &&
+            updatedAccess.Grants[0].MoveDestinations!.SequenceEqual([done.Id]) && updatedClient.Administration!=privateClient.Administration &&
             (await stranger.Get(inFlight.Headers.Location!.OriginalString)).StatusCode==HttpStatusCode.BadRequest,
             "editing private access updates its revision and invalidates pending authorizations");
         Check((await stranger.Mutate(privateAccessPath,(e,n)=>new SetPrivateAgentAccessMutation(e,n,privateClient.Id,[],privateClient.Administration))).Outcome==Outcome.StalePrecondition,

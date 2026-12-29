@@ -184,7 +184,7 @@ for route,(command,revisions) in writes.items():
         result=admin_commands[route][1]
         schema=schemas[command]
         defaults={key for key,value in schema['properties'].items() if value.get('default') is False}
-        optional={'additionalBoards'} if command=='ProvisionClient' else set()
+        optional={'additionalBoards','claimSources','moveDestinations'} if command=='ProvisionClient' else set()
         assert set(schema['properties'])-defaults-optional==set(schema['required']),route
         if revisions: assert {'412','428'}<=set(op['responses']),route
         data=schemas[result]['properties']['data']
@@ -237,6 +237,9 @@ print('PASS human HTTP routes, request and response schemas, session, CSRF and b
 
 
 assert schemas['ProvisionClient']['properties']['role']['enum']==[1,2]
+for schema in ('ProvisionClient','ProvisionBoard'):
+    for capability in ('claimSources','moveDestinations'):
+        assert {'$ref':'#/components/schemas/ColumnSelection'} in schemas[schema]['properties'][capability]['anyOf']
 assert 'secret' not in schemas['OAuthClient']['properties']
 assert 'secret' not in schemas['Credential']['properties']
 print('PASS human OAuth administration request and response contracts')

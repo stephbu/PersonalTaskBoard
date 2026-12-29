@@ -12,7 +12,8 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
             BoardMutation normalized=request switch {
                 RegisterAgentMutation m=>m with {Name=Label(m.Name)},
                 ProvisionClientMutation m when ValidProvision(m)=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray(),
-                    AdditionalBoards=m.AdditionalBoards?.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
+                    ClaimSources=PrivateAgentPermissions.Normalize(m.ClaimSources),MoveDestinations=PrivateAgentPermissions.Normalize(m.MoveDestinations),
+                    AdditionalBoards=m.AdditionalBoards?.Select(PrivateAgentPermissions.Normalize).OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
                 RegisterClientMutation m when m.Confidential && ValidClient(m)=>m with {Name=Label(m.Name),Redirects=m.Redirects.Distinct().OrderBy(r=>r.Uri,StringComparer.Ordinal).ToArray()},
                 RotateCredentialMutation m=>m,
                 RevokeCredentialMutation m=>m,
@@ -20,7 +21,7 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
                 SetAgentStatusMutation m=>m,
                 SetClientStatusMutation m=>m,
                 DeleteClientMutation m when m.ClientId is {Length:>0 and <=200} && m.ClientId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.')=>m,
-                SetPrivateAgentAccessMutation m when ValidBoards(m.Boards)=>m with {Boards=m.Boards.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
+                SetPrivateAgentAccessMutation m when ValidBoards(m.Boards)=>m with {Boards=m.Boards.Select(PrivateAgentPermissions.Normalize).OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray()},
                 _=>throw new ArgumentException("Invalid security operation")
             };
             var name=normalized switch {RegisterAgentMutation=>"identity.register.v1",ProvisionClientMutation=>"oauth.client.provision.v1",RegisterClientMutation=>"oauth.client.register.v1",RotateCredentialMutation=>"oauth.credential.rotate.v1",RevokeDelegationMutation=>"oauth.grant.revoke.v1",SetAgentStatusMutation=>"identity.status.v1",SetClientStatusMutation=>"oauth.client.status.v1",DeleteClientMutation=>"oauth.client.delete.v1",SetPrivateAgentAccessMutation=>"oauth.client.access.v1",_=>"oauth.credential.revoke.v1"};
@@ -54,6 +55,7 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
     static bool ValidProvision(ProvisionClientMutation m) =>
         m.Role is BoardRole.Reader or BoardRole.Contributor && !string.IsNullOrEmpty(m.BoardId) &&
         m.Preauthorized!=m.Confidential &&
+        (!m.Confidential || m.ClaimSources is null && m.MoveDestinations is null && (m.AdditionalBoards is null || m.AdditionalBoards.All(b=>b is not null && b.ClaimSources is null && b.MoveDestinations is null))) &&
         ValidClient(new(m.OperationContext,m.OperationNonce,m.ClientId,m.Name,"pending",m.Confidential,m.Redirects)) &&
         (m.AdditionalBoards is null || m.AdditionalBoards.Length<=199 &&
             m.AdditionalBoards.All(b=>b is not null && !string.IsNullOrEmpty(b.BoardId) && b.BoardId!=m.BoardId && b.Role is BoardRole.Reader or BoardRole.Contributor) &&
@@ -63,9 +65,9 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
             var privateClient=tx.ReadOAuthClient(access.ClientId)!;
             if(access.ExpectedAdministration is null)return new(Outcome.MissingPrecondition);
             if(privateClient.Administration!=access.ExpectedAdministration)return new(Outcome.StalePrecondition);
-            if(access.Boards.Any(board=>!tx.CanAccess(actor,new(board.BoardId),board.Role)))return new(Outcome.PermissionDenied);
+            if(access.Boards.Any(board=>!CanSelect(tx,actor,board)))return new(Outcome.PermissionDenied);
             var current=tx.ReadPrivateAgentGrants(privateClient.PrincipalId);
-            var changed=current.Length!=access.Boards.Length || access.Boards.Any(board=>!current.Any(g=>g.BoardId==board.BoardId && g.Role==board.Role));
+            var changed=current.Length!=access.Boards.Length || access.Boards.Any(board=>!current.Any(g=>g.BoardId==board.BoardId && PrivateAgentPermissions.Matches(g,board)));
             if(changed)privateClient=tx.UpdatePrivateAgentAccess(privateClient,access.Boards);
             var grants=tx.ReadPrivateAgentGrants(privateClient.PrincipalId);
             return new(Outcome.Success,new(Security:new(Client:privateClient),Grants:grants),changed,["oauth.client.access.changed"],
@@ -74,13 +76,14 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
         }
         if(request is ProvisionClientMutation provision) {
             if(tx.ReadOAuthClient(provision.ClientId) is not null || tx.WasClientDeleted(provision.ClientId))return new(Outcome.OperationConflict);
-            var boards=new[]{new ProvisionBoard(provision.BoardId,provision.Role)}.Concat(provision.AdditionalBoards??[]).ToArray();
-            if(provision.Preauthorized && boards.Any(board=>!tx.CanAccess(actor,new(board.BoardId),board.Role)))return new(Outcome.PermissionDenied);
+            var boards=new[]{new ProvisionBoard(provision.BoardId,provision.Role,provision.ClaimSources,provision.MoveDestinations)}.Concat(provision.AdditionalBoards??[]).ToArray();
+            if(provision.Preauthorized && boards.Any(board=>!CanSelect(tx,actor,board)))return new(Outcome.PermissionDenied);
             if(boards.Any(board=>tx.ReadBoard(board.BoardId) is null))return new(Outcome.NotFound);
             var principal=tx.RegisterAgent(provision.Name);
             var registered=tx.RegisterOAuthClient(provision.ClientId,provision.Name,principal,provision.Confidential,provision.Redirects,provision.Preauthorized,provision.Preauthorized?actor.PrincipalId:null);
             var credential=provision.Confidential?tx.IssueCredential(registered):null;
-            var grants=boards.Select(board=>tx.WriteGrant(principal,board.BoardId,board.Role,null,null,null,null)).ToArray();
+            var grants=boards.Select(board=>tx.WriteGrant(principal,board.BoardId,board.Role,null,
+                PrivateAgentPermissions.Resolve(board.ClaimSources,null),PrivateAgentPermissions.Resolve(board.MoveDestinations,null),null)).ToArray();
             return new(Outcome.Success,new(Grant:grants[0],Security:new(PrincipalId:principal,Client:tx.ReadOAuthClient(registered.Id),IssuedCredential:credential,Agent:tx.ReadAgent(principal)),
                 Grants:provision.Preauthorized||provision.AdditionalBoards is {Length:>0}?grants:null),true,
                 ["identity.registered","oauth.client.registered","grant.changed"],boards.Select(board=>new ResourceAccess(board.BoardId)).ToArray(),JsonSerializer.Serialize(new{principalId=principal,clientId=registered.Id}),AuditOnly:provision.Preauthorized);
@@ -147,6 +150,11 @@ public sealed class OAuthApplication(IBoardStore store,MutationPipeline pipeline
             return new(Outcome.Success,new(Security:new(Grant:tx.ReadDelegation(grant.Id))),!grant.Revoked,["oauth.grant.revoked"],Reason:JsonSerializer.Serialize(new{grantId=grant.Id}));
         }
         return new(Outcome.InvalidInput);
+    }
+    static bool CanSelect(IBoardTransaction tx,IAuthenticatedActor actor,ProvisionBoard board) {
+        if(!tx.CanAccess(actor,new(board.BoardId),board.Role))return false;
+        var columns=(board.ClaimSources?.Columns??[]).Concat(board.MoveDestinations?.Columns??[]);
+        return columns.All(id=>tx.CanAccess(actor,new(board.BoardId,id),board.Role));
     }
     public Task<IssuedAccessToken?> ClientCredentialsAsync(string clientId,string secret,string resource,string scopes,CancellationToken ct=default) {
         var normalized=OAuthRules.NormalizeScopes(scopes);

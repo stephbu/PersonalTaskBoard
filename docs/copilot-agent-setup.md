@@ -14,6 +14,8 @@ System settings shows a user's active and disabled private registrations. Disabl
 
 Expand an agent under **My agents** and choose **Edit board access** to change its boards or roles. Saving a change revokes its existing connections and pending authorizations; sign in again to connect with the updated access. Saving an unchanged selection does not revoke connections. The owner's own access reductions still apply immediately.
 
+For each Contributor board, independently select claim sources and move destinations. Each defaults to all authorized states; choosing selected states with none checked denies that capability. Creation also requires destination permission. Selected state IDs do not expand when states are added or renamed. Access remains bounded by the owner's current permissions and the connection's authorization ceiling. Existing selections are retained when a legacy access update omits them; an unavailable previously selected state is not silently discarded.
+
 Choose **Delete client** to permanently remove a private registration. Only its owner can delete it. Deletion invalidates its connections and credentials, removes its board grants, and retires its identity. Activity history and live claims remain; claims expire normally or can be recovered by an administrator. A deleted client ID cannot be reused.
 
 Administrators can delete an individual confidential client under **Service accounts**. This invalidates that client's connections and credentials without deleting its service-account identity, other clients, board grants, history or live claims.

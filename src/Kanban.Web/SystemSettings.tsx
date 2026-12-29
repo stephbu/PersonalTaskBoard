@@ -6,14 +6,15 @@ import {Icon} from "./Icon";
 import {Notice,useNotice,failureTone} from "./Notice";
 import {request,RequestError} from "./api";
 import {BehaviorSettings} from "./BehaviorSettings";
+import {AgentPermissions,allSelection,type Limits,type Selection} from "./AgentPermissions";
 
 type Board={id:string;name:string;role:1|2};
 type Redirect={uri:string;dynamicLoopbackPort?:boolean};
-type Choice={boardId:string;role:1|2};
+type Choice={boardId:string;role:1|2}&Limits;
 type Client={id:string;name:string;principalId:string;enabled:boolean;administration:unknown;redirects:Redirect[]};
 type Entry={client:Client;boards:Choice[]};
 type Page<T>={entries:T[];nextCursor:string|null};
-type Pending={clientId:string;name:string;boardId:string;role:1|2;confidential:false;redirects:Redirect[];additionalBoards:Choice[];preauthorized:true};
+type Pending={clientId:string;name:string;boardId:string;role:1|2;confidential:false;redirects:Redirect[];additionalBoards:Choice[];preauthorized:true}&Limits;
 export type AccessPending={clientId:string;boards:Choice[];expectedAdministration:unknown};
 type BoardSettings={board:{id:string;name:string};columns:{id:string;name:string}[]};
 type Props={admin:boolean;disabled:boolean;pending?:Pending;accessPending?:AccessPending;mutate:(path:string,body:object,ifMatch?:string)=>Promise<unknown>;onClose:()=>void};
@@ -27,6 +28,11 @@ const defaultName=(p:Profile)=>`Personal Task Board: ${profileName(p)}`;
 const alias=(name:string)=>name.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"personal-task-board";
 const idFor=(profile:Profile)=>profile+"-"+crypto.randomUUID().replaceAll("-","");
 const roleName=(role:number)=>role===2?"Contributor":"Reader";
+const sameSelection=(a:Selection|undefined,b:Selection|undefined)=>{
+ const left=a??allSelection,right=b??allSelection;
+ return left.all===right.all&&left.columns.length===right.columns.length&&left.columns.every(id=>right.columns.includes(id));
+};
+const limitsOf=(choices:Choice[])=>Object.fromEntries(choices.map(({boardId,claimSources,moveDestinations})=>[boardId,{claimSources,moveDestinations}]));
 async function pages<T>(path:string):Promise<T[]>{
  let cursor:string|null=null;const entries:T[]=[];const seen=new Set<string>();
  do{
@@ -49,6 +55,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  const [selected,setSelected]=useState<string|null>(accessPending?.clientId??null),[creating,setCreating]=useState(!!pending);
  const [editing,setEditing]=useState<string|null>(accessPending?.clientId??null);
  const [accessChoices,setAccessChoices]=useState<Record<string,1|2>>(()=>Object.fromEntries((accessPending?.boards??[]).map(b=>[b.boardId,b.role])));
+ const [accessLimits,setAccessLimits]=useState<Record<string,Limits>>(()=>limitsOf(accessPending?.boards??[]));
  const [profile,setProfile]=useState<Profile>(pending?profileOf(pending.clientId):"codex");
  const [name,setName]=useState(pending?.name??defaultName("codex"));
  const [clientId,setClientId]=useState(()=>pending?.clientId??idFor("codex"));
@@ -56,6 +63,7 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  const [dynamic,setDynamic]=useState(pending?.redirects[0]?.dynamicLoopbackPort??false);
  const [choices,setChoices]=useState<Record<string,1|2>>(()=>pending?Object.fromEntries(
    [{boardId:pending.boardId,role:pending.role},...pending.additionalBoards].map(b=>[b.boardId,b.role])):{});
+ const [limits,setLimits]=useState<Record<string,Limits>>(()=>pending?limitsOf([{boardId:pending.boardId,role:pending.role,claimSources:pending.claimSources,moveDestinations:pending.moveDestinations},...pending.additionalBoards]):{});
  const [adminBoard,setAdminBoard]=useState(""),[boardSettings,setBoardSettings]=useState<BoardSettings|null>(null);
  const locked=disabled||busy;
  useEffect(()=>{const node=dialog.current!;node.showModal();heading.current?.focus();return()=>node.close();},[]);
@@ -79,17 +87,17 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  },[admin,adminBoard,view]);
  function close(){if(!locked){dialog.current?.close();onClose();}}
  async function create(){
-   const chosen=Object.entries(choices).map(([boardId,role])=>({boardId,role})).sort((a,b)=>a.boardId.localeCompare(b.boardId));
+   const chosen=Object.entries(choices).map(([boardId,role])=>({boardId,role,...limits[boardId]})).sort((a,b)=>a.boardId.localeCompare(b.boardId));
    if(locked||!name.trim()||!chosen.length||(profile==="copilot"||profile==="copilot-vscode")&&!callback.trim())return;
    const redirect=profile==="codex"?{uri:"http://127.0.0.1:7444/callback"}:
      profile==="copilot-cli"?{uri:"http://127.0.0.1:7777/",dynamicLoopbackPort:true}:{uri:callback.trim(),dynamicLoopbackPort:dynamic};
    const redirects=(profile==="copilot"||profile==="copilot-vscode")&&redirect.uri!==vscodeHostedCallback?[redirect,{uri:vscodeHostedCallback}]:[redirect];
-   const body:Pending=pending??{clientId,name:name.trim(),boardId:chosen[0].boardId,role:chosen[0].role,confidential:false,
+   const body:Pending=pending??{clientId,name:name.trim(),boardId:chosen[0].boardId,role:chosen[0].role,claimSources:chosen[0].claimSources,moveDestinations:chosen[0].moveDestinations,confidential:false,
      redirects,additionalBoards:chosen.slice(1),preauthorized:true};
    setBusy(true);
    try{
      await mutate(provision,body);
-     setCreating(false);setSelected(body.clientId);setChoices({});setProfile("codex");setName(defaultName("codex"));setClientId(idFor("codex"));setCallback("");setDynamic(false);
+     setCreating(false);setSelected(body.clientId);setChoices({});setLimits({});setProfile("codex");setName(defaultName("codex"));setClientId(idFor("codex"));setCallback("");setDynamic(false);
      await load();notify("Agent authorized. Sign in to connect.");
    }catch(e){notify(e instanceof RequestError&&e.status<500?"Registration rejected. Check your board access and callback.":
      "Registration unconfirmed. Retry unchanged or check your agents.",failureTone(e));}
@@ -119,18 +127,24 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
  }
  function edit(entry:Entry){
    setEditing(entry.client.id);
+   setAccessLimits(limitsOf(entry.boards));
    setAccessChoices(Object.fromEntries(entry.boards.filter(choice=>boards?.some(board=>board.id===choice.boardId&&board.role>=choice.role))
      .map(choice=>[choice.boardId,choice.role])));
  }
  async function saveAccess(entry:Entry){
    if(locked)return;
-   const chosen=Object.entries(accessChoices).map(([boardId,role])=>({boardId,role})).sort((a,b)=>a.boardId.localeCompare(b.boardId));
+   const chosen=Object.entries(accessChoices).map(([boardId,role])=>{
+     const value=accessLimits[boardId],previous=entry.boards.find(board=>board.boardId===boardId);
+     return {boardId,role,
+       ...(!sameSelection(value?.claimSources,previous?.claimSources)?{claimSources:value?.claimSources}:{}),
+       ...(!sameSelection(value?.moveDestinations,previous?.moveDestinations)?{moveDestinations:value?.moveDestinations}:{})};
+   }).sort((a,b)=>a.boardId.localeCompare(b.boardId));
    const body:AccessPending=accessPending??{clientId:entry.client.id,boards:chosen,expectedAdministration:entry.client.administration};
    if(!accessPending&&!window.confirm("Save these permissions? Changed access revokes existing connections and requires sign-in again."))return;
    setBusy(true);
    try{
      await mutate("/api/v1/agents/access",body);
-     setEditing(null);setAccessChoices({});await load();notify("Access saved. If changed, sign in again.");
+     setEditing(null);setAccessChoices({});setAccessLimits({});await load();notify("Access saved. If changed, sign in again.");
    }catch(e){notify(e instanceof RequestError&&e.status<500?"Access change rejected. Reload and review your permissions.":
      "Access change unconfirmed. Retry unchanged.",failureTone(e));}
    finally{setBusy(false);}
@@ -159,6 +173,10 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
              const next={...choices},value=Number(event.target.value);if(value===0)delete next[board.id];else next[board.id]=value as 1|2;setChoices(next);
            }}><option value={0}>No access</option><option value={1}>Reader</option>{board.role===2&&<option value={2}>Contributor</option>}</select></label>)}
          </fieldset>
+         <fieldset disabled={locked||!!pending}><legend>Contributor state permissions</legend>
+           {boards.filter(board=>choices[board.id]===2).map(board=><AgentPermissions key={board.id} boardId={board.id} boardName={board.name}
+             value={limits[board.id]??{}} onChange={value=>setLimits({...limits,[board.id]:value})}/>)}
+         </fieldset>
          {(profile==="copilot"||profile==="copilot-vscode")&&<><p>Copilot CLI and VS Code use the loopback callback below; VS Code also uses the exact Microsoft-hosted callback https://vscode.dev/redirect. Changing the loopback host, path or varying-port setting can prevent either client from connecting.</p>
            <label>OAuth callback URI<input type="url" required disabled={locked||!!pending} maxLength={2048} value={callback} onChange={event=>setCallback(event.target.value)}/></label>
            <label><input type="checkbox" disabled={locked||!!pending} checked={dynamic} onChange={event=>setDynamic(event.target.checked)}/>Allow varying loopback port</label></>}
@@ -178,6 +196,10 @@ export function SystemSettings({admin,disabled,pending,accessPending,mutate,onCl
                {boards.map(board=><label key={board.id}>{board.name}<select aria-label={`Access to ${board.name}`} value={accessChoices[board.id]??0} onChange={event=>{
                  const next={...accessChoices},value=Number(event.target.value);if(value===0)delete next[board.id];else next[board.id]=value as 1|2;setAccessChoices(next);
                }}><option value={0}>No access</option><option value={1}>Reader</option>{board.role===2&&<option value={2}>Contributor</option>}</select></label>)}
+             </fieldset>
+             <fieldset disabled={locked||!!accessPending}><legend>Contributor state permissions</legend>
+               {boards.filter(board=>accessChoices[board.id]===2).map(board=><AgentPermissions key={board.id} boardId={board.id} boardName={board.name}
+                 value={accessLimits[board.id]??{}} onChange={value=>setAccessLimits({...accessLimits,[board.id]:value})}/>)}
              </fieldset>
              <p>Saving changed access revokes existing connections. Sign in again to connect. Boards or roles you no longer have access to will be removed.</p>
              <button type="submit" disabled={locked}>{accessPending?"Retry access change":"Save access"}</button>

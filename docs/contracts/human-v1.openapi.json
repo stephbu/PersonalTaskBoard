@@ -5542,6 +5542,8 @@
             "maxItems": 199,
             "items": {"$ref": "#/components/schemas/ProvisionBoard"}
           },
+          "claimSources": {"anyOf": [{"$ref": "#/components/schemas/ColumnSelection"}, {"type": "null"}], "description": "Private agent claim sources; omitted defaults to all authorized states."},
+          "moveDestinations": {"anyOf": [{"$ref": "#/components/schemas/ColumnSelection"}, {"type": "null"}], "description": "Private agent move destinations; omitted defaults to all authorized states."},
           "preauthorized": {
             "type": "boolean",
             "default": false,
@@ -5574,7 +5576,12 @@
           }
         },
         "else": {
-          "properties": {"preauthorized": {"const": false}}
+          "properties": {
+            "preauthorized": {"const": false},
+            "claimSources": {"type": "null"},
+            "moveDestinations": {"type": "null"},
+            "additionalBoards": {"items": {"properties": {"claimSources": {"type": "null"}, "moveDestinations": {"type": "null"}}}}
+          }
         }
       },
       "SetPrivateAgentAccess": {
@@ -6162,7 +6169,12 @@
       },
       "ProvisionBoard": {
         "type": "object",
-        "properties": {"boardId": {"type": "string", "minLength": 1}, "role": {"type": "integer", "enum": [1, 2]}},
+        "properties": {
+          "boardId": {"type": "string", "minLength": 1},
+          "role": {"type": "integer", "enum": [1, 2]},
+          "claimSources": {"anyOf": [{"$ref": "#/components/schemas/ColumnSelection"}, {"type": "null"}], "description": "Omitted preserves an existing selection on access updates; a new grant defaults to all authorized states."},
+          "moveDestinations": {"anyOf": [{"$ref": "#/components/schemas/ColumnSelection"}, {"type": "null"}], "description": "Omitted preserves an existing selection on access updates; a new grant defaults to all authorized states."}
+        },
         "required": ["boardId", "role"]
       },
       "OwnedClientPage": {
