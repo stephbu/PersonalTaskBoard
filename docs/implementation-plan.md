@@ -278,6 +278,14 @@ Proposed behavior: keep a short, deduplicated list per account and board on this
 
 This is a backlog item outside the Phase 5 exit criteria.
 
+## Future feature — Additional human identity providers
+
+Add trusted human sign-in providers for Azure (Microsoft Entra ID) and Amazon alongside Google. Confirm the intended Amazon identity service and supported Entra account/tenant scope before implementation; explicitly configure trusted issuers and audiences rather than trusting every tenant by default.
+
+Preserve issuer-and-subject identity boundaries, existing Google access and default-deny board permissions. Define any account-linking and migration behavior explicitly; matching email addresses alone must not grant access. Update the authentication contract and operator setup documentation, and verify valid and rejected sign-ins plus board authorization with deterministic tests and real provider accounts.
+
+This is a future backlog item, not an implemented provider or an additional Phase 5 exit criterion.
+
 ## Verification policy
 
 - **Per-client refresh gate:** for each selected client/version and credential-store configuration, record successful rotation, lost-response retry, simultaneous refresh attempts, shared-store/multiple-process behavior, affected-family isolation and forced reauthorization/recovery. Validate the selected G4 policy without weakening replay defense. Do not declare that client's refresh support complete until its evidence passes; mark unsupported or non-refresh combinations explicitly and keep refresh verification separate from short-lived access-token proofs.
