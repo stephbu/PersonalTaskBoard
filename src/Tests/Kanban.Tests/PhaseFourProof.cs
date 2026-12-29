@@ -328,8 +328,24 @@ internal static class PhaseFourProof {
         Check((await delegation.ExchangeAsync("public-client","unexpected-secret",approved.Code!,callback,request.Resource,verifier)).Error=="invalid_client","public client cannot use an alternate client-authentication method");
         var exchanged=await delegation.ExchangeAsync("public-client",null,approved.Code!,callback,request.Resource,verifier);
         var actor=new BearerActor(principal,new(OAuthRules.Hash(exchanged.Issued!.AccessToken)));
-        Check(exchanged.Error is null && await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),"single-use code exchanges for an agent token without human impersonation");
+        Check(exchanged.Error is null && exchanged.Issued.Scope==OAuthRules.ReadScope &&
+            await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(actor)),
+            "Reader-only approval narrows a write request to a read-only token");
         Check(await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Reader) && !tx.CanAccess(actor,new(first.Id,ready.Id),BoardRole.Contributor) && !tx.CanAccess(actor,new(second.Id),BoardRole.Reader)),"delegated token is capped to the selected board and Reader role");
+        async Task<IssuedAccessToken> Issue(AuthorizationRequest value,ConsentSelection[] selected) {
+            var start=await delegation.BeginAsync(value);
+            var review=await delegation.InspectAsync(f.Owner,start.Continuation!);
+            var approval=await delegation.ApproveAsync(f.Owner,start.Continuation!,selected,true,review.Review!);
+            return (await delegation.ExchangeAsync(value.ClientId,null,approval.Code!,callback,value.Resource,verifier)).Issued!;
+        }
+        var readRequested=await Issue(request with{Scope=OAuthRules.ReadScope},[new(first.Id,BoardRole.Reader)]);
+        Check(readRequested.Scope==OAuthRules.ReadScope,"the server never adds write scope that the client did not request");
+        var mixed=await Issue(request,[new(first.Id,BoardRole.Reader),new(second.Id,BoardRole.Contributor)]);
+        var mixedActor=new BearerActor(principal,new(OAuthRules.Hash(mixed.AccessToken)));
+        Check(mixed.Scope=="kanban.read kanban.write" &&
+            await f.Store.Transactions.TransactAsync(tx=>!tx.CanAccess(mixedActor,new(first.Id),BoardRole.Contributor) &&
+                tx.CanAccess(mixedActor,new(second.Id),BoardRole.Contributor)),
+            "mixed board roles retain write scope without elevating Reader boards");
         Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,beforeApproval),BoardRole.Reader)),"GET-to-POST column expansion never enters the reviewed consent ceiling");
         var added=Guid.NewGuid().ToString("N");f.Sql("INSERT INTO Columns(Id,BoardId,Name,Kind) VALUES('"+added+"','"+first.Id+"','new','Intermediate')");
         Check(!await f.Store.Transactions.TransactAsync(tx=>tx.CanAccess(actor,new(first.Id,added),BoardRole.Reader)),"new columns never expand an existing consent snapshot");
@@ -350,6 +366,7 @@ internal static class PhaseFourProof {
         var race=await Task.WhenAll(delegation.ExchangeAsync("public-client",null,racedCode,callback,request.Resource,verifier),delegation.ExchangeAsync("public-client",null,racedCode,callback,request.Resource,verifier));
         Check(race.Count(r=>r.Error is null)==1 && race.Count(r=>r.Error=="invalid_grant")==1,"real SQLite code-consumption race has exactly one issuance");
         var next=await Approve();var issued=(await delegation.ExchangeAsync("public-client",null,next.Code!,callback,request.Resource,verifier)).Issued!;
+        Check(issued.Scope=="kanban.read kanban.write","Contributor approval retains the requested write scope");
         var active=new BearerActor(principal,new(OAuthRules.Hash(issued.AccessToken)));
         var delegated=await f.Store.Transactions.TransactAsync(tx=>tx.ReadDelegation(tx.ReadAccessToken(OAuthRules.Hash(issued.AccessToken))!.GrantId!)!);
         Check((await Admin((e,n)=>new RevokeDelegationMutation(e,n,delegated.Id,delegated.Administration))).Outcome==Outcome.Success && !await f.Store.Transactions.TransactAsync(tx=>tx.IsActorActive(active)),"grant revocation immediately invalidates its access tokens");
@@ -489,7 +506,10 @@ internal static class PhaseFourProof {
         var metadata=await (await host.Client.GetAsync("/.well-known/oauth-authorization-server")).Content.ReadFromJsonAsync<JsonElement>();
         Check(metadata.GetProperty("grant_types_supported").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(refreshEnabled?new[]{"authorization_code","client_credentials","refresh_token"}:new[]{"authorization_code","client_credentials"}),"metadata reflects the production or explicitly closed refresh profile");
         var challenge=await host.Client.PostAsJsonAsync("/mcp/v2",new {jsonrpc="2.0",id=1,method="tools/list"});
-        Check(challenge.StatusCode==HttpStatusCode.Unauthorized && challenge.Headers.WwwAuthenticate.ToString().Contains("oauth-protected-resource/mcp",StringComparison.Ordinal),"MCP gives a resource Bearer challenge without HTML redirect");
+        var challengeHeader=challenge.Headers.WwwAuthenticate.ToString();
+        Check(challenge.StatusCode==HttpStatusCode.Unauthorized && challengeHeader.Contains("oauth-protected-resource/mcp",StringComparison.Ordinal) &&
+            challengeHeader.Contains("scope=\"kanban.read kanban.write\"",StringComparison.Ordinal),
+            "MCP Bearer challenge requests both scopes without an HTML redirect");
         Check((await owner.Post("/mcp/v2",new {jsonrpc="2.0",id=2,method="tools/list"})).StatusCode==HttpStatusCode.Unauthorized,"human Google cookie cannot authenticate the bot-only MCP endpoint");
         var principal=Data(await owner.Mutate("/api/v1/admin/agents",(e,n)=>new RegisterAgentMutation(e,n,"transport agent"))).Security!.PrincipalId!;
         var clientContext=await (await owner.Post("/api/v1/operation-contexts",new{})).Content.ReadFromJsonAsync<JsonElement>();
@@ -536,7 +556,7 @@ internal static class PhaseFourProof {
         var verifier=OAuthRules.Encode(RandomNumberGenerator.GetBytes(32));
         var pkce=OAuthRules.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var authorize=QueryHelpers.AddQueryString("/oauth/authorize",new Dictionary<string,string?>{{"client_id","codex-bundle"},{"redirect_uri","http://127.0.0.1:7444/callback"},{"response_type","code"},
-            {"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read"},{"code_challenge",pkce},{"code_challenge_method","S256"},{"state","http-state"}});
+            {"resource","https://localhost:7443/mcp/v2"},{"scope","kanban.read kanban.write"},{"code_challenge",pkce},{"code_challenge_method","S256"},{"state","http-state"}});
         var pending=await owner.Get(authorize);
         Check(pending.StatusCode==HttpStatusCode.Redirect && pending.Headers.Location!.OriginalString.StartsWith("/oauth/consent?id=",StringComparison.Ordinal),"HTTP authorization keeps downstream state in a separate pending transaction");
         var consent=await owner.Get(pending.Headers.Location!.OriginalString);
@@ -546,12 +566,16 @@ internal static class PhaseFourProof {
         var exchange=await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","authorization_code"},{"client_id","codex-bundle"},{"code",callbackQuery["code"].ToString()},
             {"redirect_uri","http://127.0.0.1:7444/callback"},{"resource","https://localhost:7443/mcp/v2"},{"code_verifier",verifier}}));
         var delegatedAccess=await exchange.Content.ReadFromJsonAsync<JsonElement>();
-        Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" && delegatedAccess.TryGetProperty("refresh_token",out _)==refreshEnabled,"public code exchange respects renewable consent and the active issuance profile");
+        Check(exchange.StatusCode==HttpStatusCode.OK && delegatedAccess.GetProperty("token_type").GetString()=="Bearer" &&
+            delegatedAccess.GetProperty("scope").GetString()=="kanban.read" && delegatedAccess.TryGetProperty("refresh_token",out _)==refreshEnabled,
+            "HTTP code exchange narrows Reader scope and respects the active issuance profile");
         if(refreshEnabled) {
             var originalRefresh=delegatedAccess.GetProperty("refresh_token").GetString()!;
             async Task<HttpResponseMessage> Rotate(string value)=>await host.Client.PostAsync("/oauth/token",new FormUrlEncodedContent(new Dictionary<string,string>{{"grant_type","refresh_token"},{"client_id","codex-bundle"},{"refresh_token",value},{"resource",OAuthRules.Resource}}));
             var rotated=await Rotate(originalRefresh);var replacement=await rotated.Content.ReadFromJsonAsync<JsonElement>();
-            Check(rotated.StatusCode==HttpStatusCode.OK && replacement.GetProperty("refresh_token").GetString()!=originalRefresh && replacement.GetProperty("expires_in").GetInt32()==3600,"production HTTP refresh rotates and preserves the default one-hour access lifetime");
+            Check(rotated.StatusCode==HttpStatusCode.OK && replacement.GetProperty("refresh_token").GetString()!=originalRefresh &&
+                replacement.GetProperty("expires_in").GetInt32()==3600 && replacement.GetProperty("scope").GetString()=="kanban.read",
+                "production HTTP refresh preserves narrowed Reader scope and the default access lifetime");
             Check((await Rotate(originalRefresh)).StatusCode==HttpStatusCode.BadRequest,"production HTTP spent refresh is rejected");
             Check((await Rotate(replacement.GetProperty("refresh_token").GetString()!)).StatusCode==HttpStatusCode.BadRequest,"production HTTP replay revokes the affected replacement family");
         }

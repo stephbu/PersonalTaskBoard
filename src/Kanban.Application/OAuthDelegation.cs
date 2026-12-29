@@ -59,7 +59,8 @@ public sealed class OAuthDelegation(IBoardStore store,IRefreshIssuanceGate? gate
             if(columns.Length==0)return new("access_denied");
             boards.Add(new(item.BoardId,item.Role,columns));
         }
-        var grant=tx.SaveDelegation(client.Id,client.PrincipalId,human.PrincipalId,pending.Scopes,boards.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray(),pending.RefreshAllowed);
+        var scopes=boards.Any(b=>b.Role==BoardRole.Contributor)?pending.Scopes:OAuthRules.ReadScope;
+        var grant=tx.SaveDelegation(client.Id,client.PrincipalId,human.PrincipalId,scopes,boards.OrderBy(b=>b.BoardId,StringComparer.Ordinal).ToArray(),pending.RefreshAllowed);
         var code=OAuthRules.RandomSecret();
         tx.SaveCode(new(OAuthRules.Hash(code),client.Id,pending.RedirectUri,pending.Resource,pending.Challenge,grant.Id,tx.Now.AddSeconds(60),Generation:tx.Generation));
         tx.CompletePending(pending.Hash);

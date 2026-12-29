@@ -37,7 +37,7 @@ internal sealed class BearerAuthentication(IOptionsMonitor<AuthenticationSchemeO
     }
     protected override Task HandleChallengeAsync(AuthenticationProperties properties) {
         Response.StatusCode=401;
-        Response.Headers.WWWAuthenticate="Bearer resource_metadata=\"https://localhost:7443/.well-known/oauth-protected-resource/mcp/v2\", scope=\"kanban.read\"";
+        Response.Headers.WWWAuthenticate="Bearer resource_metadata=\"https://localhost:7443/.well-known/oauth-protected-resource/mcp/v2\", scope=\"kanban.read kanban.write\"";
         return Task.CompletedTask;
     }
 }

@@ -16,6 +16,8 @@ Expand an agent under **My agents** and choose **Edit board access** to change i
 
 For each Contributor board, independently select claim sources and move destinations. Each defaults to all authorized states; choosing selected states with none checked denies that capability. Creation also requires destination permission. Selected state IDs do not expand when states are added or renamed. Access remains bounded by the owner's current permissions and the connection's authorization ceiling. Existing selections are retained when a legacy access update omits them; an unavailable previously selected state is not silently discarded.
 
+The MCP sign-in challenge requests both read and write scopes. A Reader-only agent receives read scope; write scope is issued only when requested and at least one authorized board has Contributor access. Each board's role and state permissions still apply, and human Admin authority is never delegated. Connections issued before this change retain their previous scopes; sign in again to request the updated scopes. Client handling of narrowed tokens and refresh must be verified separately.
+
 Choose **Delete client** to permanently remove a private registration. Only its owner can delete it. Deletion invalidates its connections and credentials, removes its board grants, and retires its identity. Activity history and live claims remain; claims expire normally or can be recovered by an administrator. A deleted client ID cannot be reused.
 
 Administrators can delete an individual confidential client under **Service accounts**. This invalidates that client's connections and credentials without deleting its service-account identity, other clients, board grants, history or live claims.
