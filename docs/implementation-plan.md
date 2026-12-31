@@ -301,6 +301,15 @@ Proposed behavior: keep a short, deduplicated list per account and board on this
 
 This is a backlog item outside the Phase 5 exit criteria.
 
+## Future feature — WebSocket board-change notifications
+
+- [ ] Add WebSocket client notifications for committed board changes so connected clients refresh affected board data promptly, including changes made by agents or other users.
+- [ ] Route each distinct committed state-change notification through client `OnStateChange`, tying note playback to that event. Preserve the existing opt-in sound controls, bounded bursts and quiet initial/reconnect baselines; deduplicate notifications so the same move cannot play twice. Other board updates do not trigger a move note.
+
+Preserve board authorization, draft edits, selection and scroll position. Reconcile current state after reconnecting and retain polling/manual refresh as a fallback. Verify change delivery, reconnect recovery and denial of unauthorized subscriptions.
+
+This is a future backlog item outside the Phase 5 exit criteria. The initial polling behavior in R5.3 remains unchanged until implementation.
+
 ## Future feature — Additional human identity providers
 
 Add trusted human sign-in providers for Azure (Microsoft Entra ID) and Amazon alongside Google. Confirm the intended Amazon identity service and supported Entra account/tenant scope before implementation; explicitly configure trusted issuers and audiences rather than trusting every tenant by default.
