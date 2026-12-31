@@ -1,0 +1,4 @@
+[mcp_servers.squad_state]
+command = "squad"
+args = ["state-mcp"]
+startup_timeout_sec = 60

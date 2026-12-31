@@ -66,3 +66,21 @@ secrets/
 # Python verification helpers
 **/__pycache__/
 *.pyc
+# Squad: ignore runtime state (logs, inbox, sessions)
+# Note: .squad/casting/* is identity and MUST be committed to main, not ignored
+.squad/orchestration-log/
+.squad/log/
+.squad/decisions/inbox/
+.squad/sessions/
+.squad/.scratch/
+.squad/.cache/
+.squad/.first-run
+.squad/decisions.md
+.squad/decisions/
+.squad/memory/
+.squad/identity/
+.squad/agents/*/history.md
+.squad/rai/audit-trail.md
+.squad/fact-checker/audit-trail.md
+# Squad: SubSquad activation file (local to this machine)
+.squad-workstream

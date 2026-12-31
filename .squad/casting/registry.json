@@ -1,0 +1,72 @@
+{
+  "schema": "squad-agent-provenance/v1",
+  "schema_version": 1,
+  "revision": 8,
+  "generated_at": "2026-12-31T01:46:13.279Z",
+  "agents": {
+    "lead": {
+      "display_name": "Lead",
+      "persistent_name": "Lead",
+      "role": "Lead / Architect",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:05.718Z",
+      "updated_at": "2026-12-31T01:46:05.718Z"
+    },
+    "backend": {
+      "display_name": "Backend",
+      "persistent_name": "Backend",
+      "role": "Backend Developer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:12.011Z",
+      "updated_at": "2026-12-31T01:46:12.011Z"
+    },
+    "frontend": {
+      "display_name": "Frontend",
+      "persistent_name": "Frontend",
+      "role": "Frontend Developer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:12.266Z",
+      "updated_at": "2026-12-31T01:46:12.266Z"
+    },
+    "security": {
+      "display_name": "Security",
+      "persistent_name": "Security",
+      "role": "Security Engineer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:12.519Z",
+      "updated_at": "2026-12-31T01:46:12.519Z"
+    },
+    "tester": {
+      "display_name": "Tester",
+      "persistent_name": "Tester",
+      "role": "Test Engineer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:12.769Z",
+      "updated_at": "2026-12-31T01:46:12.769Z"
+    },
+    "infra": {
+      "display_name": "Infra",
+      "persistent_name": "Infra",
+      "role": "Infrastructure and cloud",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:13.029Z",
+      "updated_at": "2026-12-31T01:46:13.029Z"
+    },
+    "improvement": {
+      "display_name": "Improvement",
+      "persistent_name": "Improvement",
+      "role": "Charter improvement",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-31T01:46:13.279Z",
+      "updated_at": "2026-12-31T01:46:13.279Z"
+    }
+  },
+  "transaction_id": "ecc5388f-80dd-45c2-b0e3-2d0aa613cd0d"
+}
