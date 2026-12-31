@@ -22,7 +22,7 @@ Use focused suites during development and full verification before handoff as de
 
 ### Build and supply chain
 
-- Use trusted official base images. Resolve the supported .NET LTS stack with `src/Build/resolve.py`; keep SDK, target framework and ASP.NET runtime coherent. Supply the digest-pinned image references from `src/Build/stack.json` to the Dockerfile. Do not replace these with independently floating tags or silently fall back to an unsupported SDK.
+- Use trusted official base images. Use the supported .NET LTS stack recorded in `src/Build/stack.json`, which `src/Build/resolve.py` rechecks weekly; keep SDK, target framework and ASP.NET runtime coherent. Supply the digest-pinned image references from `src/Build/stack.json` to the Dockerfile. Do not replace these with independently floating tags or silently fall back to an unsupported SDK.
 - Pin direct frontend dependencies and commit dependency lockfiles. Use locked NuGet restore and `npm ci`. Review dependency/advisory changes when updating; rebuild and verify patched artifacts rather than modifying a running container.
 - Keep the production image minimal: use separate build/runtime stages and copy published output only. SDKs, source, package caches and test tooling belong in build stages. Add runtime packages only for an actual application requirement.
 - Treat Dockerfiles, build hooks and dependency scripts as executable code. Inspect unfamiliar build inputs before running them. Build untrusted contributions without production credentials or sensitive host mounts; a VM boundary does not make arbitrary build code trusted.
@@ -65,7 +65,7 @@ Use focused suites during development and full verification before handoff as de
 
 ## Container verification workflow
 
-1. Read `docs/build-and-verification.md`. Use `bash src/Build/build.sh` for fresh official LTS resolution and full local verification; `bash src/Build/verify.sh` reuses the recorded stack. Keep `.dotnet/`, dependency directories, image archives and generated outputs untracked.
+1. Read `docs/build-and-verification.md`. Use `bash src/Build/build.sh` for weekly official LTS rechecking and full local verification (`--refresh` before a release or for a security patch); `bash src/Build/verify.sh` reuses the recorded stack. Keep `.dotnet/`, dependency directories, image archives and generated outputs untracked.
 2. On this Mac, prefer the installed Apple `container` CLI. Check `container --version` and `container system status`; initialize with `container system start --enable-kernel-install` if needed. Consult the installed CLI help before adding runtime-specific flags. Do not install a second engine when Apple Containers meets the task.
 3. After frontend assets exist, run `python3 src/Build/test-apple-containers.py`. It builds the pinned Linux ARM64 image, runs the .NET proofs inside Linux, checks non-root/read-only execution, HTTP responses and stop/start behavior, and removes its temporary application container. The shared service/builder and image remain available.
 4. For changes to mounts, permissions, security flags, networking or resource limits, verify the changed behavior on the target runtime. Inspect effective configuration/identity and use focused negative checks where relevant, such as denied writes outside writable mounts or inaccessible secrets. Do not infer capability dropping, TLS, persistence or authentication coverage from a basic smoke test.

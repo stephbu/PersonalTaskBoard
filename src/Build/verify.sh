@@ -19,3 +19,4 @@ cp -R src/Kanban.Web/dist/. src/Kanban.Server/wwwroot/
 sh src/Build/dotnet-build.sh /tmp/ptb-publish
 python3 src/Tests/test_proof_runner.py
 python3 src/Tests/test_local_tls.py
+python3 src/Tests/test_stack_resolution.py

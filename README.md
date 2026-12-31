@@ -198,7 +198,7 @@ Follow the [Windows, WSL2 and WSLC guide](docs/windows-wslc.md) for the Linux ch
 
 Use a Git client with SHA-256 repository support. The build requires Python 3.12+, Node.js 24.3+ with npm, curl and a working TLS trust store. The demo uses Apple Containers on Apple silicon.
 
-1. From the repository root, run `bash src/Build/build.sh`. This resolves the supported .NET LTS stack, installs a local SDK and runs verification.
+1. From the repository root, run `bash src/Build/build.sh`. This uses the recorded .NET LTS stack (rechecked weekly, or now with `--refresh`), installs a local SDK and runs verification.
 2. Follow [Google sign-in and local HTTPS setup](docs/google-local-setup.md). Register the web client with the exact callback `https://localhost:7443/signin-google`. Set the administrator principal in private configuration. Keep credentials, keys and local settings out of Git.
 3. Start Apple Containers and run `python3 src/Build/demo.py up`. The backend builds in a disposable .NET SDK container with [local dependency caches](docs/build-and-verification.md). Open [the local board](https://localhost:7443/) and complete owner setup. See the [demo guide](docs/local-demo.md) for first sign-in, restart and volume management.
 

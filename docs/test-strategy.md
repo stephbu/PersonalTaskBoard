@@ -34,7 +34,7 @@ The full backend runner uses the same suite registry and preserves the existing 
 
 ## Full and targeted runtime verification
 
-`bash src/Build/verify.sh` uses the recorded stack, installs locked frontend dependencies, checks contracts, runs all web tests, builds frontend assets, builds the solution, runs all backend suites (including human OpenAPI), publishes and tests suite selection and local TLS helpers. `bash src/Build/build.sh` first resolves the current supported LTS stack and installs its SDK if needed. Neither command runs the optional browser proofs.
+`bash src/Build/verify.sh` uses the recorded stack, installs locked frontend dependencies, checks contracts, runs all web tests, builds frontend assets, builds the solution, runs all backend suites (including human OpenAPI), publishes and tests suite selection, local TLS helpers and weekly stack rechecking. `bash src/Build/build.sh` first rechecks the supported LTS stack if the last check is over 7 days old (or with `--refresh`) and installs its SDK if needed. Neither command runs the optional browser proofs.
 
 For browser UI changes, run the relevant `src/Tests/Web/*.browser.cjs` proof with Playwright and Chromium as described in [Phase 5 evidence](phase-5-board-api.md). The browser proofs use a production frontend build; run them sequentially when running more than one. They do not replace real Google or client integration evidence.
 

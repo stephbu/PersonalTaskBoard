@@ -10,7 +10,15 @@ bash src/Build/build.sh
 
 In SHA-256 Git checkouts, `verify.sh` skips automatic source control queries because the SDK 10.0.405 GitHub Source Link provider rejects 64-character commit IDs. It passes the full HEAD revision to MSBuild for assembly metadata. Source Link navigation is unavailable for those builds.
 
-The entry point resolves the latest stable supported LTS channel once from Microsoft's [release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json), selects the release containing that SDK, obtains its ASP.NET version and content-addressed Microsoft image manifests, and generates global.json, Directory.Build.props and stack.json together. Discovery failure stops the build. No fallback to installed/unsupported SDKs. The SDK archive is verified against Microsoft's SHA-512 before extraction. Installs stay under ignored `.dotnet/`; nothing is installed globally. Do not commit SDK binaries. Re-running verify.sh uses the recorded stack without another resolution; build.sh starts a fresh resolution. Advancing a framework major may require deliberate compatible package/lockfile updates; failure blocks publishing.
+The entry point uses the stack recorded in `src/Build/stack.json` and rechecks upstream only when the last successful check is more than 7 days old. To check immediately, run the following. Do this before a release and when a security patch is announced:
+
+```sh
+bash src/Build/build.sh --refresh
+```
+
+The last check time is kept in the untracked `.dotnet/stack-checked`; without it, `resolvedUtc` in stack.json counts, so a recent clone does not check again. Tracked files change only when the stack does. If an automatic check cannot reach upstream, it warns and builds with the recorded stack, then tries again on the next run. With `--refresh`, or with no recorded stack, this failure stops the build. Integrity failures, such as a mismatched or incomplete image manifest, always stop it.
+
+A check resolves the latest stable supported LTS channel from Microsoft's [release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json), selects the release containing that SDK, obtains its ASP.NET version and content-addressed Microsoft image manifests, and generates global.json, Directory.Build.props and stack.json together. No fallback to installed/unsupported SDKs. The SDK archive is verified against Microsoft's SHA-512 before extraction. Installs stay under ignored `.dotnet/`; nothing is installed globally. Do not commit SDK binaries. verify.sh always uses the recorded stack without checking upstream. Advancing a framework major may require deliberate compatible package/lockfile updates; failure blocks publishing.
 
 ```sh
 bash src/Build/verify.sh
@@ -126,3 +134,5 @@ On Apple container 1.2.0 (Linux ARM64), `python3 src/Build/resolve.py` matched t
 `python3 src/Build/test-apple-containers.py` passed Linux proofs, HTTP and restart checks on image `sha256:0352d7a5682915ca6115990098c695795a1c90fa66eec41ae4dcbf966f897f82`. The probe confirmed UID/GID 1654, zero effective capabilities, read-only root, bounded scratch, ICU and time zones. NoNewPrivs and Seccomp both reported 0.
 
 With `python3 src/Build/demo.py`, `build` and `verify-volume` passed SQLite concurrency and restart checks on disposable storage. The persistent HTTPS demo passed readiness and anonymous API rejection after `up --no-build --recreate` and `restart`. This run did not repeat Google consent or test Windows.
+
+On 2026-12-30, from a dirty tree, the SDK 10.0.405 and runtime-deps 10.0.16 image digests changed with unchanged versions. `bash src/Build/build.sh` passed, and `python3 src/Build/test-apple-containers.py` passed on Apple container 1.2.0 (Linux ARM64) with image `sha256:6ce34ac0d02029c5f855500b904254a2566c25668e4e8d4e3d9c9ae329814d5d`. Effective UID/GID was 1654 with zero capabilities; NoNewPrivs and Seccomp reported 0. No scan or signature verification was performed.
