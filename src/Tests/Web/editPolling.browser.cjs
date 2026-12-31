@@ -201,3 +201,23 @@ test('A Reader downgrade blocks an uncertain v2 card retry and preserves the dra
  assert.equal(await title.inputValue(),'Keep this uncertain edit');
  assert.equal(posts.filter(path=>path==='/api/v2/cards/edit').length,1);
 });
+
+
+test('Failed board polls and missing column pages preserve an open draft',async t=>{
+ const {page,lane,button,posts}=await openBoard(t);
+ await button('New card').tap();
+ const title=page.getByLabel('Title (required)',{exact:true});
+ await title.fill('Keep this draft through failures');
+ await page.route('https://fixture.invalid/api/v2/boards/sample/states',route=>route.fulfill({status:503,json:{outcome:'service_unavailable'}}),{times:1});
+ await page.clock.fastForward(5000);
+ await page.getByRole('button',{name:/Dismiss notification: Error: service_unavailable/}).waitFor();
+ assert.equal(await title.inputValue(),'Keep this draft through failures');
+ assert.equal(await page.getByRole('heading',{name:'Board temporarily unavailable'}).count(),0);
+ await page.route('https://fixture.invalid/api/v2/columns/ready/cards?*',route=>route.fulfill({status:404,json:{outcome:'not_found'}}),{times:1});
+ await page.clock.fastForward(5000);
+ await page.getByRole('button',{name:/Dismiss notification: Warning: not_found/}).waitFor();
+ assert.equal(await title.inputValue(),'Keep this draft through failures');
+ assert.equal(await page.getByRole('heading',{name:'Board access needed'}).count(),0);
+ assert.equal(await lane.locator('.card').count(),32);
+ assert.deepEqual(posts,[]);
+});

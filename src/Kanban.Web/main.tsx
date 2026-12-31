@@ -38,10 +38,16 @@ function confirmsLimits(saved:AgentGrant,expected:Limits,defaultAll:boolean){
 function linkedBoard(){
  return /^\/boards\/([a-f0-9]{32})\/?$/i.exec(location.pathname)?.[1];
 }
+function canonicalBoardReturnUrl(){
+ const id=linkedBoard();
+ return id?`/boards/${id.toLowerCase()}`:"/";
+}
 
 function App(){
  const principalId=useRef("");
  const [authenticated,setAuthenticated]=useState<boolean|null>(null),[boards,setBoards]=useState<Board[]>([]),[boardId,setBoardId]=useState("");
+ const [entryState,setEntryState]=useState<"loading"|"signed-out"|"signed-in"|"access-needed"|"service-failure">("loading");
+ const [accountLabel,setAccountLabel]=useState("");
  const sound=useMoveSounds(boardId,authenticated===true);
  const colors=useColumnColors(principalId.current,boardId);
  const [canManageDeleted,setCanManageDeleted]=useState(false);
@@ -147,6 +153,7 @@ function App(){
  }
  const generation=useRef(0),csrf=useRef("");
  const loadedCounts=useRef<Record<string,number>>({}),readSequence=useRef(0),loadingMore=useRef(false),readsInFlight=useRef(0);
+ const loadedBoardId=useRef("");
  const contentDirty=Boolean(selected&&(title!==selected.title||description!==(selected.description??"")));
  const tagsDirty=Boolean(selected&&tags!==selected.tags.join("\n"));
  const [override,setOverride]=useState<{lease:unknown;reason:string;recovery?:Recovery}|null>(null);
@@ -166,15 +173,36 @@ function App(){
    if(boardId)history.replaceState(null,"","/boards/"+encodeURIComponent(boardId));
  },[boardId]);
  const pending=useRef<{path:string;input:string;body:string;ifMatch?:string;recovery?:Recovery;expired?:boolean;reviewed?:boolean}|null>(null);
- function error(e:unknown){if(e instanceof RequestError&&e.status===401)setAuthenticated(false);setNotice(e instanceof Error?e.message:"Unable to connect. Try again.",failureTone(e));}
+ function error(e:unknown){
+   if(e instanceof RequestError&&e.status===401){
+     setAuthenticated(false);setEntryState("signed-out");setNotice("");return;
+   }
+   setNotice(e instanceof Error?e.message:"Unable to connect. Try again.",failureTone(e));
+ }
  useEffect(()=>{
    let disposed=false;
    async function openBoard(){
-     const session=await request<{csrfToken:string;principalId:string}>("/api/v2/session");
+     let session;
+     try{
+       session=await request<{csrfToken:string;principalId:string;principalName?:string|null}>("/api/v2/session");
+     }catch(e){
+       if(disposed)return;
+       if(e instanceof RequestError&&e.status===401){setAuthenticated(false);setEntryState("signed-out");return;}
+       setAuthenticated(false);setEntryState("service-failure");return;
+     }
      if(disposed)return;
      principalId.current=session.principalId;
      csrf.current=session.csrfToken;
-     const result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v2/boards");
+     setAccountLabel(session.principalName?.trim()||"");
+     setAuthenticated(true);setEntryState("signed-in");
+     let result;
+     try{
+       result=await request<{boards:Board[];nextCursor:string|null;canCreateBoard:boolean}>("/api/v2/boards");
+     }catch(e){
+       if(disposed)return;
+       if(e instanceof RequestError&&e.status===401){setAuthenticated(false);setEntryState("signed-out");return;}
+       setEntryState("service-failure");return;
+     }
      if(disposed)return;
      setCanCreateBoard(result.canCreateBoard);
      setBoards(result.boards);
@@ -188,22 +216,22 @@ function App(){
          rememberBoard(linked.board);
        }catch(e){
          if(disposed)return;
-         setAuthenticated(true);
-         if(e instanceof RequestError&&e.status===404)setNotice("Board unavailable. Check the link or ask an administrator for access.","warning");
-         else error(e);
-         return;
+         if(e instanceof RequestError&&e.status===401){setAuthenticated(false);setEntryState("signed-out");return;}
+         if(e instanceof RequestError&&e.status===404){setEntryState("access-needed");return;}
+         setEntryState("service-failure");return;
        }
      }
      setBoardId(target??result.boards[0]?.id??"");
-     setAuthenticated(true);
    }
-   void openBoard().catch(e=>{if(!disposed){setAuthenticated(false);error(e);}});
+   void openBoard();
    return()=>{disposed=true;};
  },[]);
  async function refresh(id:string,epoch:number,quiet=false){
  if(loadingMore.current||(quiet&&readsInFlight.current>0))return;const sequence=++readSequence.current;++readsInFlight.current;
+ let boardReadComplete=false;
  try{const result=await request<{board:Board;columns:Column[];canOrganize:boolean;canManageDeletedCards:boolean}>(`/api/v2/boards/${encodeURIComponent(id)}/states`);
  if(epoch!==generation.current||sequence!==readSequence.current)return;
+ boardReadComplete=true;
  setCanManageDeleted(result.canManageDeletedCards===true);
  if(!result.canManageDeletedCards)setDeletedOpen(false);
  if(!result.canOrganize)setCanEditCards(false);
@@ -212,8 +240,15 @@ function App(){
  const target=loadedCounts.current[c.id]??50;
  while(page.nextCursor&&page.cards.length<target){const next=await request<Page>(`/api/v2/columns/${encodeURIComponent(c.id)}/cards?includeHidden=${includeInactiveRef.current}&cursor=${encodeURIComponent(page.nextCursor)}`);page={...next,cards:[...page.cards,...next.cards]};}
  return [c.id,page] as const;}));
- if(epoch!==generation.current||sequence!==readSequence.current)return;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));void sound.observe();setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
- }catch(e){if(epoch===generation.current&&sequence===readSequence.current)error(e);}finally{--readsInFlight.current;}}
+ if(epoch!==generation.current||sequence!==readSequence.current)return;loadedBoardId.current=id;setOfflineWarning(!navigator.onLine);setCanEditCards(result.canOrganize);rememberBoard(result.board);setColumns([...result.columns].sort((a,b)=>(a.kind==="Ready"?0:a.kind==="Done"?2:1)-(b.kind==="Ready"?0:b.kind==="Done"?2:1)));setPages(Object.fromEntries(loaded));void sound.observe();setCreateColumn(old=>result.columns.some(c=>c.id===old)?old:"");setDestination(old=>result.columns.some(c=>c.id===old)?old:"");if(!quiet)setNotice("");return true;
+ }catch(e){
+   if(epoch===generation.current&&sequence===readSequence.current){
+     if(e instanceof RequestError&&e.status===401){setAuthenticated(false);setEntryState("signed-out");setNotice("");}
+     else if(!boardReadComplete&&loadedBoardId.current!==id&&e instanceof RequestError&&e.status===404){setEntryState("access-needed");}
+     else if(!boardReadComplete&&loadedBoardId.current!==id&&(!(e instanceof RequestError)||e.status>=500)){setEntryState("service-failure");}
+     else error(e);
+   }
+ }finally{--readsInFlight.current;}}
  useEffect(()=>{const epoch=++generation.current;loadedCounts.current={};setDeletedOpen(false);setCanEditCards(false);setCanManageDeleted(false);setColumns([]);setPages({});setSelected(null);setOverride(null);resetCreate();filter.setInput("");setSetupOpen(false);if(!boardId)return;
  void refresh(boardId,epoch);
  },[boardId]);
@@ -672,9 +707,12 @@ function App(){
      <Notice {...filter.notice} onDismiss={filter.dismiss} onFocusChange={filter.setFocused}/>
    </div>}
  </>;
- return <main>{issuance.dialog}{!authenticated&&<h1>PersonalTaskBoard</h1>}
- {!(creating||selected)&&feedback}
- {authenticated===null?<p>Loading your boards…</p>:!authenticated?<section className="welcome"><h2>Your board starts here</h2><p>Sign in to see the boards shared with you.</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(linkedBoard()?location.pathname:"/")}`}>Sign in with Google</a></section>:<>
+ return <main>{issuance.dialog}
+ {!(creating||selected)&&entryState==="signed-in"&&feedback}
+ {entryState==="loading"?<section className="entry-state" aria-live="polite"><h1>PersonalTaskBoard</h1><p>Loading…</p></section>:
+ entryState==="signed-out"?<section className="welcome entry-state"><h1>PersonalTaskBoard</h1><h2>{linkedBoard()?"Sign in to open this board":"Your board starts here"}</h2><p>{linkedBoard()?"Sign in with Google, then return to this board.":"Sign in to see the boards shared with you."}</p><a className="button" href={`/auth/login?returnUrl=${encodeURIComponent(canonicalBoardReturnUrl())}`}>Sign in with Google</a></section>:
+ entryState==="access-needed"?<section className="welcome entry-state"><h1>PersonalTaskBoard</h1><h2>Board access needed</h2>{accountLabel&&<p>Signed in as <strong>{accountLabel}</strong>.</p>}<p>You do not have access to this board, or this board is unavailable.</p><a className="button" href="/">Back to my boards</a></section>:
+ entryState==="service-failure"?<section className="welcome entry-state"><h1>PersonalTaskBoard</h1><h2>Board temporarily unavailable</h2><p>A connection or service issue prevented this page from loading.</p><button type="button" className="primary" onClick={()=>location.reload()}>Retry</button></section>:<>
  {!selected&&retryControls}
  <nav aria-label="Board navigation"><h1><Icon name="board"/>PersonalTaskBoard</h1><label className="picker"><select aria-label="Board" disabled={busy||pending.current!==null} value={boardId} onChange={e=>{
    if(e.target.value==="new-board"){setBoardError("");e.target.value=boardId;newBoard.current?.showModal();return;}
@@ -694,7 +732,7 @@ function App(){
  {boardId&&<button aria-pressed={sound.enabled} title={sound.enabled?"Mute move sounds":"Enable move sounds"} aria-label={sound.enabled?"Mute move sounds":"Enable move sounds"} onClick={()=>void sound.toggle()}><Icon name={sound.enabled?"volume":"volumeOff"}/>{toolbarLabels&&"Move sounds"}</button>}
  {boardId&&<button title="Refresh" aria-label="Refresh" aria-busy={refreshing} disabled={busy||refreshing} onClick={()=>void manualRefresh()}><Icon name="refresh"/>{toolbarLabels&&"Refresh"}</button>}
 {boardId&&canManageDeleted&&<button aria-haspopup="dialog" aria-expanded={deletedOpen} title="Deleted cards" aria-label="Deleted cards" disabled={busy} onClick={()=>{notifyRestore("");setDeletedOpen(true);}}><Icon name="trash"/>{toolbarLabels&&"Deleted cards"}</button>}
-{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="boardSetup"/>{toolbarLabels&&"Setup"}</button>:<a href="/setup">Create initial board</a>}
+{boardId?<button ref={cog} aria-haspopup="dialog" aria-expanded={setupOpen} aria-controls={setupOpen?"board-setup":undefined} title="Board setup" aria-label="Board setup" disabled={busy} onClick={()=>{notifyRestore("");setSetupOpen(true);}}><Icon name="boardSetup"/>{toolbarLabels&&"Setup"}</button>:canCreateBoard?<a href="/setup">Create initial board</a>:null}
  <button aria-haspopup="dialog" aria-expanded={systemOpen} title="System settings" aria-label="System settings" disabled={busy} onClick={()=>setSystemOpen(true)}><Icon name="settings"/>{toolbarLabels&&"System"}</button></nav>
  {sound.status&&<p role="status">{sound.status}</p>}
  {canCreateBoard&&<dialog className="new-board" ref={newBoard} aria-labelledby="new-board-heading" onCancel={e=>{if(busy)e.preventDefault();}}>

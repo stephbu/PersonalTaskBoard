@@ -188,7 +188,7 @@ Owner addition (2026-12-29): implement an [opt-in task move sound prototype](mov
 
 | Area | Next deliverable |
 | --- | --- |
-| Board entry and access requests | Planned Phase 5B, tasks AR-01–AR-08: signed-out sign-in, signed-in requests, private lifecycle, Admin review/approval, contracts and L7 acceptance. Resolve the schema-6 preservation approach before promising deployment. |
+| Board entry and access requests | AR-01 implemented in Phase 5B; AR-02–AR-08 remain planned: signed-out sign-in, signed-in requests, private lifecycle, Admin review/approval, contracts and L7 acceptance. Resolve the schema-6 preservation approach before promising deployment. |
 | Invitations and membership | Real Google invitation/role/removal/account-status journeys: acceptance rows L1–L3. Deterministic handler/SQLite and UI proofs are in the shared suites. |
 | Identity and client administration | Complete the real client board-role/revocation matrix in L4–L5. Extended standalone client redirect configurations remain API-only. |
 | System settings and private agents | Complete both clients using one shared Copilot CLI/VS Code registration, including owner isolation and permitted processing: L4–L5. Schema 6 can reopen schema-6 data; schema-4/5 upgrades are not implemented. |
@@ -220,11 +220,11 @@ Explicitly verify Done claim rejection and human reopening; inactivity at the hi
 
 ## Phase 5B — Board entry and access requests
 
-Status: planned only. [Feature design and task breakdown](board-access-requests.md) is the detailed source for this increment.
+Status: AR-01 implemented; AR-02–AR-09 planned. [Feature design and task breakdown](board-access-requests.md) is the detailed source for this increment.
 
 **Work and sequence**
 
-- AR-01: implement distinct home/board entry states, canonical sign-in return paths and retryable service errors.
+- AR-01: **Implemented** — distinct home/board entry states, canonical sign-in return paths and retryable service errors; real Google/physical display remain unverified.
 - AR-02: settle current-data preservation, durable request projection, expiry, duplicate/rate bounds and restart/concurrency behavior. Start with the existing schema-6-compatible invitation/audit pattern; if a schema upgrade is necessary, explicitly attach the Phase 6 safety dependency rather than silently migrating or resetting the demo.
 - AR-03–AR-04: add trusted human applicant operations and atomic human-Admin decisions, including cancellation, existing membership, account disable and stale-approval invalidation.
 - AR-05–AR-06: add requester states and **System settings → Users → Access requests**, preserving current-board scope, optional icon labels, confirmations and offline/retry rules.

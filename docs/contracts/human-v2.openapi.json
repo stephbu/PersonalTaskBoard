@@ -3485,6 +3485,10 @@
           "principalId": {
             "type": "string"
           },
+          "principalName": {
+            "type": ["string", "null"],
+            "description": "Verified Google email when available; display only, not authority."
+          },
           "csrfToken": {
             "type": "string"
           }

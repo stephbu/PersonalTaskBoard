@@ -67,6 +67,7 @@ input[type=checkbox]{width:19px;min-height:19px;height:19px;accent-color:#165941
 .editor,.welcome{background:white;border:1px solid #dae2d7;border-radius:10px;padding:12px}
 .editor,.editor form,.welcome{display:grid;gap:8px;align-items:end;min-width:0}
 .welcome{max-width:420px;margin:10vh auto;gap:16px;padding:24px}
+.entry-state{align-items:start}.entry-state h1{margin-bottom:8px}.entry-state h2{font-size:20px}.entry-actions{display:flex;gap:8px}
 .detail-head{justify-content:space-between}
 .details form,.setup form{grid-template-columns:minmax(0,1fr) auto}
 .details form:first-of-type label,.setup form p{grid-column:1/-1}

@@ -26,7 +26,11 @@ internal static class PhaseThreeProof {
         await SetupAndHumanMovement();
         foreach(var bad in new[]{"//evil.test","https://evil.test/","/\\evil","/%2f%2fevil","/%255cevil","/\r\nevil"})
             Check(!GoogleIdentity.SafeReturnUrl(bad),"unsafe return URL rejected");
-        Check(GoogleIdentity.SafeReturnUrl("/setup?step=identity"),"local return URL accepted");
+        Check(GoogleIdentity.SafeReturnUrl("/"),"home return URL accepted");
+        Check(GoogleIdentity.SafeReturnUrl("/setup"),"setup return URL accepted");
+        Check(GoogleIdentity.SafeReturnUrl("/?invitation"),"invitation return URL accepted");
+        Check(GoogleIdentity.SafeReturnUrl("/boards/"+new string('a',32)),"canonical board return URL accepted");
+        Check(!GoogleIdentity.SafeReturnUrl("/setup?step=identity"),"non-entry setup return URL rejected");
         await Discovery();
         await AuthenticationAndAccess();
         Console.WriteLine($"Phase 3 deterministic checks: {checks}");
@@ -66,6 +70,10 @@ internal static class PhaseThreeProof {
     static async Task Discovery() {
         await using var host=await Harness.Start(null);
         var user=new Browser(host);
+        var setupPage=await (await user.Get("/setup")).Content.ReadAsStringAsync();
+        Check(setupPage.Contains("/auth/login?returnUrl=%2Fsetup",StringComparison.Ordinal),"setup sign-in explicitly returns to setup");
+        Check(await new Browser(host).Login("setup-visitor",destination:"/setup")==HttpStatusCode.Redirect,"setup survives OIDC sign-in");
+        Check(await new Browser(host).Login("invitation-visitor",destination:"/?invitation")==HttpStatusCode.Redirect,"invitation survives OIDC sign-in");
         Check((await user.Get("/api/v2/boards")).StatusCode==HttpStatusCode.ServiceUnavailable,"missing owner binding fails closed");
         Check(await user.Login("discovery")==HttpStatusCode.Redirect,"real OIDC handler authenticates discovery identity");
         var identity=await (await user.Get("/setup/identity")).Content.ReadFromJsonAsync<JsonElement>();

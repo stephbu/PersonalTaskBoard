@@ -42,11 +42,13 @@ public static class GoogleIdentity {
     }
     public static bool SafeReturnUrl(string? value) {
         if(value is null) return true;
-        // Only application paths; disallow encoded URL delimiters and backslashes too.
-        if(value.Length is <1 or >2048 || value[0]!='/' || value.Any(c=>char.IsControl(c) || c=='\\') || value.StartsWith("//",StringComparison.Ordinal)) return false;
+        // Known application entry paths and one canonical board by ID.
+        if(value is "/" or "/setup" or "/?invitation") return true;
+        if(value.Length is <1 or >2048 || value.Any(c=>char.IsControl(c) || c=='\\') || value.StartsWith("//",StringComparison.Ordinal)) return false;
         var decoded=Uri.UnescapeDataString(value);
-        return !decoded.Any(c=>char.IsControl(c) || c=='\\') && !decoded.StartsWith("//",StringComparison.Ordinal) &&
-            !value.Contains("%25",StringComparison.OrdinalIgnoreCase) && !value.Contains("%2f",StringComparison.OrdinalIgnoreCase) && !value.Contains("%5c",StringComparison.OrdinalIgnoreCase);
+        if(decoded!=value || decoded.Length!=40 || !decoded.StartsWith("/boards/",StringComparison.Ordinal)) return false;
+        var id=decoded[8..];
+        return id.Length==32 && id.All(Uri.IsHexDigit);
     }
 }
 

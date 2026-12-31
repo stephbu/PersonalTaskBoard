@@ -183,7 +183,7 @@ public static class ServerHost {
         });
         app.MapGet("/auth/login",(string? returnUrl)=> {
             if(!GoogleIdentity.SafeReturnUrl(returnUrl)) return Results.BadRequest();
-            return Results.Challenge(new AuthenticationProperties{RedirectUri=returnUrl??"/setup"},["Google"]);
+            return Results.Challenge(new AuthenticationProperties{RedirectUri=returnUrl??"/"},["Google"]);
         });
         app.MapPost("/auth/logout",async(HttpContext c)=> {
             await c.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);return Results.NoContent();
@@ -195,7 +195,7 @@ public static class ServerHost {
         })).RequireAuthorization();
         app.MapGet("/setup",async(HttpContext c,IAntiforgery csrf)=> {
             var actor=GoogleIdentity.Actor(c.User);
-            if(actor is null) return Results.Content("<!doctype html><html><title>PersonalTaskBoard setup</title><h1>PersonalTaskBoard</h1><a href='/auth/login'>Sign in with Google</a></html>","text/html; charset=utf-8");
+            if(actor is null) return Results.Content("<!doctype html><html><title>PersonalTaskBoard setup</title><h1>PersonalTaskBoard</h1><a href='/auth/login?returnUrl=%2Fsetup'>Sign in with Google</a></html>","text/html; charset=utf-8");
             var identity=HtmlEncoder.Default.Encode(c.User.FindFirst(GoogleIdentity.SubjectClaim)!.Value);
             var label=HtmlEncoder.Default.Encode(c.User.Identity?.Name??"Google user");
             var body=$"<!doctype html><html><title>PersonalTaskBoard setup</title><h1>Verified Google identity</h1><p>{label}</p><p>Issuer: {GoogleIdentity.Issuer}</p><p>Subject: <code>{identity}</code></p>";
@@ -225,7 +225,9 @@ public static class ServerHost {
             return Results.Content("<!doctype html><html><title>Board ready</title><h1>"+HtmlEncoder.Default.Encode(board.Name)+"</h1><p>Your initial private board is ready.</p><p><a href='/'>Open board</a></p></html>","text/html; charset=utf-8");
         }).RequireAuthorization();
         app.MapGet("/api/v2/session",(HttpContext c,IAntiforgery csrf)=>Results.Json(new {
-            principalId=GoogleIdentity.Actor(c.User)!.PrincipalId,csrfToken=csrf.GetAndStoreTokens(c).RequestToken
+            principalId=GoogleIdentity.Actor(c.User)!.PrincipalId,
+            principalName=c.User.Identity?.Name,
+            csrfToken=csrf.GetAndStoreTokens(c).RequestToken
         })).RequireAuthorization();
         app.MapPost("/api/v2/operation-contexts",async(ContextRequest request,HttpContext c,MutationPipeline pipeline)=>request.WorkerName is not null || request.SessionHandle is not null?Results.BadRequest():Results.Json(new {
             operationContext=await pipeline.IssueAsync(GoogleIdentity.Actor(c.User)!,TimeSpan.FromHours(24),c.RequestAborted)

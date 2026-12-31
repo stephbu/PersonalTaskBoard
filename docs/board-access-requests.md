@@ -1,6 +1,6 @@
 # Board entry and access requests
 
-Status: **planned, not implemented**. Owner direction recorded 2026-12-29: board links should offer sign-in when signed out and an in-app access-request/approval workflow when signed in without access. Home should offer sign-in when signed out. This is Phase 5B; [existing Phase 5 acceptance](phase-5-acceptance.md) continues independently. The implementation defaults below are proposed engineering choices, not evidence of delivered behavior.
+Status: **AR-01 implemented; AR-02–AR-09 planned**. AR-01 evidence is deterministic host/browser coverage; real Google and physical display verification remain separate. Owner direction recorded 2026-12-29: board links should offer sign-in when signed out and an in-app access-request/approval workflow when signed in without access. Home should offer sign-in when signed out. This is Phase 5B; [existing Phase 5 acceptance](phase-5-acceptance.md) continues independently. The implementation defaults below are proposed engineering choices, not evidence of delivered behavior.
 
 ## Entry behavior
 
@@ -60,11 +60,11 @@ Use existing distinguishable command outcomes and revision/replay semantics. Do 
 
 ## Implementation tasks
 
-All tasks below are **planned/unstarted**. The IDs form the repository task breakdown; they are not claims that live board cards or endpoints were created.
+AR-01 is implemented; the remaining tasks are **planned/unstarted**. The IDs form the repository task breakdown; they are not claims that live board cards or endpoints were created.
 
 | ID | Phase | Deliverable | Dependencies and acceptance |
 | --- | --- | --- | --- |
-| AR-01 | 5B | Separate home/board entry, authentication, access-needed and service-failure page states. Preserve the board return URL through sign-in and remove inappropriate setup/sign-in actions. | Exercise every entry-matrix row, including a valid linked board beyond the first picker page and 401 after expiry. |
+| AR-01 | 5B | **Implemented** — separate home/board entry, authentication, access-needed and retryable service-failure states; canonical board return URL and no setup/sign-in dead ends. | Exercise applicable entry-matrix rows, including a linked board beyond the first picker page and 401 after expiry; request states are AR-05. |
 | AR-02 | 5B | Settle the schema-6 preservation approach and implement private durable request lifecycle, projection, expiry, duplicate suppression, limits and cursors. | Resolve the storage/deployment checkpoint above; prove real-SQLite restart, races, bounded query behavior and generation separation. |
 | AR-03 | 5B | Implement applicant submit/read/cancel application operations and HTTP adapters. | AR-02; trusted identity, CSRF/envelopes, exact retry, cancellation, limits and non-disclosing unknown/private-target treatment. |
 | AR-04 | 5B | Implement Admin review/approve/decline and integrate membership/account invalidation. | AR-02; one transactional request decision/grant/audit/result; no stale grant revival, implicit elevation or bot authority. |
@@ -74,8 +74,10 @@ All tasks below are **planned/unstarted**. The IDs form the repository task brea
 | AR-08 | 5B | Complete real Google and Chrome/Edge acceptance and record evidence. | AR-07; two accounts request/approve/deny/cancel; current Reader/Contributor behavior; no implicit access; target touchscreen, focus and OS keyboard. |
 | AR-09 | 6 | Integrate request state with sanitized snapshots, restore-generation invalidation and the chosen safe upgrade strategy. | Keep pending security workflow state/replay contexts out of portable exports; retained decision history must not revive requests or grants on restore. No Phase 6 implementation is pulled into this planning change. |
 
-AR-01's entry-state work and AR-02's storage design can begin independently. AR-03–AR-06 follow their listed dependencies; AR-07 and AR-08 close the new Phase 5B gate. AR-09 is tracked with Phase 6. If AR-02 identifies a required schema upgrade, record that explicit dependency before promising deployment to the existing demo.
+AR-02 storage design can proceed independently of AR-01. AR-03–AR-06 follow their listed dependencies; AR-07 and AR-08 close the new Phase 5B gate. AR-09 is tracked with Phase 6. If AR-02 identifies a required schema upgrade, record that explicit dependency before promising deployment to the existing demo.
 
 ## Completion evidence
+
+AR-01 verification on 2026-12-30 used a dirty tree: `bash src/Build/test.sh backend human-auth`, `bash src/Build/test.sh web` and all 16 production-bundle Chromium browser scenarios passed. The auth proof covers setup/invitation continuations; browser proofs cover draft preservation through failed polling and missing columns. The strengthened entry and polling browser suites passed again (9 scenarios). `bash src/Build/verify.sh` passed with temporary and publish outputs redirected into the project work area. These fixtures do not verify real Google sign-in, branded Chrome/Edge or a physical touchscreen. Request-state matrix rows remain AR-05.
 
 The new live check is L7 in the Phase 5 acceptance checklist. It is **not runnable yet**. Show signed-out home and board sign-in, preserved board destination, signed-in request submission without board visibility, pending/cancel/decline/expiry, Admin Reader approval and explicit Contributor approval, and fresh access after approval. Verify that removing membership or disabling the account defeats old approvals/retries. Record both accounts' observations without credentials, invitation links, request reasons or personal identifiers in public evidence. Existing L1–L6 remain open on their own merits.
